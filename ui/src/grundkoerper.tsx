@@ -21,6 +21,7 @@ export function GrundkoerperLeiste({
   const [d, setD] = useState("30");
   const [dInnen, setDInnen] = useState("10");
   const [h, setH] = useState(String(teil.hoehe_mm));
+  const [zStart, setZStart] = useState("0");
   const [lage, setLage] = useState<"mittig" | "rand" | "ursprung">("mittig");
   const [seiteX, setSeiteX] = useState<RandSeiteX>("links");
   const [abstandX, setAbstandX] = useState("10");
@@ -37,39 +38,41 @@ export function GrundkoerperLeiste({
     const formen: Form[] = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
     const bedingungen: Bedingung[] = [...(teil.bedingungen || [])];
     const hoehe = zahl(h, teil.hoehe_mm);
+    const z0 = Math.max(0, Number(zStart.trim().replace(",", ".")) || 0);
+    const zPatch = z0 > 0 ? { z_mm: z0 } : {};
     let neuIndex = formen.length;
     const bezugForm = formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
 
     if (art === "platte") {
-      const f: Form = { typ: "rechteck", fid: crypto.randomUUID(), x: 0, y: 0, b: zahl(b, 80), t: zahl(t, 60), loch: false };
+      const f: Form = { typ: "rechteck", fid: crypto.randomUUID(), x: 0, y: 0, b: zahl(b, 80), t: zahl(t, 60), h_mm: hoehe, ...zPatch, loch: false };
       formen.push(f);
       neuIndex = formen.length - 1;
     } else if (art === "zylinder") {
       const r = zahl(d, 30) / 2;
-      const f: Form = { typ: "kreis", fid: crypto.randomUUID(), x: r, y: r, r, loch: false };
+      const f: Form = { typ: "kreis", fid: crypto.randomUUID(), x: r, y: r, r, h_mm: hoehe, ...zPatch, loch: false };
       formen.push(f);
       neuIndex = formen.length - 1;
     } else if (art === "kugel") {
       const r = zahl(d, 30) / 2;
-      formen.push({ typ: "kugel", fid: crypto.randomUUID(), x: r, y: r, r, loch: false });
+      formen.push({ typ: "kugel", fid: crypto.randomUUID(), x: r, y: r, r, ...zPatch, loch: false });
       neuIndex = formen.length - 1;
     } else if (art === "kegel") {
       const r1 = zahl(d, 30) / 2;
       const r2 = Math.max(0, Number(dInnen.replace(",", ".")) || 0) / 2;
-      formen.push({ typ: "kegel", fid: crypto.randomUUID(), x: Math.max(r1, r2), y: Math.max(r1, r2), r: r1, r2, h_mm: hoehe, loch: false });
+      formen.push({ typ: "kegel", fid: crypto.randomUUID(), x: Math.max(r1, r2), y: Math.max(r1, r2), r: r1, r2, h_mm: hoehe, ...zPatch, loch: false });
       neuIndex = formen.length - 1;
     } else if (art === "ellipse") {
       const rx = zahl(b, 60) / 2;
       const ry = zahl(t, 40) / 2;
-      formen.push({ typ: "ellipse", fid: crypto.randomUUID(), x: rx, y: ry, rx, ry, loch: false });
+      formen.push({ typ: "ellipse", fid: crypto.randomUUID(), x: rx, y: ry, rx, ry, h_mm: hoehe, ...zPatch, loch: false });
       neuIndex = formen.length - 1;
     } else if (art === "ring") {
       const rA = zahl(d, 30) / 2;
       const rI = Math.min(rA - 0.5, zahl(dInnen, 10) / 2);
       const aussenId = crypto.randomUUID();
       const innenId = crypto.randomUUID();
-      formen.push({ typ: "kreis", fid: aussenId, x: rA, y: rA, r: rA, loch: false });
-      formen.push({ typ: "kreis", fid: innenId, x: rA, y: rA, r: Math.max(0.4, rI), loch: true });
+      formen.push({ typ: "kreis", fid: aussenId, x: rA, y: rA, r: rA, h_mm: hoehe, ...zPatch, loch: false });
+      formen.push({ typ: "kreis", fid: innenId, x: rA, y: rA, r: Math.max(0.4, rI), h_mm: hoehe, ...zPatch, loch: true });
       bedingungen.push({ art: "mittig", quelle: aussenId, ziel: innenId });
       neuIndex = formen.length - 2;
     } else {
@@ -139,6 +142,9 @@ export function GrundkoerperLeiste({
           <label className="kompakt">Innen-Ø <input data-testid="gk-d-innen" size={4} value={dInnen} onChange={(e) => setDInnen(e.target.value)} /></label>
           <label className="kompakt">H <input data-testid="gk-h" size={4} value={h} onChange={(e) => setH(e.target.value)} /></label>
         </>
+      )}
+      {art !== "bohrung" && (
+        <label className="kompakt" title="Starthöhe über dem Druckbett (mm)">Start-Z <input data-testid="gk-z" size={4} value={zStart} onChange={(e) => setZStart(e.target.value)} /></label>
       )}
       {art === "bohrung" && bezug && (
         <>
