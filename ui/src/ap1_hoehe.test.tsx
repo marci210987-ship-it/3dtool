@@ -10,6 +10,7 @@ function basisTeil(): Eigenteil {
   return {
     id: "t1",
     name: "Montagewinkel",
+    notiz: "",
     hoehe_mm: 5,
     boden_mm: 0,
     anzahl: 1,
@@ -22,7 +23,10 @@ function basisTeil(): Eigenteil {
     profil: [],
     dreh_x_mm: 0,
     dreh_y_mm: 0,
-    platzierung: { zentriert: false, x_mm: 0, y_mm: 0, z_mm: 0, drehung: 0 },
+    platziert: false,
+    x_mm: 0,
+    y_mm: 0,
+    drehung: 0,
   };
 }
 

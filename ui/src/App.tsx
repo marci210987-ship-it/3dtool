@@ -26,8 +26,13 @@ import { Eigenteil, neuesTeil, teilVonServer } from "./zeichnen";
 import { type MeineVorlage, Zeichnen } from "./zeichenblatt";
 
 type Ansicht = "start" | "arbeit" | "einstellungen" | "ersatz" | "kabel" | "gehaeuse";
+type Thema = "system" | "light" | "dark";
 
 export function App() {
+  const [thema, setThema] = useState<Thema>(() => {
+    const gespeichert = typeof localStorage !== "undefined" ? localStorage.getItem("cadstudio_theme") : null;
+    return gespeichert === "light" || gespeichert === "dark" || gespeichert === "system" ? gespeichert : "system";
+  });
   const [ansicht, setAnsicht] = useState<Ansicht>("start");
   const [schritt, setSchritt] = useState(1);
   const [name, setName] = useState("Schublade");
@@ -50,6 +55,21 @@ export function App() {
   const [kabelStuecke, setKabelStuecke] = useState(1);
   const [gehaeuse, setGehaeuse] = useState<GehaeuseDaten>({ oeffnungen: [] });
   const [nurGehaeuse, setNurGehaeuse] = useState(false);
+
+  useEffect(() => {
+    if (typeof localStorage !== "undefined") localStorage.setItem("cadstudio_theme", thema);
+    const anwenden = () => {
+      const dunkel =
+        thema === "dark" ||
+        (thema === "system" && typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
+      document.documentElement.dataset.theme = dunkel ? "dark" : "light";
+    };
+    anwenden();
+    if (thema !== "system" || typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener?.("change", anwenden);
+    return () => mq.removeEventListener?.("change", anwenden);
+  }, [thema]);
   const [vorlagen, setVorlagen] = useState<Record<string, Vorlage>>({});
   const [gehaeuseFehler, setGehaeuseFehler] = useState<string[]>([]);
   const [gehaeuseSoll, setGehaeuseSoll] = useState<{ korpus: number[]; deckel: number[] } | null>(null);
@@ -433,15 +453,30 @@ export function App() {
           <img src="/brand/frohnlabs-auf-dunkel.svg" alt="" className="wortmarke" />
           <span className="produkt">CAD Studio</span>
         </button>
-        <p>Eigene Ordnung für den 3D-Druck. Maße in Millimeter.</p>
+        <p>Präzise Bauteile für den 3D-Druck · Maße in mm</p>
+        <div className="header-status">
+          {sicherung.hinweis && <span role="status" className="header-badge">{sicherung.hinweis}</span>}
+          {sicherung.schmutzig && <span className="header-badge schmutzig">Ungespeichert</span>}
+        </div>
+        <select
+          className="theme-select"
+          data-testid="theme-select"
+          aria-label="Farbschema"
+          value={thema}
+          onChange={(e) => setThema(e.target.value as Thema)}
+        >
+          <option value="system">Design: System</option>
+          <option value="light">Design: Hell</option>
+          <option value="dark">Design: Dunkel</option>
+        </select>
         <button type="button" className="ghost" onClick={() => setAnsicht("einstellungen")}>
           Einstellungen
         </button>
       </header>
       {sicherung.rettung && (
-        <section className="hinweis" aria-label="Projekt wiederherstellen">
+        <section className="rettung-banner" aria-label="Projekt wiederherstellen">
           <strong>Ungespeichertes Projekt gefunden: {String(sicherung.rettung.projekt.name)}</strong>
-          <p>Gesichert am {new Date(sicherung.rettung.zeit).toLocaleString("de-DE")}.</p>
+          <span className="leise">({new Date(sicherung.rettung.zeit).toLocaleString("de-DE")})</span>
           <button type="button" onClick={async () => {
             const r = sicherung.rettung!;
             try {
@@ -453,8 +488,6 @@ export function App() {
         </section>
       )}
       {meldung && ansicht !== "arbeit" && <p role="status" className="meldung">{meldung}</p>}
-      {sicherung.hinweis && <p role="status" className="leise">{sicherung.hinweis}</p>}
-      {sicherung.schmutzig && <p className="leise">Ungespeicherte Änderungen</p>}
       {jobId && <div role="status" className="hinweis">
         <p>{jobText}</p>
         <button type="button" disabled={abbruch} onClick={exportAbbrechen}>{abbruch ? "Abbruch angefordert …" : "Export abbrechen"}</button>

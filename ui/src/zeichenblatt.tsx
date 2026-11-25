@@ -168,6 +168,51 @@ export function Zeichnen({
   const [randY, setRandY] = useState(10);
   const [erweitertOffen, setErweitertOffen] = useState(false);
   const [bohrVorgabe, setBohrVorgabe] = useState<{ flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null>(null);
+  const [linksBreite, setLinksBreite] = useState(() => {
+    const n = Number(typeof localStorage !== "undefined" ? localStorage.getItem("cadstudio_ui_links") : NaN);
+    return Number.isFinite(n) && n >= 170 && n <= 340 ? n : 228;
+  });
+  const [rechtsBreite, setRechtsBreite] = useState(() => {
+    const n = Number(typeof localStorage !== "undefined" ? localStorage.getItem("cadstudio_ui_rechts") : NaN);
+    return Number.isFinite(n) && n >= 260 && n <= 480 ? n : 336;
+  });
+  const [splitAnteil, setSplitAnteil] = useState(() => {
+    const n = Number(typeof localStorage !== "undefined" ? localStorage.getItem("cadstudio_ui_split") : NaN);
+    return Number.isFinite(n) && n >= 0.25 && n <= 0.75 ? n : 0.56;
+  });
+  const [linksZu, setLinksZu] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem("cadstudio_ui_links_zu") === "1");
+  const [rechtsZu, setRechtsZu] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem("cadstudio_ui_rechts_zu") === "1");
+
+  useEffect(() => {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem("cadstudio_ui_links", String(Math.round(linksBreite)));
+    localStorage.setItem("cadstudio_ui_rechts", String(Math.round(rechtsBreite)));
+    localStorage.setItem("cadstudio_ui_split", String(Number(splitAnteil.toFixed(3))));
+    localStorage.setItem("cadstudio_ui_links_zu", linksZu ? "1" : "0");
+    localStorage.setItem("cadstudio_ui_rechts_zu", rechtsZu ? "1" : "0");
+  }, [linksBreite, rechtsBreite, splitAnteil, linksZu, rechtsZu]);
+
+  function starteTeiler(ziel: "links" | "rechts" | "split", e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startLinks = linksBreite;
+    const startRechts = rechtsBreite;
+    const startSplit = splitAnteil;
+    const mitteEl = e.currentTarget.parentElement;
+    const mitteBreite = mitteEl ? mitteEl.getBoundingClientRect().width : 800;
+    const ziehen = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      if (ziel === "links") setLinksBreite(Math.max(170, Math.min(340, startLinks + dx)));
+      else if (ziel === "rechts") setRechtsBreite(Math.max(260, Math.min(480, startRechts - dx)));
+      else setSplitAnteil(Math.max(0.25, Math.min(0.75, startSplit + dx / Math.max(300, mitteBreite))));
+    };
+    const ende = () => {
+      window.removeEventListener("pointermove", ziehen);
+      window.removeEventListener("pointerup", ende);
+    };
+    window.addEventListener("pointermove", ziehen);
+    window.addEventListener("pointerup", ende);
+  }
 
   const teil = teile.find((t) => t.id === aktivId) ?? teile[0] ?? null;
 
@@ -546,7 +591,18 @@ export function Zeichnen({
   const gridMaxY = Math.ceil((cam.y0 + cam.h) / 10) * 10;
 
   return (
-    <div className={vollbild ? "zeichnen cad-workbench vollbild" : "zeichnen cad-workbench"} data-testid="zeichnen">
+    <div
+      className={vollbild ? "zeichnen cad-workbench vollbild" : "zeichnen cad-workbench"}
+      data-testid="zeichnen"
+      tabIndex={0}
+      onKeyDown={taste}
+      style={{
+        "--links-w": `${linksBreite}px`,
+        "--rechts-w": `${rechtsBreite}px`,
+        "--split-2d": String(splitAnteil),
+        "--split-3d": String(1 - splitAnteil),
+      } as React.CSSProperties}
+    >
       <div className="workbench-toolbar" role="toolbar" aria-label="Arbeitsbereich">
         <div className="ansicht-schalter" role="group" aria-label="Ansichtsmodus">
           <button type="button" className={ansichtModus === "2d" ? "aktiv" : ""} data-testid="ansicht-modus-2d" onClick={() => setAnsichtModus("2d")}>2D</button>
@@ -597,15 +653,38 @@ export function Zeichnen({
         )}
       </div>
 
-      <aside className="teileliste workbench-links">
-        <h2>Werkzeuge</h2>
-        <div className="werkzeug-gitter" role="toolbar" aria-label="Zeichenwerkzeuge">
-          {WERKZEUGE.map((w) => (
-            <button key={w.id} type="button" className={werkzeug === w.id ? "aktiv" : ""} data-testid={`werkzeug-${w.id}`} title={w.hilfe} onClick={() => { setWerkzeug(w.id); abbrechen(); }}>
-              <span aria-hidden="true">{w.symbol}</span> {w.titel}
-            </button>
-          ))}
+      <div className="workbench-koerper">
+      <aside className={`teileliste workbench-links${linksZu ? " eingeklappt" : ""}`}>
+        <div className="panel-kopf">
+          {!linksZu && <h2>Werkzeuge</h2>}
+          <button
+            type="button"
+            className="klapp-knopf"
+            data-testid="links-klappen"
+            title={linksZu ? "Werkzeugleiste einblenden" : "Werkzeugleiste einklappen"}
+            onClick={() => setLinksZu((z) => !z)}
+          >
+            {linksZu ? "▶" : "◀"}
+          </button>
         </div>
+        {!linksZu && (
+          <>
+        {[
+          { titel: "Auswahl", ids: ["wahl"] },
+          { titel: "Grundkörper & Zeichnen", ids: ["rechteck", "kreis", "langloch", "polygon", "text"] },
+          { titel: "Bohrungen & Muster", ids: ["bohrung", "lochkreis"] },
+        ].map((gruppe) => (
+          <div key={gruppe.titel} className="werkzeug-gruppe">
+            <p className="werkzeug-gruppe-titel">{gruppe.titel}</p>
+            <div className="werkzeug-gitter" role="toolbar" aria-label={gruppe.titel}>
+              {WERKZEUGE.filter((w) => gruppe.ids.includes(w.id)).map((w) => (
+                <button key={w.id} type="button" className={werkzeug === w.id ? "aktiv" : ""} data-testid={`werkzeug-${w.id}`} title={w.hilfe} onClick={() => { setWerkzeug(w.id); abbrechen(); }}>
+                  <span aria-hidden="true">{w.symbol}</span> {w.titel}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
         {werkzeug === "polygon" && polyPunkte.length >= 3 && (
           <button type="button" className="primaer" onClick={polygonFertig}>Vieleck fertig</button>
         )}
@@ -801,7 +880,10 @@ export function Zeichnen({
             ))}
           </ol>
         )}
+          </>
+        )}
       </aside>
+      {!linksZu && <div className="resizer-v" data-testid="resizer-links" title="Breite anpassen" onPointerDown={(e) => starteTeiler("links", e)} />}
 
       {!teil && <p className="leise">Noch kein Teil. „Neues Teil“ anlegen und zeichnen.</p>}
 
@@ -1022,6 +1104,9 @@ export function Zeichnen({
                 )}
               </div>
             )}
+            {ansichtModus === "split" && (
+              <div className="resizer-v" data-testid="resizer-split" title="2D/3D-Aufteilung anpassen" onPointerDown={(e) => starteTeiler("split", e)} />
+            )}
             {ansichtModus !== "2d" && (
               <div className="flaeche-3d">
                 <Ansicht3D
@@ -1045,7 +1130,22 @@ export function Zeichnen({
             )}
           </div>
 
-          <div className="eigenschaften workbench-rechts">
+          {!rechtsZu && <div className="resizer-v" data-testid="resizer-rechts" title="Breite der Eigenschaftenleiste anpassen" onPointerDown={(e) => starteTeiler("rechts", e)} />}
+          <div className={`eigenschaften workbench-rechts${rechtsZu ? " eingeklappt" : ""}`}>
+            <div className="panel-kopf">
+              <button
+                type="button"
+                className="klapp-knopf"
+                data-testid="rechts-klappen"
+                title={rechtsZu ? "Eigenschaften einblenden" : "Eigenschaften einklappen"}
+                onClick={() => setRechtsZu((z) => !z)}
+              >
+                {rechtsZu ? "◀" : "▶"}
+              </button>
+              {!rechtsZu && <h2>Eigenschaften</h2>}
+            </div>
+            {!rechtsZu && (
+              <>
             {werkzeug === "bohrung" && (
               <BohrungPanel
                 teil={teil}
@@ -1401,9 +1501,12 @@ export function Zeichnen({
               </div>
             )}
             <p className="hinweis">Das Teil wird als Grundkörper aus diesen Formen erzeugt (Draufsicht, gerade Extrusion). Rundungen gibt es für Rechteck-Ecken und für die obere Kante, eine Fase auch unten; Schrägen und Rundungen an Löchern gibt es nicht.</p>
+              </>
+            )}
           </div>
         </>
       )}
+      </div>
     </div>
   );
 }
