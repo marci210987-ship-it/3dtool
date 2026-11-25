@@ -219,6 +219,7 @@ test.describe("CAD Studio 1.4.2 – Mehrfachauswahl, Bauteiltransformation & Sic
     await page.locator(".teileliste > ul > li").nth(1).locator(".baum-zeile > button").nth(1).click({ modifiers: ["Control"] });
     await expect(page.getByTestId("gruppe-panel")).toContainText("2 Bauteile gewählt");
     await zieheGizmoAchse(page, "y", 45);
+    await page.waitForTimeout(100);
     if (FREECAD) await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
     await pruefeSync(page, 2, true);
 

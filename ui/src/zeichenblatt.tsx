@@ -28,6 +28,7 @@ import {
   IconZylinder,
 } from "./icons";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
+import { leseStlBuffer } from "./stl_import";
 import {
   aussenmass,
   bereinigen,
@@ -350,7 +351,7 @@ export function Zeichnen({
 
   /** Setzt ein Teil aus einer Vorlage oder Datei ein. Ein leeres aktives Teil wird ersetzt statt ergänzt. */
   function einsetzen(inhalt: Partial<Eigenteil>) {
-    const leer = teil !== null && teil.formen.length === 0;
+    const leer = teil !== null && teil.formen.length === 0 && (teil.profil?.length ?? 0) === 0 && !teil.mesh_stl;
     const id = leer && teil ? teil.id : neueTeilId(teile);
     const eintrag = { ...neuesTeil(teile), ...inhalt, id } as Eigenteil;
     onChange(leer && teil ? teile.map((t) => (t.id === teil.id ? eintrag : t)) : [...teile, eintrag]);
@@ -1988,6 +1989,40 @@ export function Zeichnen({
                   <Zahlfeld label="Z (mm)" wert={teil.z_mm ?? 0} testid="teil-z" onChange={(v) => aendereTeil((t) => ({ ...t, z_mm: Math.max(0, v) }), "tippen")} />
                   <Zahlfeld label="Drehung Z (°)" wert={teil.drehung ?? 0} testid="teil-drehung" onChange={(v) => aendereTeil((t) => ({ ...t, drehung: v }), "tippen")} />
                 </div>
+                {teil.mesh_stl && (
+                  <div className="prop-gruppe" data-testid="stl-skalierung">
+                    <p className="prop-titel">STL-Skalierung ({teil.mesh_stl.dreiecke} Dreiecke)</p>
+                    {(["X", "Y", "Z"] as const).map((achse, ai) => {
+                      const sk = teil.mesh_stl?.skala ?? [1, 1, 1];
+                      return (
+                        <Zahlfeld
+                          key={achse}
+                          label={`Faktor ${achse}`}
+                          wert={sk[ai]}
+                          testid={`stl-skala-${achse.toLowerCase()}`}
+                          onChange={(v) => {
+                            const f = Math.max(0.05, Math.min(50, v || 1));
+                            aendereTeil((t) => {
+                              if (!t.mesh_stl) return t;
+                              const neuSk = [...(t.mesh_stl.skala ?? [1, 1, 1])] as [number, number, number];
+                              neuSk[ai] = f;
+                              return { ...t, mesh_stl: { ...t.mesh_stl, skala: neuSk } };
+                            }, "tippen");
+                          }}
+                        />
+                      );
+                    })}
+                    <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                      <button
+                        type="button"
+                        data-testid="stl-skala-reset"
+                        onClick={() => aendereTeil((t) => (t.mesh_stl ? { ...t, mesh_stl: { ...t.mesh_stl, skala: [1, 1, 1] } } : t))}
+                      >
+                        100 % (Original)
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <details className="erweitert-box" open={erweitertOffen} onToggle={(e) => setErweitertOffen(e.currentTarget.open)}>
                   <summary>Erweiterte Bauteil-Einstellungen</summary>
                   <Zahlfeld label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
@@ -2798,6 +2833,34 @@ function ImportPanel({ onEinfuegen }: { onEinfuegen: (neu: Partial<Eigenteil>) =
   const [massstab, setMassstab] = useState("1");
   const [hoehe, setHoehe] = useState("10");
   const [fehler, setFehler] = useState("");
+  const [stlFehler, setStlFehler] = useState("");
+  const [stlInfo, setStlInfo] = useState("");
+
+  async function einlesenStl(f?: File) {
+    setStlFehler("");
+    setStlInfo("");
+    if (!f) return;
+    try {
+      const buf = await f.arrayBuffer();
+      const stl = leseStlBuffer(buf, f.name);
+      const b = bereinigen(stl.bbox_mm[3] - stl.bbox_mm[0]);
+      const t = bereinigen(stl.bbox_mm[4] - stl.bbox_mm[1]);
+      const h = bereinigen(stl.bbox_mm[5] - stl.bbox_mm[2]);
+      onEinfuegen({
+        name: f.name.replace(/\.stl$/i, "").trim() || "STL-Modell",
+        hoehe_mm: Math.max(0.4, h),
+        formen: [],
+        mesh_stl: stl,
+        x_mm: 0,
+        y_mm: 0,
+        z_mm: 0,
+        drehung: 0,
+      });
+      setStlInfo(`${f.name} (${b} × ${t} × ${h} mm, ${stl.dreiecke} Dreiecke) eingefügt.`);
+    } catch (err) {
+      setStlFehler(err instanceof Error ? err.message : "Die STL-Datei ließ sich nicht lesen.");
+    }
+  }
 
   async function einlesen(file: File | undefined) {
     setFehler("");
@@ -2829,6 +2892,20 @@ function ImportPanel({ onEinfuegen }: { onEinfuegen: (neu: Partial<Eigenteil>) =
         Umriss importieren (SVG oder DXF)
         <input type="file" data-testid="import-datei" accept=".svg,.dxf,image/svg+xml" onChange={(e) => einlesen(e.target.files?.[0])} />
       </label>
+      <label style={{ marginTop: "0.45rem" }}>
+        3D-Modell importieren (STL)
+        <input
+          type="file"
+          data-testid="import-stl-datei"
+          accept=".stl,model/stl"
+          onChange={(e) => {
+            void einlesenStl(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      </label>
+      {stlFehler && <p className="alarm" role="alert" data-testid="import-stl-fehler">{stlFehler}</p>}
+      {stlInfo && <p className="leise" data-testid="import-stl-info">{stlInfo}</p>}
       {fehler && <p className="alarm" role="alert">{fehler}</p>}
       {datei && vorschau && (
         <div data-testid="import-vorschau">

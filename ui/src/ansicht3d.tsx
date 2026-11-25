@@ -6,7 +6,7 @@ import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
-import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, meshStlBox, type Eigenteil, type Form } from "./zeichnen";
 
 export interface Netz {
   teil: string;
@@ -179,7 +179,7 @@ export function Ansicht3D({
   interaktionModus?: InteraktionModus3D;
   raster?: number;
   fangAn?: boolean;
-  onZielWaehlen?: (ziel: { teilId: string; formIndex: number } | null, multi: boolean) => void;
+  onZielWaehlen?: (ziel: AuswahlZiel3D | null, multi: boolean) => void;
   onZieleVerschieben?: (dx: number, dy: number, dz: number) => void;
   onZieleDrehen?: (deltaGrad: number) => void;
   onFormWaehlen?: (index: number | null) => void;
@@ -553,6 +553,21 @@ export function Ansicht3D({
 
     for (const t of teileListe) {
       if (t.sichtbar === false) continue;
+      if (t.mesh_stl) {
+        const mb = meshStlBox(t);
+        if (mb) {
+          const geo = new THREE.BoxGeometry(Math.max(0.4, mb[3] - mb[0]), Math.max(0.4, mb[4] - mb[1]), Math.max(0.4, mb[5] - mb[2]));
+          const proxy = new THREE.Mesh(
+            geo,
+            new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
+          );
+          proxy.position.set((t.x_mm ?? 0) + (mb[0] + mb[3]) / 2, (t.y_mm ?? 0) + (mb[1] + mb[4]) / 2, (t.z_mm ?? 0) + (mb[2] + mb[5]) / 2);
+          proxy.rotation.z = ((t.drehung ?? 0) * Math.PI) / 180;
+          proxy.userData.teilId = t.id;
+          proxy.userData.formIndex = null;
+          s.formGruppe.add(proxy);
+        }
+      }
       t.formen.forEach((f, i) => {
         if (f.sichtbar === false || f.loch || f.typ === "text") return;
         const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
@@ -583,6 +598,16 @@ export function Ansicht3D({
         const f = t.formen[z.formIndex];
         if (f && f.sichtbar !== false) gewaehlteEintraege.push({ teil: t, form: f, index: z.formIndex });
       } else {
+        if (t.mesh_stl) {
+          const mb = meshStlBox(t);
+          if (mb) {
+            gewaehlteEintraege.push({
+              teil: t,
+              form: { typ: "rechteck", x: mb[0], y: mb[1], b: mb[3] - mb[0], t: mb[4] - mb[1], z_mm: mb[2], h_mm: mb[5] - mb[2], loch: false },
+              index: -1,
+            });
+          }
+        }
         t.formen.forEach((f, idx) => {
           if (f.sichtbar !== false && !f.loch) gewaehlteEintraege.push({ teil: t, form: f, index: idx });
         });
@@ -829,13 +854,13 @@ export function Ansicht3D({
         if (formTreffer.length > 0) {
           const hit = formTreffer[0].object;
           const teilId = String(hit.userData.teilId || "");
-          const idx = Number(hit.userData.formIndex);
+          const idx = hit.userData.formIndex === null || hit.userData.formIndex === undefined ? null : Number(hit.userData.formIndex);
           const tObj = teileRef.current?.find((t) => t.id === teilId);
           const liste = tObj?.formen ?? formenRef.current ?? [];
-          const name = liste[idx] ? formAnzeigename(liste[idx], idx, liste) : `Körper ${idx + 1}`;
+          const name = idx !== null && liste[idx] ? formAnzeigename(liste[idx], idx, liste) : (tObj?.name ?? "Modell");
           setAuswahlInfo(`${tObj ? `${tObj.name} › ` : ""}${name} ausgewählt`);
           if (onZielWaehlenRef.current) onZielWaehlenRef.current({ teilId, formIndex: idx }, multi);
-          else onFormWaehlenRef.current?.(idx);
+          else if (idx !== null) onFormWaehlenRef.current?.(idx);
           return;
         }
         const netzTreffer = strahl
@@ -904,9 +929,9 @@ export function Ansicht3D({
   // Berechnen nach kurzer Pause
   useEffect(() => {
     if (!offen) return;
-    const p = projekt as { eigene?: Array<{ formen?: Array<{ loch?: boolean }>; profil?: unknown[] }> };
+    const p = projekt as { eigene?: Array<{ formen?: Array<{ loch?: boolean }>; profil?: unknown[]; mesh_stl?: unknown }> };
     if (!modus && Array.isArray(p?.eigene)) {
-      const hatInhalt = p.eigene.some((t) => (t.formen ?? []).some((f) => !f.loch) || (t.profil ?? []).length > 0);
+      const hatInhalt = p.eigene.some((t) => (t.formen ?? []).some((f) => !f.loch) || (t.profil ?? []).length > 0 || Boolean(t.mesh_stl));
       if (!hatInhalt) {
         setNetze([]);
         setFehler([]);

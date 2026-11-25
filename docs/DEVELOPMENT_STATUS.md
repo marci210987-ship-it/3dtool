@@ -1,3 +1,15 @@
+# Entwicklungsstatus – STL-Import (`feat/cad-studio-stl-import`)
+
+**Aktiver Branch:** `feat/cad-studio-stl-import`  
+**Letzte Aktualisierung:** 25. November 2026
+
+## Abgeschlossene Schwerpunkte (STL-Import)
+- **ASCII- & Binär-STL-Import:** Separater Import unter *„Import & eigene Vorlagen“* (`ui/src/stl_import.ts` über `THREE.STLLoader`) mit Originalmaßen in mm, lokalem Ursprung `(0, 0, 0)` und Fehlerbehandlung.
+- **3D-Darstellung, Transformation & Export:** Verwaltung als eigenständiges `Eigenteil` (`mesh_stl`), Verschieben/Drehen via `TransformControls` & Inspector, Achsen-Skalierung (`X/Y/Z`) sowie Export als druckbare `STL`, `3MF` und `FCStd` über FreeCAD `Mesh`.
+- **Qualitätssicherung:** `tsc --noEmit && vite build`, `120/120` Vitest-Tests, `46/46` Playwright-E2E-Tests und `154/155` Python/FreeCAD-Tests (`1` übersprungen) bestanden.
+
+---
+
 # Entwicklungsstatus – CAD Studio 1.4.2
 
 **Aktiver Branch:** `fix/cad-studio-1.4.2-multi-selection`  

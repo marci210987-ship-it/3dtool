@@ -48,6 +48,7 @@ class Eigenteil:
     profil: list = field(default_factory=list)
     dreh_x_mm: float = 0.0
     dreh_y_mm: float = 0.0
+    mesh_stl: dict | None = None
 
     bedingungen: list = field(default_factory=list)
 
@@ -68,7 +69,7 @@ KANTEN_ARTEN = {"keine": 0, "fase": 1, "rund": 2}
 
 def eigen_params(teil: "Eigenteil") -> dict:
     """Zahlenparameter für den FreeCAD-Worker (das Tabellenblatt kennt nur Zahlen)."""
-    return {
+    params = {
         "Hoehe": float(teil.hoehe_mm),
         "Boden": float(teil.boden_mm),
         "Formen": teil.formen,
@@ -80,6 +81,9 @@ def eigen_params(teil: "Eigenteil") -> dict:
         "DrehX": float(teil.dreh_x_mm),
         "DrehY": float(teil.dreh_y_mm),
     }
+    if teil.mesh_stl:
+        params["MeshStl"] = teil.mesh_stl
+    return params
 
 
 def form_hoehen(form: dict, teil_hoehe: float) -> tuple[float, float]:
@@ -107,6 +111,11 @@ def form_oberkante(form: dict, teil_hoehe: float) -> float:
 
 def eigenteil_hoehe(teil: "Eigenteil") -> float:
     """Gesamthöhe: höchste Oberkante aller Formen, die Material hinzufügen."""
+    if isinstance(teil.mesh_stl, dict):
+        bb = teil.mesh_stl.get("bbox_mm") or []
+        sk = teil.mesh_stl.get("skala") or [1.0, 1.0, 1.0]
+        if len(bb) == 6:
+            return round(max(MIN_MASS_MM, (float(bb[5]) - float(bb[2])) * float(sk[2])), 3)
     hoechste = 0.0
     for form in teil.formen:
         if form.get("loch"):
@@ -417,8 +426,24 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
         fehler.append("%s: Boden muss kleiner als die Höhe sein." % name)
     if int(teil.anzahl) < 1:
         fehler.append("%s: Anzahl muss mindestens 1 sein." % name)
-    if not teil.formen and not teil.profil:
+    if not teil.formen and not teil.profil and not teil.mesh_stl:
         return fehler + ["%s: Es ist noch keine Form gezeichnet." % name]
+    if isinstance(teil.mesh_stl, dict):
+        bb = teil.mesh_stl.get("bbox_mm") or []
+        sk = teil.mesh_stl.get("skala") or [1.0, 1.0, 1.0]
+        if not teil.mesh_stl.get("stl_b64") or len(bb) != 6:
+            return fehler + ["%s: Importiertes STL-Modell ist unvollständig." % name]
+        try:
+            b = (float(bb[3]) - float(bb[0])) * float(sk[0])
+            t = (float(bb[4]) - float(bb[1])) * float(sk[1])
+            h = (float(bb[5]) - float(bb[2])) * float(sk[2])
+        except (TypeError, ValueError, IndexError):
+            return fehler + ["%s: Ungültige Abmessungen oder Skalierung am STL-Modell." % name]
+        if min(b, t, h) < MIN_MASS_MM or any(float(s) <= 0 for s in sk):
+            fehler.append("%s: Das skalierte STL-Modell ist zu klein (mindestens %.1f mm)." % (name, MIN_MASS_MM))
+        if b > bauraum_mm[0] + 1e-6 or t > bauraum_mm[1] + 1e-6 or h > bauraum_mm[2] + 1e-6:
+            fehler.append("%s: %.1f × %.1f × %.1f mm passt nicht in den Druck-Bauraum %.0f × %.0f × %.0f mm." % (name, b, t, h, bauraum_mm[0], bauraum_mm[1], bauraum_mm[2]))
+        return fehler
     if teil.kante_oben_art not in KANTEN_ARTEN:
         fehler.append("%s: Unbekannte Kantenart „%s“." % (name, teil.kante_oben_art))
     try:
@@ -544,7 +569,15 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
 
 
 def eigenteil_sollgroesse(teil: Eigenteil) -> list[float] | None:
-    """Außenmaß (Breite, Tiefe, Höhe) aus den hinzufügenden Formen."""
+    """Außenmaß (Breite, Tiefe, Höhe) aus den hinzufügenden Formen oder einem importierten STL."""
+    if isinstance(teil.mesh_stl, dict) and len(teil.mesh_stl.get("bbox_mm") or []) == 6:
+        bb = teil.mesh_stl["bbox_mm"]
+        sk = teil.mesh_stl.get("skala") or [1.0, 1.0, 1.0]
+        return [
+            round((float(bb[3]) - float(bb[0])) * float(sk[0]), 3),
+            round((float(bb[4]) - float(bb[1])) * float(sk[1]), 3),
+            round((float(bb[5]) - float(bb[2])) * float(sk[2]), 3),
+        ]
     x0 = y0 = math.inf
     x1 = y1 = -math.inf
     for form in teil.formen:

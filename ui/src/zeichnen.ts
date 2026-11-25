@@ -59,6 +59,14 @@ export interface Seitenloch {
   tiefe_mm?: number;
 }
 
+export interface MeshStlDaten {
+  dateiname?: string;
+  stl_b64: string;
+  bbox_mm: [number, number, number, number, number, number];
+  dreiecke: number;
+  skala?: [number, number, number];
+}
+
 export interface Eigenteil {
   bedingungen?: import("./bedingungen").Bedingung[];
   id: string;
@@ -83,6 +91,8 @@ export interface Eigenteil {
   profil?: Punkt[];
   dreh_x_mm?: number;
   dreh_y_mm?: number;
+  /** Importiertes 3D-STL-Modell (ASCII/Binär normalisiert als Base64-STL) */
+  mesh_stl?: MeshStlDaten;
 }
 
 export const MIN_MM = 0.4;
@@ -194,8 +204,24 @@ export function formOberkante(form: Form, teilHoehe: number): number {
   return z + h + Math.max(0, keil);
 }
 
+export function meshStlBox(teil: Pick<Eigenteil, "mesh_stl">): [number, number, number, number, number, number] | null {
+  const m = teil.mesh_stl;
+  if (!m) return null;
+  const [sx, sy, sz] = m.skala ?? [1, 1, 1];
+  return [
+    bereinigen(m.bbox_mm[0] * sx),
+    bereinigen(m.bbox_mm[1] * sy),
+    bereinigen(m.bbox_mm[2] * sz),
+    bereinigen(m.bbox_mm[3] * sx),
+    bereinigen(m.bbox_mm[4] * sy),
+    bereinigen(m.bbox_mm[5] * sz),
+  ];
+}
+
 /** Höchste Oberkante aller Formen, die Material hinzufügen (sonst die Standardhöhe). */
-export function gesamthoehe(teil: Pick<Eigenteil, "formen" | "hoehe_mm">): number {
+export function gesamthoehe(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "mesh_stl">): number {
+  const mb = meshStlBox(teil);
+  if (mb) return Math.max(MIN_MM, bereinigen(mb[5] - mb[2]));
   let hoechste = 0;
   for (const f of teil.formen) {
     if (f.loch) continue;
@@ -216,17 +242,21 @@ export function profilBox(teil: Pick<Eigenteil, "profil" | "dreh_x_mm" | "dreh_y
 }
 
 /** Außenbox (x0, y0, x1, y1) aller Formen, die Material hinzufügen, und des Drehprofils. */
-export function aussenBox(teil: Pick<Eigenteil, "formen" | "profil" | "dreh_x_mm" | "dreh_y_mm">): [number, number, number, number] | null {
+export function aussenBox(teil: Pick<Eigenteil, "formen" | "profil" | "dreh_x_mm" | "dreh_y_mm" | "mesh_stl">): [number, number, number, number] | null {
+  const mb = meshStlBox(teil);
   const boxen = teil.formen.filter((f) => !f.loch).map(formBox);
+  if (mb) boxen.push([mb[0], mb[1], mb[3], mb[4]]);
   const pb = profilBox(teil);
   if (pb) boxen.push(pb);
   if (!boxen.length) return null;
   return [Math.min(...boxen.map((b) => b[0])), Math.min(...boxen.map((b) => b[1])), Math.max(...boxen.map((b) => b[2])), Math.max(...boxen.map((b) => b[3]))];
 }
 
-export function aussenmass(formen: Form[], drehteil?: Pick<Eigenteil, "profil" | "dreh_x_mm" | "dreh_y_mm">): { breite: number; tiefe: number } | null {
+export function aussenmass(formen: Form[], drehteil?: Pick<Eigenteil, "profil" | "dreh_x_mm" | "dreh_y_mm" | "mesh_stl">): { breite: number; tiefe: number } | null {
   const hinzu = formen.filter((f) => !f.loch);
   const boxen = hinzu.map(formBox);
+  const mb = drehteil ? meshStlBox(drehteil) : null;
+  if (mb) boxen.push([mb[0], mb[1], mb[3], mb[4]]);
   const pb = drehteil ? profilBox(drehteil) : null;
   if (pb) boxen.push(pb);
   if (!boxen.length) return null;
@@ -761,6 +791,7 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
     bedingungen,
     seitenloecher: (teil.seitenloecher ?? []).map((l) => ({ ...l })),
     profil: (teil.profil ?? []).map((p) => [...p] as Punkt),
+    mesh_stl: teil.mesh_stl ? { ...teil.mesh_stl, bbox_mm: [...teil.mesh_stl.bbox_mm] as [number, number, number, number, number, number], skala: teil.mesh_stl.skala ? ([...teil.mesh_stl.skala] as [number, number, number]) : undefined } : undefined,
   };
 }
 

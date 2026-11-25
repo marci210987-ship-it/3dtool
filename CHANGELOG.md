@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## Unreleased – STL-Import (`feat/cad-studio-stl-import`)
+
+- **Separater STL-Import (ASCII & binär):** Neuer Dateieingang *„3D-Modell importieren (STL)“* unter *„Import & eigene Vorlagen“* ([`ui/src/stl_import.ts`](file:///C:/Users/frohn/.gemini/antigravity/scratch/3dtool/ui/src/stl_import.ts), [`ui/src/zeichenblatt.tsx`](file:///C:/Users/frohn/.gemini/antigravity/scratch/3dtool/ui/src/zeichenblatt.tsx)) mittels `THREE.STLLoader`; übernimmt Originalabmessungen in mm, normalisiert auf lokalen Ursprung `(0, 0, 0)` und lehnt beschädigte/leere STL-Dateien verständlich ab. Der bestehende SVG-/DXF-Import bleibt unverändert.
+- **Eigenständiges 3D-Objekt, Transformation & Skalierung:** Importierte STL-Modelle werden als `Eigenteil` (`mesh_stl`) verwaltet, in [`ui/src/ansicht3d.tsx`](file:///C:/Users/frohn/.gemini/antigravity/scratch/3dtool/ui/src/ansicht3d.tsx) samt Auswahl-Proxy/Gizmo dargestellt und lassen sich verschieben, drehen, duplizieren sowie per `STL-Skalierung` (`X`, `Y`, `Z` / `100 %`) skalieren.
+- **FreeCAD-Vorschau & Export (`sidecar/fc_worker.py`, `sidecar/eigenteil.py`):** Transformierte/skalierte STL-Meshes werden in der 3D-Vorschau berechnet und als druckbare `STL`, `3MF` (inkl. `projekt.3mf`) und `FCStd` exportiert.
+- **Qualitätssicherung:** `tsc --noEmit && vite build`, `20/20` Vitest-Dateien (`120/120` Tests inkl. `ui/src/stl_import.test.ts`), `46/46` Playwright-E2E-Tests (inkl. `tests/e2e/stl_import.spec.ts`) und `154/155` Python/FreeCAD-Tests (`1` übersprungen, inkl. `tests/test_stl_import.py`) bestanden.
+
 ## 1.4.2 – CAD Studio 1.4.2 (`fix/cad-studio-1.4.2-multi-selection`)
 
 - **Mehrfachauswahl & Bauteiltransformation stabilisiert (`ui/src/zeichenblatt.tsx`, `ui/src/ansicht3d.tsx`):** Gemeinsames `weltZuTeilDelta` für Einzel-, Gruppen- und bauteilübergreifende Mehrfachauswahl (`fremdZiele`), sauberes Zurücksetzen der Auswahlzustände beim Wechsel auf Bauteilzeilen und erweiterte Pro-Teil-Netzdiagnose (`netzTeile`).

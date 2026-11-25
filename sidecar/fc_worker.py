@@ -638,12 +638,100 @@ def _bauraum_fehler(bbox) -> str:
     return ""
 
 
+def _mesh_stl_aus_daten(mesh_stl: dict, lage: dict, App, Mesh):
+    import base64
+    import tempfile
+
+    raw = base64.b64decode(mesh_stl["stl_b64"])
+    fd, tmp_name = tempfile.mkstemp(suffix=".stl")
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        tmp_path.write_bytes(raw)
+        mesh = Mesh.Mesh(str(tmp_path))
+    finally:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+    sk = mesh_stl.get("skala") or [1.0, 1.0, 1.0]
+    sx, sy, sz = float(sk[0]), float(sk[1]), float(sk[2])
+    if abs(sx - 1.0) > 1e-6 or abs(sy - 1.0) > 1e-6 or abs(sz - 1.0) > 1e-6:
+        mat = App.Matrix()
+        mat.scale(sx, sy, sz)
+        mesh.transform(mat)
+    gd = float((lage or {}).get("drehung") or 0.0)
+    if gd % 360:
+        bb = mesh.BoundBox
+        cx = (bb.XMin + bb.XMax) / 2.0
+        cy = (bb.YMin + bb.YMax) / 2.0
+        pl = App.Placement(App.Vector(0, 0, 0), App.Rotation(App.Vector(0, 0, 1), gd), App.Vector(cx, cy, 0))
+        mesh.transform(pl.toMatrix())
+    gx = float((lage or {}).get("x_mm") or 0.0)
+    gy = float((lage or {}).get("y_mm") or 0.0)
+    gz = float((lage or {}).get("z_mm") or 0.0)
+    if gx != 0.0 or gy != 0.0 or gz != 0.0:
+        mesh.translate(gx, gy, gz)
+    return mesh
+
+
 def baue_teil(teil: dict, out_dir: Path) -> dict:
     import FreeCAD as App
     import Mesh
     from hausraster_fcstd import export_step, export_stl
     from sidecar.cad_kernel.threemf import schreibe_3mf
     from sidecar.paths import HAUSRASTER_SRC
+
+    if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict):
+        datei_id = teil["id"]
+        stl = out_dir / ("%s.stl" % datei_id)
+        threemf = out_dir / ("%s.3mf" % datei_id)
+        fcstd = out_dir / ("%s.FCStd" % datei_id)
+        m = _mesh_stl_aus_daten(teil["params"]["MeshStl"], teil.get("global_lage") or {}, App, Mesh)
+        bb = m.BoundBox
+        bbox_mm = [float(bb.XLength), float(bb.YLength), float(bb.ZLength)]
+        bauraum = _bauraum_fehler(bbox_mm)
+        if bauraum:
+            return {"ok": False, "fehler": [bauraum], "dateien": [{"id": datei_id, "name": teil.get("name") or datei_id, "ok": False, "fehler": bauraum}], "hinweise": []}
+        m.write(str(stl))
+        punkte_3mf, dreiecke_3mf = m.Topology
+        schreibe_3mf(threemf, [(teil.get("name") or datei_id, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf)])
+        if fcstd.exists():
+            fcstd.unlink()
+        doc = App.newDocument(datei_id)
+        obj = doc.addObject("Mesh::Feature", "ImportSTL")
+        obj.Mesh = m
+        doc.recompute()
+        doc.saveAs(str(fcstd))
+        App.closeDocument(doc.Name)
+        mesh_info = _mesh_info(Mesh, stl)
+        solid_info = {"valid": bool(mesh_info.get("ok")), "solids": 1 if mesh_info.get("ok") else 0, "volume_mm3": float(m.Volume), "bbox_mm": bbox_mm, "zmin": float(bb.ZMin)}
+        ok = bool(mesh_info.get("ok")) and stl.stat().st_size > 200 and fcstd.stat().st_size > 200
+        fehler_liste = [] if ok else [mesh_info.get("fehler") or "STL-Export fehlgeschlagen."]
+        return {
+            "id": datei_id,
+            "rolle": teil.get("rolle") or "eigen",
+            "name": teil.get("name") or "ImportSTL",
+            "ok": ok,
+            "fehler": fehler_liste,
+            "hinweise": [],
+            "dateien": [{
+                "id": datei_id,
+                "name": teil.get("name") or "ImportSTL",
+                "ok": ok,
+                "anzahl": int(teil.get("anzahl") or 1),
+                "passt_in_bauraum": True,
+                "soll_mm": teil.get("soll_mm"),
+                "solid": solid_info,
+                "mesh_freecad": mesh_info,
+                "fcstd_erneut_geladen": {"ok": True, "koerper": [{"name": "ImportSTL", "valid": ok, "solids": 1, "volume_mm3": float(m.Volume), "bbox_mm": bbox_mm, "zmin": float(bb.ZMin)}]},
+                "stl": str(stl),
+                "threemf": str(threemf),
+                "step": "",
+                "fcstd": str(fcstd),
+                "platz": {"zentriert": False, "z_mm": 0.0},
+            }],
+        }
 
     shapes, meta = _shapes_fuer(teil)
     dateien = []
@@ -687,6 +775,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
         formen_text = ""
         if teil["rolle"] == "eigen":
             # Das Tabellenblatt kennt nur Zahlen; die Formen stehen im Lesen-Text.
+            params.pop("MeshStl", None)
             formen_text = "\nFormen (mm, Draufsicht): " + json.dumps(params.pop("Formen", []), ensure_ascii=False)
             for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("Profil", "Drehprofil (Radius, Höhe)")):
                 eintrag = params.pop(schluessel, None)
@@ -798,6 +887,14 @@ def baue_alles(payload: dict) -> dict:
 
             objekte_3mf = []
             for teil in teile:
+                if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict):
+                    import FreeCAD as App
+                    import Mesh
+
+                    m = _mesh_stl_aus_daten(teil["params"]["MeshStl"], teil.get("global_lage") or {}, App, Mesh)
+                    punkte_3mf, dreiecke_3mf = m.Topology
+                    objekte_3mf.append((teil.get("name") or teil.get("id") or "STL", [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
+                    continue
                 shapes, _meta = _shapes_fuer(teil)
                 for s_name, shape in shapes.items():
                     obj_name = teil.get("name") or teil.get("id") or s_name
@@ -855,6 +952,24 @@ def vorschau_netze(anfrage: dict) -> dict:
     netze = []
     hinweise: list[str] = []
     for teil in anfrage.get("teile") or []:
+        if teil.get("rolle") == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict):
+            import FreeCAD as App
+            import Mesh
+
+            m = _mesh_stl_aus_daten(teil["params"]["MeshStl"], teil.get("global_lage") or {}, App, Mesh)
+            punkte, dreiecke = m.Topology
+            bb = m.BoundBox
+            netze.append(
+                {
+                    "teil": teil.get("id"),
+                    "name": teil.get("name") or teil.get("id"),
+                    "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
+                    "dreiecke": [i for d in dreiecke for i in d],
+                    "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
+                    "volumen_mm3": round(float(m.Volume), 1),
+                }
+            )
+            continue
         shapes, _meta = _shapes_fuer(teil)
         for name, shape in shapes.items():
             punkte, dreiecke = shape.tessellate(toleranz)
