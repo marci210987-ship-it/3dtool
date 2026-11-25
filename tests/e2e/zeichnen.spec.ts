@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+﻿import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const MIT_FREECAD = Boolean(process.env.FREECADCMD);
 
@@ -7,13 +7,12 @@ async function blattKoordinaten(blatt: Locator) {
   // Das Blatt ragt im Standardfenster über den unteren Rand: erst vollständig ins Bild scrollen
   await blatt.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const box = await blatt.boundingBox();
-  const viewBox = (await blatt.getAttribute("viewBox"))!.split(" ").map(Number);
+  const vb = (await blatt.getAttribute("viewBox"))!.split(" ").map(Number);
   if (!box) throw new Error("Zeichenblatt nicht sichtbar");
-  const seite = Math.min(box.width, box.height);
-  const links = box.x + (box.width - seite) / 2;
-  const oben = box.y + (box.height - seite) / 2;
-  const mass = seite / viewBox[2];
-  return (xMm: number, yMm: number) => ({ x: links + xMm * mass, y: oben + seite - yMm * mass });
+  const scale = Math.min(box.width / vb[2], box.height / vb[3]);
+  const ox = box.x + (box.width - vb[2] * scale) / 2 - vb[0] * scale;
+  const oy = box.y + (box.height - vb[3] * scale) / 2 - vb[1] * scale;
+  return (xMm: number, yMm: number) => ({ x: ox + xMm * scale, y: oy - yMm * scale });
 }
 
 async function ziehen(page: Page, von: { x: number; y: number }, nach: { x: number; y: number }) {
@@ -26,7 +25,7 @@ async function ziehen(page: Page, von: { x: number; y: number }, nach: { x: numb
 
 async function eigeneTeileOeffnen(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: /Eigene Teile zeichnen/ }).click();
+  await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
 }
 
@@ -46,7 +45,7 @@ test("Zeichnen: Rechteck und Loch ziehen, Maß per Eingabe ändern, Rückgängig
   await page.getByTestId("loch-modus").check();
   await page.getByTestId("werkzeug-kreis").click();
   mm = await blattKoordinaten(blatt); // die Seite kann sich nach dem ersten Ziehen verschoben haben
-  await ziehen(page, mm(41, 31), mm(45, 31));
+  await ziehen(page, mm(40.4, 30.4), mm(44, 30.4));
   await expect(page.locator(".formliste li")).toHaveCount(2);
   await page.locator(".formliste li button", { hasText: "Kreis" }).first().click();
   await expect(page.getByLabel("Mitte x", { exact: false }).first()).toHaveValue("40");
@@ -77,7 +76,7 @@ test("Zeichnen: Vorlage, eigene Vorlage speichern und wiederfinden, SVG-Import",
 
   // Nach dem Neuladen liegt die Vorlage noch im Programmordner
   await page.reload();
-  await page.getByRole("button", { name: /Eigene Teile zeichnen/ }).click();
+  await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("vorlage").locator("option", { hasText: name })).toHaveCount(1);
   await page.getByTestId("vorlage").selectOption({ label: name });
   await expect(page.getByTestId("teil-name")).toHaveValue(name);
@@ -148,7 +147,7 @@ test("Export eigener Teile mit FreeCAD", async ({ page }) => {
   test.skip(!MIT_FREECAD, "FREECADCMD nicht gesetzt");
   await eigeneTeileOeffnen(page);
   await page.getByTestId("vorlage").selectOption("senkung");
-  await page.getByRole("button", { name: "5. Drucken" }).click();
+  await page.getByTestId("weiter-export").click();
   await page.getByTestId("erzeugen").click();
   await expect(page.getByTestId("export-erfolg")).toBeVisible({ timeout: 120000 });
 });

@@ -1,17 +1,16 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+﻿import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const MIT_FREECAD = Boolean(process.env.FREECADCMD);
 
 async function blattKoordinaten(blatt: Locator) {
   await blatt.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const box = await blatt.boundingBox();
-  const viewBox = (await blatt.getAttribute("viewBox"))!.split(" ").map(Number);
+  const vb = (await blatt.getAttribute("viewBox"))!.split(" ").map(Number);
   if (!box) throw new Error("Zeichenblatt nicht sichtbar");
-  const seite = Math.min(box.width, box.height);
-  const links = box.x + (box.width - seite) / 2;
-  const oben = box.y + (box.height - seite) / 2;
-  const mass = seite / viewBox[2];
-  return (xMm: number, yMm: number) => ({ x: links + xMm * mass, y: oben + seite - yMm * mass });
+  const scale = Math.min(box.width / vb[2], box.height / vb[3]);
+  const ox = box.x + (box.width - vb[2] * scale) / 2 - vb[0] * scale;
+  const oy = box.y + (box.height - vb[3] * scale) / 2 - vb[1] * scale;
+  return (xMm: number, yMm: number) => ({ x: ox + xMm * scale, y: oy - yMm * scale });
 }
 
 async function ziehen(page: Page, von: { x: number; y: number }, nach: { x: number; y: number }) {
@@ -24,7 +23,7 @@ async function ziehen(page: Page, von: { x: number; y: number }, nach: { x: numb
 
 async function oeffnen(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: /Eigene Teile zeichnen/ }).click();
+  await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
 }
 
@@ -112,6 +111,8 @@ test("Gruppe wählen, gemeinsam verschieben, kopieren und spiegeln", async ({ pa
 test("Seitenloch und Drehteil bedienen", async ({ page }) => {
   await oeffnen(page);
   await platte(page);
+  await page.getByRole("button", { name: /E1 · Eigenes Teil/i }).click();
+  await page.getByText("Erweiterte Bauteil-Einstellungen").click();
   await page.getByTestId("seitenloch-neu").click();
   await expect(page.getByTestId("seitenloch-0")).toBeVisible();
   await page.getByTestId("sl-art-0").selectOption("schlitz");
@@ -129,10 +130,11 @@ test("Seitenloch und Drehteil bedienen", async ({ page }) => {
 test("Export: Drehteil mit Text, Senkung und Seitenloch", async ({ page }) => {
   test.skip(!MIT_FREECAD, "FREECADCMD nicht gesetzt");
   await oeffnen(page);
+  await page.getByText("Erweiterte Bauteil-Einstellungen").click();
   await page.getByTestId("profil-knopf").click();
   await page.getByTestId("seitenloch-neu").click();
   await page.getByTestId("sl-z-0").fill("5");
-  await page.getByRole("button", { name: "5. Drucken" }).click();
+  await page.getByTestId("weiter-export").click();
   await page.getByTestId("erzeugen").click();
   await expect(page.getByTestId("export-erfolg")).toBeVisible({ timeout: 120000 });
 });
@@ -144,7 +146,9 @@ test("3D-Ansicht zeigt die echte Geometrie beim Zeichnen", async ({ page }) => {
   const info = page.getByTestId("ansicht3d-info");
   await expect(info).toContainText("60 × 40 × 10 mm", { timeout: 60000 });
   // Eine Änderung rechnet neu: Teilhöhe 25
-  await page.getByLabel("Standardhöhe (mm)").fill("25");
+  await page.getByRole("button", { name: /E1 · Eigenes Teil/i }).click();
+  await page.getByTestId("teil-hoehe").fill("25");
+  await page.getByTestId("teil-hoehe").press("Tab");
   await expect(info).toContainText("× 25 mm", { timeout: 60000 });
   await expect(page.getByTestId("ansicht3d-buehne").locator("canvas")).toBeVisible();
   // Druckausrichtung: eine einfache Platte liegt wie gezeichnet am besten
@@ -172,7 +176,7 @@ test("3D-Ansicht zeigt die echte Geometrie beim Zeichnen", async ({ page }) => {
   await page.getByTestId("messen-loeschen").click();
   await page.getByTestId("messen-an").uncheck();
   // Ungültige Eingabe: die Meldung steht statt eines Körpers
-  await page.getByLabel("Standardhöhe (mm)").fill("0");
+  await page.getByTestId("teil-hoehe").fill("0");
   await expect(page.getByTestId("ansicht3d-fehler")).toBeVisible({ timeout: 60000 });
 });
 
@@ -215,7 +219,7 @@ test("Eine verspätete Planantwort überschreibt den neuen Stand nicht", async (
   });
   await oeffnen(page);
   await page.getByTestId("vorlage").selectOption("senkung");
-  await page.getByRole("button", { name: "5. Drucken" }).click();
+  await page.getByTestId("weiter-export").click();
   await expect(page.getByTestId("erzeugen")).toBeEnabled({ timeout: 15000 });
   await page.waitForTimeout(3500); // die verspätete Antwort ist inzwischen da
   await expect(page.getByTestId("erzeugen")).toBeEnabled();
@@ -227,6 +231,8 @@ test("Schraubenloch voreinstellen und Schraubdom hinzufügen", async ({ page }) 
   const blatt = page.getByTestId("zeichenblatt");
 
   // Dom: M3-Kernloch auf der Platte
+  await page.getByRole("button", { name: /E1 · Eigenes Teil/i }).click();
+  await page.getByText("Erweiterte Bauteil-Einstellungen").click();
   await page.getByTestId("dom-panel").locator("summary").click();
   await page.getByTestId("dom-zweck").selectOption("kern");
   await expect(page.getByTestId("dom-masse")).toContainText("Fußhöhe 10 mm");

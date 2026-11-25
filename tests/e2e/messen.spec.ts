@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
 import { BoxGeometry } from "three";
 
 // Definiertes Dreiecksnetz: prüft WebGL, Trefferermittlung und Scrollen auch ohne
@@ -19,7 +19,7 @@ test("3D-Messpunkte treffen nach dem Scrollen zu den Werkzeugen das Modell", asy
   });
   await page.goto("/");
   await expect(page).toHaveTitle("CAD Studio");
-  await page.getByRole("button", { name: /Eigene Teile zeichnen/ }).click();
+  await page.getByTestId("neues-bauteil").click();
   await page.getByTestId("vorlage").selectOption("platte");
   await expect(page.getByTestId("ansicht3d-info")).toContainText("60 × 40 × 25 mm");
   await page.getByTestId("ausrichtung").locator("summary").click();

@@ -1,6 +1,6 @@
 # Architektur: CAD Studio
 
-**Stand:** Phase 1 (`feature/phase-1-stabilization`)
+**Stand:** CAD Studio 1.0 (`feature/cad-studio-1.0`)
 
 ---
 
@@ -18,14 +18,16 @@ CAD Studio ist eine lokale Desktop-Anwendung ohne Cloud-Abhängigkeit. Sie beste
 ┌───────────────────────────────▼────────────────────────────────┐
 │ Frontend: React 18 + TypeScript + Three.js (ui/src/)           │
 │ - App.tsx, projekt_mapper.ts, start_ansichten.tsx              │
-│ - 2D-Zeichenblatt (zeichenblatt.tsx, zeichnen.ts)              │
+│ - CAD-Workbench (zeichenblatt.tsx, grundkoerper.tsx,           │
+│   lochkreis_panel.tsx, zeichnen.ts, bedingungen.tsx, felder.tsx)│
 │ - 3D-Vorschau, Schnitt & Messen (ansicht3d.tsx, schnitt.ts)    │
 │ - Spezial-Module (editor, ersatzteile, kabel, gehaeuse)        │
 └───────────────────────────────┬────────────────────────────────┘
                                 │ HTTP POST /api, GET /api/job, /datei
 ┌───────────────────────────────▼────────────────────────────────┐
 │ Lokaler Dienst: Python-Sidecar (sidecar/server.py, engine.py)  │
-│ - Origin-Whitelist & Token-Schutz                              │
+│ - Origin-Whitelist & Token-Schutz, open_bambu                  │
+│ - CadKernel-Schnittstelle & 3MF-Exporter (sidecar/cad_kernel/) │
 │ - Planung (layout.py, autofill.py), Validierung (eigenteil.py) │
 │ - Vorschau-Cache (OrderedDict) & unabhängige STL-Prüfung       │
 └───────────────────────────────┬────────────────────────────────┘
@@ -33,8 +35,10 @@ CAD Studio ist eine lokale Desktop-Anwendung ohne Cloud-Abhängigkeit. Sie beste
 ┌───────────────────────────────▼────────────────────────────────┐
 │ CAD-Worker: FreeCADCmd 1.1.x (sidecar/fc_worker.py)            │
 │ - OpenCASCADE (Part) & MeshPart über FreeCADCmd                │
+│ - Grundkörper (Quader, Zylinder, Ring, Kugel, Kegel, Ellipse), │
+│   Boolesche Ops (fuse/cut/common), Seitenbohrungen             │
 │ - Hausraster 0.2-qs1 (geometry/hausraster/src)                 │
-│ - B-Rep-Erzeugung, Tessellation, STL- & FCStd-Export           │
+│ - B-Rep-Erzeugung, Tessellation, STL-, 3MF-, STEP- & FCStd-Exp.│
 └────────────────────────────────────────────────────────────────┘
 ```
 

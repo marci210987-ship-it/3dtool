@@ -1035,7 +1035,7 @@ export function Zeichnen({
                 </details>
               </>
             )}
-            {gewaehlt && (
+            {(gewaehlt || gruppeAktiv) && (
               <p className="leise" data-testid="teil-mass" style={{ marginBottom: "0.4rem" }}>
                 {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : ""}
               </p>

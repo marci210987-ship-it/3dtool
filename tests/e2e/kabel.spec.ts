@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
 
 // Projektwechsel und Neuladen bestätigen den Schutz ungespeicherter Änderungen.
 test.beforeEach(async ({ page }) => { page.on("dialog", (dialog) => dialog.accept()); });
@@ -25,7 +25,7 @@ test("Kabelkanal: ungültige Wand, fremdes Profil, zurück zur Schublade", async
   await page.getByTestId("kabel-angleichen").click();
   await expect(page.getByTestId("kabel-passung")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "CAD Studio" }).click();
+  await page.locator("header .marke").click();
   await page.getByRole("button", { name: /Neue Schublade/ }).click();
   await expect(page.locator(".app")).toHaveAttribute("data-modus", "schublade");
 });

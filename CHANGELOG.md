@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 1.0.0 – CAD Studio 1.0 (`feature/cad-studio-1.0`)
+
+- **Erweiterte 3D-Grundkörper & Skalierung (AP2):** `Kugel`, `Kegel / Kegelstumpf` und `Ellipse` in Frontend, Validierung (`sidecar/eigenteil.py`) und FreeCAD-Worker (`sidecar/fc_worker.py`) ergänzt; einheitliche Skalierungsfunktionen (`skalierenForm`, `×1,5` / `×0,5`).
+- **Boolesche Operationen & vereinheitlichtes Bohrungswerkzeug (AP3):** Explizite Körper-Operationen (`vereinigen`, `abziehen`, `schnittmenge` / `Part.common`), erweitertes `BohrungPanel` mit Durchgang, Sackloch, Senkung, Schraubenlöchern (M3/M4/M5) und Seitenflächen-Bohrungen (`oben`, `vorne`, `hinten`, `links`, `rechts`), gleichmäßiges Verteilen (`gruppeVerteilen`) und kompakte Konstruktionshistorie.
+- **Workbench-Speichern & Bambu-Studio-Integration (AP4):** Direktes Speichern (`💾 Speichern`) in der CAD-Workbench, Tastenkürzel und optionaler `open_bambu`-Endpunkt („In Bambu Studio öffnen“) für erzeugte STL/3MF-Dateien.
+- **10-Objekte-Abnahme & UX-Politur (AP5–AP6):** Durchgängige Playwright-Abnahmesuite für alle 10 Referenzobjekte (`tests/e2e/cad_studio_1_0_abnahme.spec.ts`), Fix der 2D-SVG-Maske (`y={cam.y0}`), kompaktes `1280×720`-Layout ohne Seiten-Scrollen sowie vollständige QA über Python/FreeCAD (`148` bestanden, `1` übersprungen), Vitest (`114` bestanden), Vite-Build und Playwright (`29/29` bestanden).
+
 ## Unreleased (Phase 2.1 – `feature/phase-2-1-cad-workbench`)
 
 - **CAD-Workbench-Layout:** Bildschirmfüllender `100vh`-Arbeitsbereich ohne Seiten-Scrollen, dauerhaft sichtbare Toolbar, umschaltbare **2D / Geteilt (2D + 3D) / 3D**-Ansicht, linke Werkzeug-/Objektleiste, rechte kontextabhängige Eigenschaftenleiste mit eigenem Scrollbereich und eingeklappten erweiterten Einstellungen.

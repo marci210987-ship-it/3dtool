@@ -1,11 +1,11 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
 
 test("Phase 2: Einsteiger-Konstruktionsablauf im Eigenteil-Editor mit Randabständen, 3D-Vorschau und Export", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto("/");
 
   // Eigene Teile zeichnen direkt öffnen
-  await page.getByRole("button", { name: /Eigene Teile zeichnen/i }).click();
+  await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
 
   // Vollbild aktivieren und prüfen
@@ -46,7 +46,7 @@ test("Phase 2: Einsteiger-Konstruktionsablauf im Eigenteil-Editor mit Randabstä
     await expect(page.getByTestId("ansicht3d-info")).toContainText("140 × 60 × 6 mm");
 
     // Weiter zur Konstruktion & Export (STL, 3MF, STEP, FCStd)
-    await page.getByRole("button", { name: "Weiter zur Konstruktion" }).click();
+    await page.getByTestId("weiter-export").click();
     await page.getByTestId("erzeugen").click();
     await expect(page.getByTestId("export-erfolg")).toBeVisible({ timeout: 90000 });
     await expect(page.locator(".dateien a", { hasText: "STL" }).first()).toBeVisible();

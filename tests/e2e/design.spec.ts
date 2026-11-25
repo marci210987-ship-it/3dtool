@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
 import path from "node:path";
 
 const BILDER = path.join("test-results", "design");
@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => { page.on("dialog", (dialog) => dialog.accep
 
 test("Oberfläche in den sechs Bereichen", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "CAD Studio" })).toBeVisible();
+  await expect(page.locator("header .marke")).toBeVisible();
   await expect(page.locator(".wortmarke")).toBeVisible();
   await page.screenshot({ path: path.join(BILDER, "startseite.png") });
 
@@ -27,22 +27,22 @@ test("Oberfläche in den sechs Bereichen", async ({ page }) => {
   await expect(page.getByTestId("box-B3")).toContainText("2×3");
   await page.screenshot({ path: path.join(BILDER, "schublade-boxen.png") });
 
-  await page.getByRole("button", { name: "CAD Studio" }).click();
-  await page.getByRole("button", { name: /Eigene Teile zeichnen/ }).click();
+  await page.locator("header .marke").click();
+  await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
   await page.screenshot({ path: path.join(BILDER, "eigene-teile.png") });
 
-  await page.getByRole("button", { name: "CAD Studio" }).click();
+  await page.locator("header .marke").click();
   await page.getByRole("button", { name: /Ersatzteile/ }).click();
   await expect(page.getByTestId("ersatz-kabelclip")).toBeVisible();
   await page.screenshot({ path: path.join(BILDER, "ersatzteile.png") });
 
-  await page.getByRole("button", { name: "CAD Studio" }).click();
+  await page.locator("header .marke").click();
   await page.getByRole("button", { name: /Kabelmanagement/ }).click();
   await expect(page.getByTestId("kabel-kanal")).toBeVisible();
   await page.screenshot({ path: path.join(BILDER, "kabelmanagement.png") });
 
-  await page.getByRole("button", { name: "CAD Studio" }).click();
+  await page.locator("header .marke").click();
   await page.getByRole("button", { name: /Elektronikgehäuse/ }).click();
   await expect(page.getByTestId("gehaeuse-mass")).toContainText("mm");
   await page.screenshot({ path: path.join(BILDER, "elektronikgehaeuse.png") });
