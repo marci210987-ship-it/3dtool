@@ -938,9 +938,13 @@ export function App() {
             </section>
           )}
           {schritt === 5 && (
-            <section>
-              <h1>Konstruktion und Export</h1>
-              <p className="leise">STL und FCStd entstehen erst hier, mit FreeCAD 1.1 und dem Hausraster-Generator 0.2-qs1. Ohne bestandene Mesh-Prüfung gibt es keine Erfolgsmeldung.</p>
+            <section data-testid="export-dialog">
+              <h1>Export &amp; 3D-Druck ({name})</h1>
+              <p className="leise">
+                {nurEigene
+                  ? `${eigene.length} Bauteil(e) bereit zur Geometrieprüfung und Ausgabe als 3MF, STL, STEP oder FCStd.`
+                  : "Schubladenteile bereit zur Geometrieprüfung und Ausgabe."}
+              </p>
               {plan && !plan.ok && (
                 <div className="alarm" role="alert" data-testid="export-gesperrt">
                   {plan.fehler.map((f) => (
@@ -948,12 +952,23 @@ export function App() {
                   ))}
                 </div>
               )}
-              <button type="button" className="primaer" data-testid="erzeugen" disabled={!plan?.ok || rechnet || jobId !== null} onClick={erzeugen}>
-                {rechnet ? "Berechnet …" : "Alle Teile berechnen"}
-              </button>
+              <div className="knopfzeile" style={{ marginBottom: "0.75rem" }}>
+                <button type="button" className="primaer" data-testid="erzeugen" disabled={!plan?.ok || rechnet || jobId !== null} onClick={erzeugen}>
+                  {rechnet ? "Berechnet …" : "Export berechnen & prüfen"}
+                </button>
+                {nurEigene && (
+                  <button type="button" onClick={() => setSchritt(4)}>
+                    ← Zurück zur Workbench
+                  </button>
+                )}
+              </div>
               {jobText && rechnet && <p data-testid="fortschritt">{jobText}</p>}
-              {!nurEigene && <Ansicht3D projekt={projekt} freecadPfad={String(einstellungen.freecad_pfad || "")} titel="Echte 3D-Geometrie aller Schubladenteile" />}
+              <Ansicht3D projekt={projekt} freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Exportvorschau" />
               {ergebnis && <ErgebnisAnsicht ergebnis={ergebnis} schublade={schublade} boxen={boxen} plan={nurEigene ? null : plan} />}
+              <details className="erweitert-box" style={{ marginTop: "0.75rem" }}>
+                <summary>Technische Export-Details</summary>
+                <p className="leise">Die finale B-Rep-Geometrie, Mesh-Dichtheitsprüfung (FreeCAD + Python stlcheck) und 3MF/STL/STEP/FCStd-Dateien werden über den lokalen FreeCAD-1.1-Sidecar erzeugt.</p>
+              </details>
               <div className="speichern">
                 <label>
                   Projektdatei

@@ -24,7 +24,7 @@ interface VorschauAntwort {
   teile_gezeigt?: number;
 }
 
-type Blick = "iso" | "vorne" | "oben" | "seite";
+type Blick = "iso" | "vorne" | "hinten" | "oben" | "links" | "rechts";
 
 const FARBEN = ["#00ae42", "#3b82c4", "#d98a1f", "#8a5fc7"];
 
@@ -45,6 +45,15 @@ export function versaetze(netze: Pick<Netz, "bbox_mm">[], abstand = 10): number[
  */
 export type Flaeche3D = "oben" | "unten" | "vorne" | "hinten" | "links" | "rechts";
 
+export interface BohrVorschau3D {
+  flaeche: Flaeche3D;
+  x: number;
+  y: number;
+  z: number;
+  d: number;
+  tiefe: number;
+}
+
 export function Ansicht3D({
   projekt,
   teilIds,
@@ -53,6 +62,7 @@ export function Ansicht3D({
   titel = "3D-Ansicht",
   onFlaecheKlick,
   onKanteKlick,
+  bohrVorschau,
 }: {
   projekt: unknown;
   teilIds?: string[];
@@ -62,6 +72,7 @@ export function Ansicht3D({
   titel?: string;
   onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
   onKanteKlick?: (lage: "oben" | "unten") => void;
+  bohrVorschau?: BohrVorschau3D | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const szene = useRef<{
@@ -71,6 +82,8 @@ export function Ansicht3D({
     controls: OrbitControls;
     gruppe: THREE.Group;
     messGruppe: THREE.Group;
+    hoverGruppe: THREE.Group;
+    vorschauGruppe: THREE.Group;
     ebene: THREE.Plane;
     zeichnen: () => void;
   } | null>(null);
@@ -142,13 +155,18 @@ export function Ansicht3D({
     scene.add(gruppe);
     const messGruppe = new THREE.Group();
     scene.add(messGruppe);
+    const hoverGruppe = new THREE.Group();
+    scene.add(hoverGruppe);
+    const vorschauGruppe = new THREE.Group();
+    vorschauGruppe.rotation.x = -Math.PI / 2;
+    scene.add(vorschauGruppe);
     const ebene = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6); // ohne Schnitt: alles bleibt sichtbar
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.target.set(60, 10, -40);
     const zeichnen = () => renderer.render(scene, camera);
     controls.addEventListener("change", zeichnen);
-    szene.current = { renderer, scene, camera, controls, gruppe, messGruppe, ebene, zeichnen };
+    szene.current = { renderer, scene, camera, controls, gruppe, messGruppe, hoverGruppe, vorschauGruppe, ebene, zeichnen };
     const beobachter = new ResizeObserver(() => {
       const breite = el.clientWidth || 600;
       const aktHoehe = Math.max(320, el.clientHeight || hoehe);
@@ -193,7 +211,7 @@ export function Ansicht3D({
       mesh.userData.teil = i;
       // Schnittfläche: im aufgeschnittenen Körper sieht man die Rückseiten, die in Signalfarbe erscheinen
       const innen = new THREE.Mesh(flach, new THREE.MeshBasicMaterial({ color: 0xd4572b, side: THREE.BackSide, clippingPlanes: [s.ebene] }));
-      const kanten = new THREE.LineSegments(new THREE.EdgesGeometry(flach, 28), new THREE.LineBasicMaterial({ color: 0x1b2a3f, clippingPlanes: [s.ebene] }));
+      const kanten = new THREE.LineSegments(new THREE.EdgesGeometry(flach, 24), new THREE.LineBasicMaterial({ color: 0x162235, clippingPlanes: [s.ebene] }));
       const teilGruppe = new THREE.Group();
       teilGruppe.userData.teil = i;
       teilGruppe.add(mesh, innen, kanten);
@@ -325,10 +343,43 @@ export function Ansicht3D({
       const neu = { szene: gefangen.punkt, modell: szeneZuModell(gefangen.punkt, versatz), teil: teilIndex };
       setMessPunkte((alt) => (alt.length === 1 && alt[0].teil === teilIndex ? [...alt, neu] : [neu]));
     };
+    const bewegen = (e: PointerEvent) => {
+      const s = szene.current;
+      if (!s || messModusRef.current || (!onFlaecheRef.current && !onKanteRef.current)) return;
+      if (e.buttons !== 0) return;
+      const rect = s.renderer.domElement.getBoundingClientRect();
+      const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      const strahl = new THREE.Raycaster();
+      strahl.setFromCamera(mausPos, s.camera);
+      const treffer = strahl
+        .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+        .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+        .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+      s.hoverGruppe.clear();
+      if (!treffer || !treffer.face) {
+        s.renderer.domElement.style.cursor = "grab";
+        s.zeichnen();
+        return;
+      }
+      s.renderer.domElement.style.cursor = "crosshair";
+      const nm = new THREE.Matrix3().getNormalMatrix(treffer.object.matrixWorld);
+      const n = treffer.face.normal.clone().applyMatrix3(nm).normalize();
+      const scheibe = new THREE.Mesh(
+        new THREE.CircleGeometry(3.2, 20),
+        new THREE.MeshBasicMaterial({ color: kanteModusRef.current ? 0xf59e0b : 0x00b7ed, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthTest: false }),
+      );
+      scheibe.position.copy(treffer.point).addScaledVector(n, 0.15);
+      scheibe.lookAt(treffer.point.clone().add(n));
+      scheibe.renderOrder = 8;
+      s.hoverGruppe.add(scheibe);
+      s.zeichnen();
+    };
     el.addEventListener("pointerdown", runter);
+    el.addEventListener("pointermove", bewegen);
     el.addEventListener("pointerup", hoch);
     return () => {
       el.removeEventListener("pointerdown", runter);
+      el.removeEventListener("pointermove", bewegen);
       el.removeEventListener("pointerup", hoch);
     };
   }, [offen]);
@@ -378,15 +429,40 @@ export function Ansicht3D({
     const r = (radius / Math.tan((s.camera.fov * Math.PI) / 360)) * 0.9;
     const pos = {
       iso: [mitte.x + r * 0.55 * 0.78, mitte.y + r * 0.45 * 0.78, mitte.z + r * 0.75 * 0.78],
-      vorne: [mitte.x, mitte.y, mitte.z + r],
       oben: [mitte.x, mitte.y + r, mitte.z + 0.001],
-      seite: [mitte.x + r, mitte.y, mitte.z],
+      vorne: [mitte.x, mitte.y, mitte.z + r],
+      hinten: [mitte.x, mitte.y, mitte.z - r],
+      links: [mitte.x - r, mitte.y, mitte.z],
+      rechts: [mitte.x + r, mitte.y, mitte.z],
     }[b] as [number, number, number];
     s.controls.target.copy(mitte);
     s.camera.position.set(...pos);
     s.controls.update();
     s.zeichnen();
   }, []);
+
+  useEffect(() => {
+    const s = szene.current;
+    if (!s) return;
+    s.vorschauGruppe.clear();
+    if (!bohrVorschau || bohrVorschau.d <= 0) {
+      s.zeichnen();
+      return;
+    }
+    const zyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(bohrVorschau.d / 2, bohrVorschau.d / 2, Math.max(2, bohrVorschau.tiefe), 24),
+      new THREE.MeshBasicMaterial({ color: 0xe11d48, transparent: true, opacity: 0.48, depthTest: false }),
+    );
+    if (bohrVorschau.flaeche === "oben" || bohrVorschau.flaeche === "unten") {
+      zyl.rotation.x = Math.PI / 2;
+    } else if (bohrVorschau.flaeche === "links" || bohrVorschau.flaeche === "rechts") {
+      zyl.rotation.z = Math.PI / 2;
+    }
+    zyl.position.set(bohrVorschau.x, bohrVorschau.y, bohrVorschau.z);
+    zyl.renderOrder = 9;
+    s.vorschauGruppe.add(zyl);
+    s.zeichnen();
+  }, [bohrVorschau, offen]);
 
   useEffect(() => {
     const s = szene.current;
@@ -411,10 +487,10 @@ export function Ansicht3D({
       </summary>
       {keinWebGL && <p className="hinweis">Diese Oberfläche kann kein WebGL darstellen. Die 3D-Ansicht ist nicht verfügbar.</p>}
       <div ref={host} className="buehne" style={{ width: "100%", minHeight: 380, opacity: status === "rechnet" ? 0.7 : 1 }} data-testid="ansicht3d-buehne" />
-      <div className="knopfzeile">
-        {(["iso", "vorne", "oben", "seite"] as Blick[]).map((b) => (
+      <div className="knopfzeile" aria-label="Ansichtenwürfel">
+        {(["iso", "oben", "vorne", "hinten", "links", "rechts"] as Blick[]).map((b) => (
           <button key={b} type="button" onClick={() => blick(b)}>
-            {b === "iso" ? "Schräg" : b === "vorne" ? "Vorne" : b === "oben" ? "Oben" : "Seite"}
+            {b === "iso" ? "Schräg" : b === "oben" ? "Oben" : b === "vorne" ? "Vorne" : b === "hinten" ? "Hinten" : b === "links" ? "Links" : "Rechts"}
           </button>
         ))}
       </div>

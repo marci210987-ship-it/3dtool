@@ -25,38 +25,46 @@ export function Start({
         <div className="start-hero">
           <div>
             <h2>{haupt.titel} (CAD-Editor)</h2>
-            <p className="leise">Grundkörper per Maß anlegen, Bohrungen und Lochkreise ohne Rechnen platzieren, live in 2D & 3D prüfen und als STL / 3MF / STEP exportieren.</p>
+            <p className="leise">Grundkörper per Maß anlegen, Bohrungen und Lochkreise ohne Rechnen platzieren, live in 2D & 3D prüfen und als 3MF / STL / STEP exportieren.</p>
           </div>
-          <button type="button" className="primaer" data-testid="neues-bauteil" onClick={() => onBereich("zeichnen")}>
-            Neues Bauteil konstruieren
-          </button>
+          <div className="knopfzeile">
+            <button type="button" className="primaer" data-testid="neues-bauteil" onClick={() => onBereich("zeichnen")}>
+              Neues Bauteil konstruieren
+            </button>
+          </div>
         </div>
       )}
-      <h2>Spezialgeneratoren</h2>
-      <div className="kacheln">
-        {spezial.map((bereich) => (
-          <button key={bereich.id} type="button" className={bereich.bereit ? "kachel" : "kachel vorbereitung"} disabled={!bereich.bereit} onClick={() => onBereich(bereich.id)}>
-            <strong>{bereich.titel}</strong>
-            <span>{bereich.text}</span>
-            {!bereich.bereit && <em>in Vorbereitung</em>}
-          </button>
-        ))}
-      </div>
-      <button type="button" data-testid="neue-schublade" onClick={onNeu}>
-        Neue Schublade
-      </button>
-      <h2>Zuletzt geöffnet</h2>
-      {recent.length === 0 && <p className="leise">Noch keine Projekte auf diesem Rechner.</p>}
-      <ul className="recent">
-        {recent.map((eintrag) => (
-          <li key={eintrag.pfad}>
-            <button type="button" onClick={() => onOeffnen(eintrag.pfad)}>
-              {eintrag.name}
-              <small>{eintrag.pfad}</small>
+
+      <section aria-label="Projektverwaltung">
+        <h2>Zuletzt geöffnete Projekte</h2>
+        {recent.length === 0 && <p className="leise">Noch keine Projekte auf diesem Rechner.</p>}
+        <ul className="recent">
+          {recent.map((eintrag) => (
+            <li key={eintrag.pfad}>
+              <button type="button" onClick={() => onOeffnen(eintrag.pfad)}>
+                <strong>{eintrag.name}</strong>
+                <small>{eintrag.pfad}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-label="Spezialgeneratoren" style={{ marginTop: "1.4rem" }}>
+        <h2>Spezialgeneratoren</h2>
+        <div className="kacheln">
+          {spezial.map((bereich) => (
+            <button key={bereich.id} type="button" className={bereich.bereit ? "kachel" : "kachel vorbereitung"} disabled={!bereich.bereit} onClick={() => onBereich(bereich.id)}>
+              <strong>{bereich.titel}</strong>
+              <span>{bereich.text}</span>
+              {!bereich.bereit && <em>in Vorbereitung</em>}
             </button>
-          </li>
-        ))}
-      </ul>
+          ))}
+        </div>
+        <button type="button" data-testid="neue-schublade" onClick={onNeu}>
+          Neue Schublade
+        </button>
+      </section>
     </main>
   );
 }
@@ -220,7 +228,7 @@ export function ErgebnisAnsicht({
             {(d.threemf || d.stl) && (
               <>
                 {" "}
-                <button type="button" className="still" style={{ padding: "0.15rem 0.55rem", fontSize: "0.85rem" }} onClick={() => oeffneBambu((d.threemf || d.stl)!)}>
+                <button type="button" className="primaer" data-testid="bambu-oeffnen" style={{ padding: "0.25rem 0.7rem", fontSize: "0.86rem" }} onClick={() => oeffneBambu((d.threemf || d.stl)!)}>
                   In Bambu Studio öffnen
                 </button>
               </>

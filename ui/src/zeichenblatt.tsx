@@ -4,7 +4,7 @@ import { Ansicht3D } from "./ansicht3d";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
-import { BohrungPanel, LochkreisPanel } from "./lochkreis_panel";
+import { BohrungPanel, LochkreisPanel, type LochkreisVorschau } from "./lochkreis_panel";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
 import {
   aussenmass,
@@ -168,6 +168,7 @@ export function Zeichnen({
   const [randY, setRandY] = useState(10);
   const [erweitertOffen, setErweitertOffen] = useState(false);
   const [bohrVorgabe, setBohrVorgabe] = useState<{ flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null>(null);
+  const [lochkreisVorschau, setLochkreisVorschau] = useState<LochkreisVorschau | null>(null);
   const [linksBreite, setLinksBreite] = useState(() => {
     const n = Number(typeof localStorage !== "undefined" ? localStorage.getItem("cadstudio_ui_links") : NaN);
     return Number.isFinite(n) && n >= 170 && n <= 340 ? n : 228;
@@ -838,7 +839,7 @@ export function Zeichnen({
                     }
                   }}
                 >
-                  {f.typ === "rechteck" ? (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6 ? "Langloch" : "Rechteck") : f.typ === "kreis" ? (f.loch ? "Bohrung (Kreis)" : "Zylinder (Kreis)") : f.typ === "kugel" ? "Kugel" : f.typ === "kegel" ? "Kegel" : f.typ === "ellipse" ? "Ellipse" : f.typ === "text" ? `Text „${f.text}“` : "Vieleck"} {f.loch && f.typ !== "kreis" ? "(Loch)" : ""}
+                  {f.name || (f.typ === "rechteck" ? (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6 ? "Langloch" : "Rechteck") : f.typ === "kreis" ? (f.loch ? "Bohrung (Kreis)" : "Zylinder (Kreis)") : f.typ === "kugel" ? "Kugel" : f.typ === "kegel" ? "Kegel" : f.typ === "ellipse" ? "Ellipse" : f.typ === "text" ? `Text „${f.text}“` : "Vieleck")} {f.loch && f.typ !== "kreis" && !f.name ? "(Loch)" : ""}
                   {(teil.bedingungen ?? []).some((b) => b.ziel === f.fid) ? " 🔗" : ""}
                 </button>
                 {i > 0 && (
@@ -1002,6 +1003,36 @@ export function Zeichnen({
                     {formElement(gewaehlt)}
                   </g>
                 )}
+                {werkzeug === "lochkreis" && lochkreisVorschau && (
+                  <g pointerEvents="none" data-testid="lochkreis-vorschau">
+                    <circle
+                      cx={lochkreisVorschau.mx}
+                      cy={lochkreisVorschau.my}
+                      r={lochkreisVorschau.teilkreisD / 2}
+                      fill="none"
+                      stroke="#0b84c6"
+                      strokeWidth={0.6}
+                      strokeDasharray="3 2"
+                    />
+                    {Array.from({ length: Math.min(100, lochkreisVorschau.anzahl) }, (_, k) => {
+                      const grad = lochkreisVorschau.startWinkel + (360 * k) / lochkreisVorschau.anzahl;
+                      const rad = (grad * Math.PI) / 180;
+                      const lx = lochkreisVorschau.mx + (lochkreisVorschau.teilkreisD / 2) * Math.cos(rad);
+                      const ly = lochkreisVorschau.my + (lochkreisVorschau.teilkreisD / 2) * Math.sin(rad);
+                      return (
+                        <circle
+                          key={k}
+                          cx={lx}
+                          cy={ly}
+                          r={lochkreisVorschau.bohrungD / 2}
+                          fill="rgba(11, 132, 198, 0.22)"
+                          stroke="#0b84c6"
+                          strokeWidth={0.5}
+                        />
+                      );
+                    })}
+                  </g>
+                )}
                 {gruppeAktiv && (
                   <g fill="none" stroke="#0F1F3A" strokeWidth={0.9} pointerEvents="none" data-testid="gruppe-markierung">
                     {gruppe.map((i) => (<g key={i}>{formElement(teil.formen[i])}</g>))}
@@ -1156,6 +1187,7 @@ export function Zeichnen({
                   setAuswahl(idx);
                   einpassen(neu);
                 }}
+                onAbbrechen={() => setWerkzeug("wahl")}
               />
             )}
             {werkzeug === "lochkreis" && (
@@ -1167,9 +1199,11 @@ export function Zeichnen({
                   setAuswahl(idx);
                   einpassen(neu);
                 }}
+                onVorschau={setLochkreisVorschau}
+                onAbbrechen={() => setWerkzeug("wahl")}
               />
             )}
-            {!gewaehlt && !gruppeAktiv && (
+            {!gewaehlt && !gruppeAktiv && werkzeug !== "bohrung" && werkzeug !== "lochkreis" && (
               <>
                 <h2>Bauteil-Eigenschaften</h2>
                 <label>
@@ -1255,6 +1289,10 @@ export function Zeichnen({
             )}
             {gewaehlt && auswahl !== null && (
               <div className="formular">
+                <label>
+                  Bezeichnung
+                  <input data-testid="form-name" value={gewaehlt.name ?? ""} placeholder="Automatischer Name" onChange={(e) => setzeFeld(auswahl, { name: e.target.value })} />
+                </label>
                 <label className="check">
                   <input type="checkbox" checked={gewaehlt.loch} onChange={(e) => setzeFeld(auswahl, { loch: e.target.checked, operation: e.target.checked ? "abziehen" : "vereinigen" })} />
                   Loch (schneidet Material weg)

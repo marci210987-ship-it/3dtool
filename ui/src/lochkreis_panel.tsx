@@ -13,42 +13,89 @@ function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: n
   return { x: mx, y: my, name: ziel.typ === "kreis" ? `Kreis Ø ${bereinigen(ziel.r * 2)} mm` : ziel.typ === "rechteck" ? `Rechteck ${ziel.b}×${ziel.t} mm` : "Grundform", form: ziel };
 }
 
+export interface LochkreisVorschau {
+  mx: number;
+  my: number;
+  anzahl: number;
+  bohrungD: number;
+  teilkreisD: number;
+  startWinkel: number;
+}
+
 export function LochkreisPanel({
   teil,
   auswahl,
   onAnwenden,
+  onVorschau,
+  onAbbrechen,
 }: {
   teil: Eigenteil;
   auswahl: number | null;
   onAnwenden: (neu: Eigenteil, auswahlIndex: number) => void;
+  onVorschau?: (v: LochkreisVorschau | null) => void;
+  onAbbrechen?: () => void;
 }) {
   const [anzahl, setAnzahl] = useState("10");
   const [bohrungD, setBohrungD] = useState("12");
   const [teilkreisD, setTeilkreisD] = useState("65");
   const [startWinkel, setStartWinkel] = useState("0");
+  const [bearbeiteId, setBearbeiteId] = useState<string>("");
   const [fehler, setFehler] = useState("");
 
   const bezug = bezugsMitte(teil, auswahl);
+  const kreise = Array.from(
+    new Set(teil.formen.map((f) => f.lochkreis_id).filter((id): id is string => Boolean(id))),
+  );
+
+  const nNum = Math.round(Number(anzahl.replace(",", ".")));
+  const bdNum = Number(bohrungD.replace(",", "."));
+  const tdNum = Number(teilkreisD.replace(",", "."));
+  const swNum = Number(startWinkel.replace(",", ".")) || 0;
+
+  useEffect(() => {
+    if (!onVorschau) return;
+    if (Number.isFinite(nNum) && nNum >= 2 && Number.isFinite(bdNum) && bdNum >= 0.4 && Number.isFinite(tdNum) && tdNum > 0) {
+      onVorschau({ mx: bezug.x, my: bezug.y, anzahl: nNum, bohrungD: bdNum, teilkreisD: tdNum, startWinkel: swNum });
+    } else {
+      onVorschau(null);
+    }
+    return () => onVorschau(null);
+  }, [bezug.x, bezug.y, nNum, bdNum, tdNum, swNum, onVorschau]);
+
+  const warnungen: string[] = [];
+  if (Number.isFinite(nNum) && nNum >= 2 && Number.isFinite(bdNum) && Number.isFinite(tdNum) && tdNum > 0) {
+    const abstand = tdNum * Math.sin(Math.PI / nNum);
+    if (abstand < bdNum - 0.05) {
+      warnungen.push(`Bohrungen überschneiden sich (Abstand ${abstand.toFixed(1)} mm < Ø ${bdNum} mm).`);
+    }
+    if (bezug.form?.typ === "kreis" && tdNum / 2 + bdNum / 2 > bezug.form.r) {
+      warnungen.push("Mindestens eine Bohrung ragt über den Außenrand hinaus.");
+    }
+    if (bezug.form?.typ === "rechteck" && (tdNum / 2 + bdNum / 2 > Math.min(bezug.form.b, bezug.form.t) / 2)) {
+      warnungen.push("Mindestens eine Bohrung ragt über die Grundplatte hinaus.");
+    }
+  }
 
   function erzeugen() {
-    const n = Math.round(Number(anzahl.replace(",", ".")));
-    const bd = Number(bohrungD.replace(",", "."));
-    const td = Number(teilkreisD.replace(",", "."));
-    const sw = Number(startWinkel.replace(",", ".")) || 0;
-    if (!Number.isFinite(n) || n < 2 || n > 100) return setFehler("Anzahl muss zwischen 2 und 100 liegen.");
-    if (!Number.isFinite(bd) || bd < 0.4) return setFehler("Bohrungsdurchmesser muss mindestens 0,4 mm sein.");
-    if (!Number.isFinite(td) || td <= 0) return setFehler("Teilkreisdurchmesser muss größer als 0 mm sein.");
-    if (teil.formen.length + n > 200) return setFehler("Zu viele Formen im Teil (höchstens 200).");
+    if (!Number.isFinite(nNum) || nNum < 2 || nNum > 100) return setFehler("Anzahl muss zwischen 2 und 100 liegen.");
+    if (!Number.isFinite(bdNum) || bdNum < 0.4) return setFehler("Bohrungsdurchmesser muss mindestens 0,4 mm sein.");
+    if (!Number.isFinite(tdNum) || tdNum <= 0) return setFehler("Teilkreisdurchmesser muss größer als 0 mm sein.");
 
-    const rLoch = bereinigen(bd / 2);
-    const rKreis = td / 2;
-    const formen: Form[] = [...teil.formen];
-    for (let k = 0; k < n; k++) {
-      const grad = sw + (360 * k) / n;
+    const basisFormen = bearbeiteId ? teil.formen.filter((f) => f.lochkreis_id !== bearbeiteId) : [...teil.formen];
+    if (basisFormen.length + nNum > 200) return setFehler("Zu viele Formen im Teil (höchstens 200).");
+
+    const lkId = bearbeiteId || `lk-${crypto.randomUUID().slice(0, 8)}`;
+    const rLoch = bereinigen(bdNum / 2);
+    const rKreis = tdNum / 2;
+    const formen: Form[] = [...basisFormen];
+    for (let k = 0; k < nNum; k++) {
+      const grad = swNum + (360 * k) / nNum;
       const rad = (grad * Math.PI) / 180;
       formen.push({
         typ: "kreis",
         fid: crypto.randomUUID(),
+        lochkreis_id: lkId,
+        name: `Lochkreis ${k + 1}/${nNum}`,
         x: bereinigen(bezug.x + rKreis * Math.cos(rad)),
         y: bereinigen(bezug.y + rKreis * Math.sin(rad)),
         r: rLoch,
@@ -56,6 +103,7 @@ export function LochkreisPanel({
       });
     }
     setFehler("");
+    setBearbeiteId(lkId);
     onAnwenden({ ...teil, formen }, formen.length - 1);
   }
 
@@ -63,6 +111,44 @@ export function LochkreisPanel({
     <div className="werkzeug-panel" data-testid="lochkreis-panel">
       <h3>Lochkreis erstellen</h3>
       <p className="leise">Mittelpunkt automatisch von: <strong>{bezug.name}</strong> ({bezug.x} / {bezug.y} mm)</p>
+      <svg viewBox="0 0 120 68" style={{ width: "100%", maxHeight: 68, marginBottom: "0.35rem" }} aria-hidden="true">
+        <circle cx="36" cy="34" r="24" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeDasharray="3 2" />
+        <circle cx="36" cy="34" r="2" fill="currentColor" />
+        {[0, 60, 120, 180, 240, 300].map((g) => (
+          <circle key={g} cx={36 + 24 * Math.cos((g * Math.PI) / 180)} cy={34 - 24 * Math.sin((g * Math.PI) / 180)} r="3.6" fill="#00ae42" fillOpacity="0.28" stroke="#00ae42" />
+        ))}
+        <line x1="36" y1="34" x2="60" y2="34" stroke="#00ae42" strokeWidth="1" />
+        <text x="66" y="24" fontSize="8" fill="currentColor">TK-Ø: gestrichelter Kreis</text>
+        <text x="66" y="38" fontSize="8" fill="currentColor">0°: rechts (3 Uhr)</text>
+        <text x="66" y="52" fontSize="8" fill="currentColor">Ø: Bohrungsgröße</text>
+      </svg>
+      {kreise.length > 0 && (
+        <label style={{ marginBottom: "0.4rem" }}>
+          Vorhandenen Lochkreis bearbeiten
+          <select
+            data-testid="lk-bestand"
+            value={bearbeiteId}
+            onChange={(e) => {
+              const id = e.target.value;
+              setBearbeiteId(id);
+              const gruppe = teil.formen.filter((f) => f.lochkreis_id === id && f.typ === "kreis");
+              if (gruppe.length >= 2 && gruppe[0].typ === "kreis") {
+                setAnzahl(String(gruppe.length));
+                setBohrungD(String(bereinigen(gruppe[0].r * 2)));
+                const dMitte = Math.hypot(gruppe[0].x - bezug.x, gruppe[0].y - bezug.y) * 2;
+                if (dMitte > 0.5) setTeilkreisD(String(bereinigen(dMitte)));
+                const w0 = (Math.atan2(gruppe[0].y - bezug.y, gruppe[0].x - bezug.x) * 180) / Math.PI;
+                setStartWinkel(String(Math.round(w0)));
+              }
+            }}
+          >
+            <option value="">Neuen Lochkreis anlegen</option>
+            {kreise.map((id, idx) => (
+              <option key={id} value={id}>Lochkreis {idx + 1} ({teil.formen.filter((f) => f.lochkreis_id === id).length} Bohrungen)</option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="formular-kompakt">
         <label>
           Anzahl Bohrungen
@@ -81,10 +167,22 @@ export function LochkreisPanel({
           <input data-testid="lk-startwinkel" inputMode="decimal" value={startWinkel} onChange={(e) => setStartWinkel(e.target.value)} />
         </label>
       </div>
+      {warnungen.length > 0 && (
+        <div className="alarm" role="alert" data-testid="lk-warnung">
+          {warnungen.map((w) => (<p key={w}>{w}</p>))}
+        </div>
+      )}
       {fehler && <p className="alarm" role="alert">{fehler}</p>}
-      <button type="button" className="primaer" data-testid="lochkreis-erzeugen" onClick={erzeugen}>
-        Lochkreis erzeugen
-      </button>
+      <div className="knopfzeile">
+        <button type="button" className="primaer" data-testid="lochkreis-erzeugen" onClick={erzeugen}>
+          {bearbeiteId ? "Lochkreis aktualisieren" : "Lochkreis erzeugen"}
+        </button>
+        {onAbbrechen && (
+          <button type="button" onClick={onAbbrechen}>
+            Abbrechen
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -96,11 +194,13 @@ export function BohrungPanel({
   auswahl,
   vorgabeFlaeche,
   onAnwenden,
+  onAbbrechen,
 }: {
   teil: Eigenteil;
   auswahl: number | null;
   vorgabeFlaeche?: { flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null;
   onAnwenden: (neu: Eigenteil, auswahlIndex: number) => void;
+  onAbbrechen?: () => void;
 }) {
   const [bohrArt, setBohrArt] = useState<"durchgang" | "sackloch" | "senkung" | "schraube">("durchgang");
   const [flaeche, setFlaeche] = useState<"oben" | Seite>("oben");
@@ -323,9 +423,16 @@ export function BohrungPanel({
           </>
         )}
       </div>
-      <button type="button" className="primaer" data-testid="bohrung-setzen" onClick={setzen}>
-        Bohrung setzen
-      </button>
+      <div className="knopfzeile">
+        <button type="button" className="primaer" data-testid="bohrung-setzen" onClick={setzen}>
+          Bohrung setzen
+        </button>
+        {onAbbrechen && (
+          <button type="button" onClick={onAbbrechen}>
+            Abbrechen
+          </button>
+        )}
+      </div>
     </div>
   );
 }

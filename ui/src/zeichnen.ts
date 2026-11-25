@@ -9,6 +9,8 @@ export type BoolOperation = "vereinigen" | "abziehen" | "schnittmenge";
 /** Optionen, die jede Form haben kann. */
 export interface FormOptionen {
   fid?: string;
+  name?: string;
+  lochkreis_id?: string;
   operation?: BoolOperation;
   z_mm?: number;
   h_mm?: number;
