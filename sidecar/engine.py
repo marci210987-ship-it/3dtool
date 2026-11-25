@@ -353,8 +353,8 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
             pruefung = None
             if stl and Path(stl).is_file():
                 pruefung = pruefe_stl(stl, soll_groesse=tuple(datei["soll_mm"]) if datei.get("soll_mm") else None)
-                datei["mesh_unabhaengig"] = {k: pruefung[k] for k in ("ok", "wasserdicht", "mannigfaltig", "bbox_mm", "volumen_mm3", "fehler", "dreiecke")}
-                if any(mass > grenze + 0.01 for mass, grenze in zip(pruefung["bbox_mm"], projekt.schublade.bauraum_mm)):
+                datei["mesh_unabhaengig"] = {k: pruefung.get(k) for k in ("ok", "wasserdicht", "mannigfaltig", "bbox_mm", "volumen_mm3", "fehler", "dreiecke")}
+                if any(mass > grenze + 0.01 for mass, grenze in zip(pruefung.get("bbox_mm") or [], projekt.schublade.bauraum_mm)):
                     datei["ok"] = False
                     fehler.append("%s passt nicht in den eingestellten Bauraum." % datei.get("id"))
                 if not pruefung["ok"]:

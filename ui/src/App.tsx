@@ -130,6 +130,19 @@ export function App() {
     [name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse],
   );
 
+  useEffect(() => {
+    if (schritt !== 5 || !nurEigene) return;
+    let aktiv = true;
+    void planAbrufen(exportProjekt)
+      .then(({ antwort, aktuell }) => {
+        if (aktiv && aktuell && antwort.result) setPlan(antwort.result);
+      })
+      .catch(() => {});
+    return () => {
+      aktiv = false;
+    };
+  }, [schritt, nurEigene, exportProjekt]);
+
   const sicherung = useSicherung(projekt, speicherpfad, ansicht !== "start" && ansicht !== "einstellungen");
   useEffect(() => { setErgebnis(null); }, [projekt]);
 
@@ -964,7 +977,7 @@ export function App() {
                 fehler={
                   plan &&
                   !plan.ok &&
-                  eigene.some((t) => t.formen.some((f) => !f.loch) || (t.profil?.length ?? 0) > 0)
+                  eigene.some((t) => t.formen.some((f) => !f.loch) || (t.profil?.length ?? 0) > 0 || Boolean(t.mesh_stl))
                     ? plan.fehler
                     : []
                 }

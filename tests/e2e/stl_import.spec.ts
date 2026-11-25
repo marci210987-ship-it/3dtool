@@ -259,8 +259,36 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       if (FREECAD) {
         await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
         await page.getByTestId("weiter-export").click();
+        await expect(page.getByTestId("erzeugen")).toBeEnabled({ timeout: 15000 });
         await page.getByTestId("erzeugen").click();
         await expect(page.getByText(/Alle Teile sind erzeugt/i)).toBeVisible({ timeout: 90000 });
+
+        // Exportierte STL-Datei erneut laden und geänderte Abmessungen (46 × 50 × 20 mm) prüfen
+        const stlHref = await page.getByRole("link", { name: "STL" }).first().getAttribute("href");
+        expect(stlHref).toBeTruthy();
+        const stlResp = await page.request.get(stlHref!);
+        expect(stlResp.ok()).toBeTruthy();
+        const stlBytes = await stlResp.body();
+        expect(stlBytes.byteLength).toBeGreaterThan(84);
+        const triCount = stlBytes.readUInt32LE(80);
+        expect(triCount).toBeGreaterThan(12);
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let i = 0; i < triCount; i++) {
+          const base = 84 + i * 50;
+          for (let v = 0; v < 3; v++) {
+            const x = stlBytes.readFloatLE(base + 12 + v * 12);
+            const y = stlBytes.readFloatLE(base + 16 + v * 12);
+            const z = stlBytes.readFloatLE(base + 20 + v * 12);
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+            if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+          }
+        }
+        expect(maxX - minX).toBeCloseTo(46, 1);
+        expect(maxY - minY).toBeCloseTo(50, 1);
+        expect(maxZ - minZ).toBeCloseTo(20, 1);
+        await expect(page.getByRole("link", { name: "3MF" }).first()).toBeVisible();
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

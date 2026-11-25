@@ -87,6 +87,32 @@ class StlImportBackendTest(unittest.TestCase):
             self.assertTrue(Path(d["threemf"]).is_file())
             self.assertTrue(d["mesh_unabhaengig"]["ok"])
 
+    def test_offenes_stl_meldet_verstaendliche_warnung(self):
+        # Offenes 1-Dreieck-Mesh darf keinen Volume-Absturz auslösen und liefert verständliche Warnung
+        buf = bytearray(84 + 50)
+        buf[:10] = b"OffenSTL  "
+        struct.pack_into("<I", buf, 80, 1)
+        struct.pack_into("<3f3f3f", buf, 84 + 12, 0.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 20.0, 0.0)
+        teil = Eigenteil.from_dict(
+            {
+                "id": "E1",
+                "name": "OffeneHalterung",
+                "hoehe_mm": 10,
+                "formen": [],
+                "mesh_stl": {
+                    "stl_b64": base64.b64encode(bytes(buf)).decode("ascii"),
+                    "bbox_mm": [0, 0, 0, 20, 20, 1],
+                    "dreiecke": 1,
+                },
+            }
+        )
+        projekt_obj = Projekt(name="offen_test", nur_eigene=True, eigene=[teil])
+        with tempfile.TemporaryDirectory() as tmp:
+            res = generiere(projekt_obj, Path(tmp))
+            self.assertFalse(res["ok"])
+            text = " ".join(res["teile"][0].get("fehler") or [])
+            self.assertIn("nicht geschlossen", text)
+
 
 if __name__ == "__main__":
     unittest.main()

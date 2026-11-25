@@ -90,7 +90,14 @@ def _mesh_info(Mesh, pfad: Path) -> dict:
         ok = False
     info["ok"] = ok
     if not ok:
-        info["fehler"] = "FreeCAD-Mesh ist nicht geschlossen bzw. nicht mannigfaltig."
+        gruende = []
+        if not info.get("is_solid", False):
+            gruende.append("nicht geschlossen (offene Kanten)")
+        if info.get("nicht_mannigfaltig", False):
+            gruende.append("nicht-mannigfaltige Kanten")
+        if info.get("selbstschnitt", False):
+            gruende.append("Selbstüberschneidungen")
+        info["fehler"] = "STL-Netz fehlerhaft (%s) – im Slicer prüfen oder reparieren." % ", ".join(gruende or ["ungültige Geometrie"])
     return info
 
 
@@ -712,13 +719,14 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
         solid_info = {"valid": bool(mesh_info.get("ok")), "solids": 1 if mesh_info.get("ok") else 0, "volume_mm3": vol, "bbox_mm": bbox_mm, "zmin": float(bb.ZMin)}
         ok = bool(mesh_info.get("ok")) and stl.stat().st_size > 200 and fcstd.stat().st_size > 200
         fehler_liste = [] if ok else [mesh_info.get("fehler") or "STL-Export fehlgeschlagen."]
+        hinweise = [] if mesh_info.get("ok") else [mesh_info.get("fehler") or "Das STL-Netz ist möglicherweise nicht druckbar."]
         return {
             "id": datei_id,
             "rolle": teil.get("rolle") or "eigen",
             "name": teil.get("name") or "ImportSTL",
             "ok": ok,
             "fehler": fehler_liste,
-            "hinweise": [],
+            "hinweise": hinweise,
             "dateien": [{
                 "id": datei_id,
                 "name": teil.get("name") or "ImportSTL",
@@ -728,7 +736,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
                 "soll_mm": teil.get("soll_mm"),
                 "solid": solid_info,
                 "mesh_freecad": mesh_info,
-                "fcstd_erneut_geladen": {"ok": True, "koerper": [{"name": "ImportSTL", "valid": ok, "solids": 1, "volume_mm3": float(m.Volume), "bbox_mm": bbox_mm, "zmin": float(bb.ZMin)}]},
+                "fcstd_erneut_geladen": {"ok": True, "koerper": [{"name": "ImportSTL", "valid": ok, "solids": 1 if ok else 0, "volume_mm3": vol, "bbox_mm": bbox_mm, "zmin": float(bb.ZMin)}]},
                 "stl": str(stl),
                 "threemf": str(threemf),
                 "step": "",
