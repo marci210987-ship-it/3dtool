@@ -93,6 +93,21 @@ class FreeCADSession:
         self.sock = None
         self.datei = None
         self.portfile = None
+        self._log: list[bytes] = []
+        self._reader_thread: threading.Thread | None = None
+
+    def __enter__(self) -> "FreeCADSession":
+        self.start()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+
+    def _letztes_log(self, max_chars: int = 2000) -> str:
+        if not self._log:
+            return ""
+        text = b"".join(self._log).decode("utf-8", errors="replace").strip()
+        return text[-max_chars:] if len(text) > max_chars else text
 
     def start(self, timeout: float = 180.0):
         import tempfile
@@ -121,7 +136,7 @@ class FreeCADSession:
             env=env,
             creationflags=KEIN_FENSTER,
         )
-        self._log: list[bytes] = []
+        self._log = []
 
         def _lesen():
             try:
@@ -134,66 +149,104 @@ class FreeCADSession:
             except (ValueError, OSError):
                 return
 
-        threading.Thread(target=_lesen, daemon=True).start()
-        assert self.proc.stdin is not None
-        self.proc.stdin.write(bootstrap.encode("utf-8"))
-        self.proc.stdin.close()
-        deadline = time.time() + timeout
-        port = None
-        while time.time() < deadline:
-            if self.proc.poll() is not None:
-                rest = b"".join(self._log).decode("utf-8", errors="replace")
-                raise RuntimeError("FreeCADCmd wurde beendet, bevor der Worker bereit war.\n" + rest[-4000:])
-            if self.portfile.is_file():
-                text = self.portfile.read_text(encoding="utf-8").strip()
-                if text.isdigit():
-                    port = int(text)
-                    break
-            time.sleep(0.2)
-        if port is None:
-            raise TimeoutError("FreeCADCmd hat nicht rechtzeitig geantwortet.")
-        self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
-        self.sock.settimeout(None)
-        self.datei = self.sock.makefile("rwb")
-        ping = self.request({"cmd": "ping"}, timeout=180)
-        if not ping.get("ok"):
-            raise RuntimeError(ping.get("fehler") or "FreeCAD-Ping fehlgeschlagen")
-        return ping["result"]
+        self._reader_thread = threading.Thread(target=_lesen, daemon=True)
+        self._reader_thread.start()
+        try:
+            assert self.proc.stdin is not None
+            self.proc.stdin.write(bootstrap.encode("utf-8"))
+            self.proc.stdin.close()
+            deadline = time.time() + timeout
+            port = None
+            while time.time() < deadline:
+                if self.proc.poll() is not None:
+                    rest = self._letztes_log(4000)
+                    raise RuntimeError("FreeCADCmd wurde beendet, bevor der Worker bereit war.\n" + rest)
+                if self.portfile.is_file():
+                    text = self.portfile.read_text(encoding="utf-8").strip()
+                    if text.isdigit():
+                        port = int(text)
+                        break
+                time.sleep(0.2)
+            if port is None:
+                raise TimeoutError("FreeCADCmd hat nicht rechtzeitig geantwortet.")
+            self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
+            self.sock.settimeout(None)
+            self.datei = self.sock.makefile("rwb")
+            ping = self.request({"cmd": "ping"}, timeout=180)
+            if not ping.get("ok"):
+                raise RuntimeError(ping.get("fehler") or "FreeCAD-Ping fehlgeschlagen")
+            return ping["result"]
+        except Exception:
+            self.close()
+            raise
 
     def request(self, payload: dict, timeout: float = 1200.0) -> dict:
-        if self.datei is None:
-            raise RuntimeError("Keine FreeCAD-Sitzung.")
-        self.sock.settimeout(timeout)
-        self.datei.write(json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n")
-        self.datei.flush()
-        zeile = self.datei.readline()
+        if self.datei is None or self.sock is None:
+            raise RuntimeError("Keine aktive FreeCAD-Sitzung.")
+        try:
+            self.sock.settimeout(timeout)
+            self.datei.write(json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n")
+            self.datei.flush()
+            zeile = self.datei.readline()
+        except TimeoutError as exc:
+            raise TimeoutError("FreeCAD-Worker hat innerhalb von %.0f s nicht geantwortet." % timeout) from exc
+        except OSError as exc:
+            log = self._letztes_log(1500)
+            zusatz = ("\n" + log) if log else ""
+            raise RuntimeError("Verbindung zum FreeCAD-Worker unterbrochen: %s%s" % (exc, zusatz)) from exc
         if not zeile:
-            raise RuntimeError("FreeCAD-Worker hat die Verbindung geschlossen.")
-        return json.loads(zeile.decode("utf-8"))
+            log = self._letztes_log(1500)
+            zusatz = ("\n" + log) if log else ""
+            raise RuntimeError("FreeCAD-Worker hat die Verbindung unerwartet geschlossen.%s" % zusatz)
+        try:
+            return json.loads(zeile.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError("Ungültige Antwort vom FreeCAD-Worker: %s" % exc) from exc
 
     def close(self):
         try:
-            if self.datei:
-                self.request({"cmd": "shutdown"}, timeout=30)
+            if self.datei and self.proc and self.proc.poll() is None:
+                self.request({"cmd": "shutdown"}, timeout=5)
         except Exception:
             pass
-        try:
-            if self.datei:
-                self.datei.close()
-            if self.sock:
-                self.sock.close()
-        except Exception:
-            pass
-        if self.proc and self.proc.poll() is None:
-            try:
-                self.proc.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+        for handle in (self.datei, self.sock):
+            if handle is not None:
+                try:
+                    handle.close()
+                except Exception:
+                    pass
+        self.datei = None
+        self.sock = None
+        if self.proc:
+            if self.proc.poll() is None:
+                try:
+                    self.proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        self.proc.terminate()
+                        self.proc.wait(timeout=5)
+                    except (OSError, subprocess.TimeoutExpired):
+                        try:
+                            self.proc.kill()
+                            self.proc.wait(timeout=5)
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
+            if self._reader_thread and self._reader_thread.is_alive():
+                self._reader_thread.join(timeout=1.0)
+            for pipe in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+        self.proc = None
+        self._reader_thread = None
         if self.portfile and self.portfile.exists():
             try:
                 self.portfile.unlink()
             except OSError:
                 pass
+        self.portfile = None
 
 
 def freecad_befehl(user_path: str | None = None) -> tuple[list[str] | None, dict]:
@@ -547,9 +600,9 @@ def vorschau_bauen(projekt_dict: dict, teil_ids: list[str] | None = None, freeca
             sitzung = FreeCADSession(befehl)
             try:
                 sitzung.start()
-            except Exception:
+            except Exception as exc:
                 sitzung.close()
-                raise
+                return {"ok": False, "fehler": ["FreeCAD-Vorschau konnte nicht gestartet werden: %s" % str(exc).splitlines()[0]], "netze": [], "hinweise": []}
             _VORSCHAU["sitzung"], _VORSCHAU["pfad"] = sitzung, freecad_pfad or ""
         try:
             netze, hinweise = [], []

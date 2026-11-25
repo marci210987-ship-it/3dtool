@@ -2,8 +2,8 @@ const BASIS = import.meta.env.VITE_API ?? "http://127.0.0.1:47321";
 
 let token = "";
 
-export async function sitzung(): Promise<string> {
-  if (token) return token;
+export async function sitzung(erzwingen = false): Promise<string> {
+  if (token && !erzwingen) return token;
   const fenster = window as unknown as { __TAURI_INTERNALS__?: unknown };
   if (fenster.__TAURI_INTERNALS__) {
     const { invoke } = await import("@tauri-apps/api/core");
@@ -11,24 +11,41 @@ export async function sitzung(): Promise<string> {
     return token;
   }
   const antwort = await fetch(`${BASIS}/sitzung`);
+  if (!antwort.ok) throw new Error(`Sitzungsfehler (HTTP ${antwort.status}).`);
   const daten = await antwort.json();
   token = String(daten.token || "");
   return token;
 }
 
-async function kopf(): Promise<Record<string, string>> {
-  const wert = await sitzung();
+async function kopf(erzwingen = false): Promise<Record<string, string>> {
+  const wert = await sitzung(erzwingen);
   return { "Content-Type": "application/json", "X-CADStudio-Token": wert };
 }
 
 export async function api<T = unknown>(cmd: string, body: Record<string, unknown> = {}, signal?: AbortSignal): Promise<{ ok: boolean; fehler?: string; result?: T; job?: string; out_dir?: string; projekt?: unknown; pfad?: string }> {
-  const antwort = await fetch(`${BASIS}/api`, {
+  let antwort = await fetch(`${BASIS}/api`, {
     method: "POST",
     headers: await kopf(),
     body: JSON.stringify({ cmd, ...body }),
     signal,
   });
-  if (!antwort.ok) throw new Error(`Dienstfehler (HTTP ${antwort.status}).`);
+  if (antwort.status === 403) {
+    // Sitzungstoken kann nach einem Sidecar-Neustart veraltet sein; einmalig erneuern.
+    antwort = await fetch(`${BASIS}/api`, {
+      method: "POST",
+      headers: await kopf(true),
+      body: JSON.stringify({ cmd, ...body }),
+      signal,
+    });
+  }
+  if (!antwort.ok) {
+    let text = `Dienstfehler (HTTP ${antwort.status}).`;
+    try {
+      const err = await antwort.json();
+      if (err?.fehler) text = String(err.fehler);
+    } catch { /* ignorieren */ }
+    throw new Error(text);
+  }
   return antwort.json();
 }
 

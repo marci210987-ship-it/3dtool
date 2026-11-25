@@ -121,7 +121,7 @@ def _neu_laden(App, pfad: Path) -> dict:
             shape = getattr(obj, "Shape", None)
             if shape is None or shape.isNull() or not shape.Solids:
                 continue
-            bb = shape.BoundBox
+            bb = _genaue_bbox(shape)
             koerper.append(
                 {
                     "name": obj.Name,
@@ -851,11 +851,11 @@ def serve():
             mit_datei.write(json.dumps(antwort, ensure_ascii=False).encode("utf-8") + b"\n")
             mit_datei.flush()
     finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
-        sock.close()
+        for handle in (mit_datei, conn, sock):
+            try:
+                handle.close()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

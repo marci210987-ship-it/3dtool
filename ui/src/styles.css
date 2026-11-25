@@ -99,7 +99,7 @@ header button.ghost:hover:not(:disabled) {
   border-color: #fff;
 }
 
-main { padding: 1.5rem 1.6rem 3.5rem; max-width: 1180px; }
+main { padding: 1.5rem 1.6rem 3.5rem; max-width: min(1680px, 100%); margin: 0 auto; }
 
 h1 { font-size: 1.75rem; margin: 0.2rem 0 0.7rem; letter-spacing: -0.02em; }
 
@@ -193,7 +193,7 @@ input, select {
 
 .editor {
   display: grid;
-  grid-template-columns: 240px 1fr 250px;
+  grid-template-columns: minmax(210px, 240px) minmax(420px, 1fr) minmax(240px, 290px);
   gap: 1rem;
   align-items: start;
 }
@@ -258,7 +258,7 @@ input, select {
 
 .vorschau { margin: 0.8rem 0; }
 
-.buehne { min-height: 280px; background: #e4e7eb; border-radius: var(--radius); border: 1px solid var(--linie); }
+.buehne { min-height: clamp(320px, 44vh, 560px); background: #e4e7eb; border-radius: var(--radius); border: 1px solid var(--linie); }
 
 .kennzeichnung { font-size: 0.95rem; color: var(--tinte-leise); }
 
@@ -276,7 +276,7 @@ input, select {
 
 .zeichnen {
   display: grid;
-  grid-template-columns: 210px 1fr 290px;
+  grid-template-columns: minmax(190px, 220px) minmax(460px, 1fr) minmax(270px, 330px);
   gap: 1rem;
   align-items: start;
 }
@@ -308,6 +308,11 @@ input, select {
 
 .import-panel { margin: 0.6rem 0; }
 .import-panel ul { padding-left: 1.1rem; margin: 0.3rem 0; font-size: 0.85rem; }
+
+@media (max-width: 1120px) {
+  .editor, .zeichnen { grid-template-columns: minmax(190px, 230px) 1fr; }
+  .editor > :last-child, .zeichnen > :last-child { grid-column: 1 / -1; }
+}
 
 @media (max-width: 900px) {
   .editor, .zeichnen { grid-template-columns: 1fr; }

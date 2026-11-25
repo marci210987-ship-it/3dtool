@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## Unreleased (Phase 1 – `feature/phase-1-stabilization`)
+
+- `FreeCADSession`-Lifecycle bereinigt: Context-Manager, vollständiges Schließen aller Prozess-Pipes und Sockets (keine `ResourceWarning`s mehr), strukturierte Fehlertexte mit Worker-Logauszug bei Timeouts und Verbindungsabbrüchen.
+- Konsistente `optimalBoundingBox()`-Nutzung beim erneuten Laden von `.FCStd`-Dateien im Worker sowie sauberes Schließen der Worker-Socket-Streams.
+- Frontend-API (`api.ts`) erneuert bei `HTTP 403` einmalig das Sitzungstoken und gibt detaillierte Server-Fehlermeldungen weiter.
+- `App.tsx` modularisiert (`projekt_mapper.ts`, `start_ansichten.tsx`), Three.js per Vite-Code-Splitting in eigenen Chunk (< 500 kB) ausgelagert und responsives Layout für `1280×720` bis `2560×1440` verbessert.
+- Neue Regressionstests für Worker-Lifecycle, geometrische Genauigkeit (mittige Bohrung, Kreismuster, Vorschau vs. Export, parametrische Höhenänderung) und API-Fehlerbehandlung ergänzt (`142` Python-Tests und `109` Vitest-Tests bestanden).
+- Dokumentation ergänzt: `docs/PROJECT_AUDIT.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/PHASE_1_REPORT.md`.
+
 ## 0.6.0
 
 - Lokale Wiederherstellungskopie und Schutz ungespeicherter Änderungen.

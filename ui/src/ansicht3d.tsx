@@ -102,7 +102,7 @@ export function Ansicht3D({
       return;
     }
     setKeinWebGL(false);
-    const hoehe = 380;
+    const hoehe = Math.max(320, el.clientHeight || 380);
     renderer.localClippingEnabled = true;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(el.clientWidth || 600, hoehe);
@@ -137,8 +137,9 @@ export function Ansicht3D({
     szene.current = { renderer, scene, camera, controls, gruppe, messGruppe, ebene, zeichnen };
     const beobachter = new ResizeObserver(() => {
       const breite = el.clientWidth || 600;
-      renderer.setSize(breite, hoehe);
-      camera.aspect = breite / hoehe;
+      const aktHoehe = Math.max(320, el.clientHeight || hoehe);
+      renderer.setSize(breite, aktHoehe);
+      camera.aspect = breite / aktHoehe;
       camera.updateProjectionMatrix();
       zeichnen();
     });
@@ -314,9 +315,10 @@ export function Ansicht3D({
           setNetze([]);
           setStatus("fehler");
         }
-      } catch {
+      } catch (err) {
         if (nr !== zaehler.current) return;
-        setFehler(["Der Dienst antwortet nicht."]);
+        const meldung = err instanceof TypeError ? "Der Dienst antwortet nicht." : err instanceof Error ? err.message : "Die Vorschau ist fehlgeschlagen.";
+        setFehler([meldung]);
         setNetze([]);
         setStatus("fehler");
       }

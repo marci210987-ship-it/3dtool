@@ -1,7 +1,6 @@
 import { bedingungenAnwenden } from "./bedingungen";
-import { ExportFehler } from "./exportfehler";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { api, dateiUrl, gesundheit, jobStatus, leereSchublade, Schublade } from "./api";
+import { api, gesundheit, jobStatus, leereSchublade, Schublade } from "./api";
 import { useSicherung } from "./sicherung";
 import { Druckprofile } from "./druckprofile";
 import { Ansicht3D } from "./ansicht3d";
@@ -11,64 +10,22 @@ import { KabelArt, Kabelteil, KabelAnsicht, profilKopieren } from "./kabel";
 import { GehaeuseAnsicht, GehaeuseDaten, Vorlage, gehaeuseZahlen } from "./gehaeuse";
 import { Box, KATALOG } from "./layout";
 import { Vorschau } from "./preview";
+import {
+  anProjekt,
+  boxVonServer,
+  type Ergebnis,
+  ersatzStart,
+  kabelStart,
+  neuesErsatzteil,
+  neuesKabelteil,
+  parameterZahlen,
+  type Plan,
+} from "./projekt_mapper";
+import { Einstellungen, ErgebnisAnsicht, Start } from "./start_ansichten";
 import { Eigenteil, neuesTeil, teilVonServer } from "./zeichnen";
 import { type MeineVorlage, Zeichnen } from "./zeichenblatt";
 
 type Ansicht = "start" | "arbeit" | "einstellungen" | "ersatz" | "kabel" | "gehaeuse";
-
-interface Plan {
-  ok: boolean;
-  fehler: string[];
-  hinweise: string[];
-  text: string;
-  einheiten_x: number;
-  einheiten_y: number;
-  nutz_x: number;
-  nutz_y: number;
-  rest_x: number;
-  rest_y: number;
-  plattenhoehe_mm: number;
-  ursprung_x_mm: number;
-  ursprung_y_mm: number;
-  raster_mm: number;
-  platten: Array<{
-    id: string;
-    einheiten_x: number;
-    einheiten_y: number;
-    breite_mm: number;
-    tiefe_mm: number;
-    passt_in_bauraum: boolean;
-    lage: { links_mm: number; vorne_mm: number; breite_mm: number; tiefe_mm: number };
-  }>;
-  verbinder_anzahl: number;
-  randstreifen: Array<{ seite: string; breite_mm: number; laenge_mm: number }>;
-  randstreifen_hinweis: string;
-  freie_zellen: Array<{ x: number; y: number }>;
-  boxen_mm?: Array<{ id: string; links_mm: number; vorne_mm: number; breite_mm: number; tiefe_mm: number }>;
-}
-
-interface Ergebnis {
-  ok: boolean;
-  fehler?: string[];
-  teile?: Array<{
-    id: string;
-    name?: string;
-    ok: boolean;
-    anzahl?: number;
-    dateien?: Array<{ id: string; stl?: string; fcstd?: string; ok?: boolean; platz?: Record<string, number | boolean> }>;
-  }>;
-  montage?: { html?: string; pdf?: string; png?: string; svg?: string };
-  stueckliste?: string;
-  hinweise?: string[];
-}
-
-const BEREICHE = [
-  { id: "schublade", titel: "Schubladen-Konfigurator", text: "Schublade ausmessen, Raster legen, Boxen verteilen, Druckdateien erzeugen.", bereit: true },
-  { id: "zeichnen", titel: "Eigene Teile zeichnen", text: "Formen zeichnen, extrudieren und als STL/FCStd ausgeben, ohne Schublade.", bereit: true },
-  { id: "ersatz", titel: "Ersatzteile", text: "Clip, Hülse, Scheibe, Haken und andere kleine Teile erzeugen.", bereit: true },
-  { id: "kabel", titel: "Kabelmanagement", text: "Kanäle, Ecken und Halter mit gemeinsamer Steckverbindung.", bereit: true },
-  { id: "gehaeuse", titel: "Elektronikgehäuse", text: "Gehäuse mit Deckel, Platinenstützen und Wandöffnungen.", bereit: true },
-];
 
 export function App() {
   const [ansicht, setAnsicht] = useState<Ansicht>("start");
@@ -984,196 +941,6 @@ export function App() {
   );
 }
 
-function Start({
-  recent,
-  onNeu,
-  onOeffnen,
-  onBereich,
-}: {
-  recent: Array<{ pfad: string; name: string }>;
-  onNeu: () => void;
-  onOeffnen: (pfad: string) => void;
-  onBereich: (id: string) => void;
-}) {
-  return (
-    <main>
-      <h1>Was möchtest du bauen?</h1>
-      <div className="kacheln">
-        {BEREICHE.map((bereich) => (
-          <button key={bereich.id} type="button" className={bereich.bereit ? "kachel" : "kachel vorbereitung"} disabled={!bereich.bereit} onClick={() => onBereich(bereich.id)}>
-            <strong>{bereich.titel}</strong>
-            <span>{bereich.text}</span>
-            {!bereich.bereit && <em>in Vorbereitung</em>}
-          </button>
-        ))}
-      </div>
-      <button type="button" className="primaer" data-testid="neue-schublade" onClick={onNeu}>
-        Neue Schublade
-      </button>
-      <h2>Zuletzt geöffnet</h2>
-      {recent.length === 0 && <p className="leise">Noch keine Projekte auf diesem Rechner.</p>}
-      <ul className="recent">
-        {recent.map((eintrag) => (
-          <li key={eintrag.pfad}>
-            <button type="button" onClick={() => onOeffnen(eintrag.pfad)}>
-              {eintrag.name}
-              <small>{eintrag.pfad}</small>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </main>
-  );
-}
-
-function Einstellungen({
-  profile,
-  werte,
-  freecad,
-  onChange,
-  onSave,
-  onPruefen,
-}: {
-  profile: ReactNode;
-  werte: Record<string, unknown>;
-  freecad: Record<string, unknown> | null;
-  onChange: (werte: Record<string, unknown>) => void;
-  onSave: () => void;
-  onPruefen: () => void;
-}) {
-  function set(key: string, value: unknown) {
-    onChange({ ...werte, [key]: value });
-  }
-  const hinweis = String(freecad?.hinweis || "");
-  return (
-    <main>
-      <h1>Einstellungen</h1>
-      {profile}
-      <div className="formular">
-        <label>
-          Pfad zu FreeCADCmd
-          <input value={String(werte.freecad_pfad || "")} onChange={(e) => set("freecad_pfad", e.target.value)} placeholder="C:\Program Files\FreeCAD 1.1\bin\FreeCADCmd.exe" />
-        </label>
-        <label>
-          Material
-          <select value={String(werte.material || "PLA")} onChange={(e) => set("material", e.target.value)}>
-            <option>PLA</option>
-            <option>PETG</option>
-            <option>ABS</option>
-          </select>
-        </label>
-        <label>
-          Standard-Spiel zur Wand (mm)
-          <input value={String(werte.schubladenspiel_mm ?? 1)} onChange={(e) => set("schubladenspiel_mm", Number(e.target.value.replace(",", ".")))} />
-        </label>
-        <label>
-          Standard-Verbinder-Spiel (mm)
-          <input value={String(werte.verbinder_spiel_mm ?? 0.2)} onChange={(e) => set("verbinder_spiel_mm", Number(e.target.value.replace(",", ".")))} />
-        </label>
-        <label>
-          Wandstärke (mm)
-          <input value={String(werte.wandstaerke_mm ?? 1.2)} onChange={(e) => set("wandstaerke_mm", Number(e.target.value.replace(",", ".")))} />
-        </label>
-        <label>
-          Nutzbare Höhe, Vorschlag (mm)
-          <input value={String(werte.nutzhoehe_mm ?? 80)} onChange={(e) => set("nutzhoehe_mm", Number(e.target.value.replace(",", ".")))} />
-        </label>
-      </div>
-      <p className="hinweis">Bauraum des Bambu Lab P2S: 256 × 256 × 256 mm. FreeCAD 1.1 wird getrennt installiert und nicht mitgeliefert (LGPL).</p>
-      <div className="knopfzeile">
-        <button type="button" onClick={onPruefen}>
-          FreeCAD suchen
-        </button>
-        <button type="button" className="primaer" onClick={onSave}>
-          Speichern
-        </button>
-      </div>
-      {hinweis && <p className={freecad?.geeignet ? "meldung" : "alarm"}>{hinweis}</p>}
-    </main>
-  );
-}
-
-function ErgebnisAnsicht({
-  ergebnis,
-  schublade,
-  boxen,
-  plan,
-}: {
-  ergebnis: Ergebnis;
-  schublade: Schublade;
-  boxen: Box[];
-  plan: Plan | null;
-}) {
-  if (!ergebnis.ok) {
-    return (
-      <ExportFehler fehler={ergebnis.fehler} />
-    );
-  }
-  const dateien = (ergebnis.teile || []).flatMap((teil) =>
-    (teil.dateien || []).map((d) => ({ ...d, platz: d.platz })),
-  );
-  return (
-    <div data-testid="export-erfolg">
-      <p className="erfolg">Alle Teile sind erzeugt. Dateien sind vorhanden, die Netze sind geschlossen und die FCStd-Dateien enthalten einen gültigen Körper.</p>
-      {plan && (
-        <Vorschau
-          breite={schublade.innenbreite_mm}
-          tiefe={schublade.innentiefe_mm}
-          boxen={boxen}
-          ursprungX={plan.ursprung_x_mm}
-          ursprungY={plan.ursprung_y_mm}
-          plattenhoehe={plan.plattenhoehe_mm}
-          dateien={dateien as never}
-        />
-      )}
-      <ul className="dateien">
-        {ergebnis.stueckliste && (
-          <li>
-            <a href={dateiUrl(ergebnis.stueckliste)}>Stückliste</a>
-          </li>
-        )}
-        {ergebnis.montage?.html && (
-          <li>
-            <a href={dateiUrl(ergebnis.montage.html)}>Montageübersicht (HTML)</a>
-          </li>
-        )}
-        {ergebnis.montage?.pdf && (
-          <li>
-            <a href={dateiUrl(ergebnis.montage.pdf)}>Montageübersicht (PDF)</a>
-          </li>
-        )}
-        {ergebnis.montage?.png && (
-          <li>
-            <a href={dateiUrl(ergebnis.montage.png)}>Montageübersicht (PNG)</a>
-          </li>
-        )}
-        {dateien.map((d) => (
-          <li key={d.id}>
-            {d.id}
-            {d.stl && (
-              <>
-                {" "}
-                <a href={dateiUrl(d.stl)}>STL</a>
-              </>
-            )}
-            {d.fcstd && (
-              <>
-                {" "}
-                <a href={dateiUrl(d.fcstd)}>FCStd</a>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      {(ergebnis.hinweise || []).map((h) => (
-        <p key={h} className="leise">
-          {h}
-        </p>
-      ))}
-    </div>
-  );
-}
-
 function Feld({ label, wert, onChange, testid }: { label: string; wert: string; onChange: (v: string) => void; testid?: string }) {
   return (
     <label>
@@ -1196,115 +963,4 @@ function Zahl({ label, wert, onChange, testid }: { label: string; wert: number; 
       <span>mm</span>
     </label>
   );
-}
-
-function anProjekt(
-  name: string,
-  schublade: Schublade,
-  boxen: Box[],
-  eigene: Eigenteil[] = [],
-  nurEigene = false,
-  ersatzteile: Ersatzteil[] = [],
-  nurErsatz = false,
-  kabel: Kabelteil[] = [],
-  nurKabel = false,
-  gehaeuse: GehaeuseDaten = { oeffnungen: [] },
-  nurGehaeuse = false,
-) {
-  return {
-    format: "cadstudio.projekt",
-    version: 1,
-    name,
-    schublade,
-    notiz: "",
-    eigene,
-    nur_eigene: nurEigene,
-    ersatzteile,
-    nur_ersatz: nurErsatz,
-    kabel,
-    nur_kabel: nurKabel,
-    gehaeuse,
-    nur_gehaeuse: nurGehaeuse,
-    boxen: boxen.map((box) => ({
-      id: box.id,
-      name: box.name,
-      x: box.x,
-      y: box.y,
-      ex: box.ex,
-      ey: box.ey,
-      ez: box.ez,
-      rotation: box.rotation,
-      fach_x: box.fachX,
-      fach_y: box.fachY,
-      stapellippe: box.stapellippe,
-      deckel: box.deckel,
-      herausnehmbar: box.herausnehmbar,
-      kabelkerben: box.kabelkerben,
-      art: box.art,
-    })),
-  };
-}
-
-function parameterZahlen(parameter: Record<string, string | number>) {
-  const aus: Record<string, string | number> = {};
-  for (const [key, wert] of Object.entries(parameter)) {
-    if (typeof wert === "string" && /^-?\d+(\.\d+)?$/.test(wert)) aus[key] = Number(wert);
-    else aus[key] = wert;
-  }
-  return aus;
-}
-
-function neuesErsatzteil(katalog: ErsatzArt[], art: string, vorhanden: Ersatzteil[]): Ersatzteil | null {
-  const vorlage = katalog.find((e) => e.id === art);
-  if (!vorlage) return null;
-  const nummern = vorhanden.map((t) => Number(/^ET(\d+)$/.exec(t.id)?.[1] || 0));
-  const id = `ET${Math.max(0, ...nummern) + 1}`;
-  return { id, art, name: `${vorlage.name} ${id}`, parameter: { ...vorlage.standard } };
-}
-
-function neuesKabelteil(katalog: KabelArt[], art: string, vorhanden: Kabelteil[], vonId?: string | null): Kabelteil | null {
-  const vorlage = katalog.find((e) => e.id === art);
-  if (!vorlage) return null;
-  const nummern = vorhanden.map((t) => Number(/^K(\d+)$/.exec(t.id)?.[1] || 0));
-  const id = `K${Math.max(0, ...nummern) + 1}`;
-  const quelle = (vorhanden.find((t) => t.id === vonId) ?? vorhanden[0])?.parameter;
-  const parameter = { ...vorlage.standard };
-  if (quelle) {
-    for (const key of ["innenbreite_mm", "innenhoehe_mm", "wand_mm", "spiel_mm", "zapfen_mm"]) {
-      if (quelle[key] !== undefined) parameter[key] = quelle[key];
-    }
-  }
-  return { id, art, name: `${vorlage.name} ${id}`, parameter };
-}
-
-function kabelStart(katalog: KabelArt[]): Kabelteil[] {
-  const kanal = katalog.find((e) => e.id === "kanal") ?? katalog[0];
-  if (!kanal) return [];
-  return [{ id: "K1", art: kanal.id, name: kanal.name, parameter: { ...kanal.standard } }];
-}
-
-function ersatzStart(katalog: ErsatzArt[]): Ersatzteil[] {
-  const clip = katalog.find((e) => e.id === "kabelclip") ?? katalog[0];
-  if (!clip) return [];
-  return [{ id: "ET1", art: clip.id, name: clip.name, parameter: { ...clip.standard } }];
-}
-
-function boxVonServer(roh: Record<string, unknown>): Box {
-  return {
-    id: String(roh.id),
-    name: String(roh.name || roh.id),
-    x: Number(roh.x),
-    y: Number(roh.y),
-    ex: Number(roh.ex),
-    ey: Number(roh.ey),
-    ez: Number(roh.ez),
-    rotation: Number(roh.rotation || 0),
-    fachX: Number(roh.fach_x ?? 1),
-    fachY: Number(roh.fach_y ?? 1),
-    stapellippe: Boolean(roh.stapellippe),
-    deckel: Boolean(roh.deckel),
-    herausnehmbar: Boolean(roh.herausnehmbar),
-    kabelkerben: Boolean(roh.kabelkerben),
-    art: (roh.art as Box["art"]) || "raster",
-  };
 }
