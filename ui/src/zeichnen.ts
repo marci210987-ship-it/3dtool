@@ -4,9 +4,12 @@ export type Punkt = [number, number];
 
 export type KantenArt = "keine" | "fase" | "rund";
 
+export type BoolOperation = "vereinigen" | "abziehen" | "schnittmenge";
+
 /** Optionen, die jede Form haben kann. */
 export interface FormOptionen {
   fid?: string;
+  operation?: BoolOperation;
   z_mm?: number;
   h_mm?: number;
   /** Fase oder Rundung am Oberrand der Form bzw. am Lochrand */
@@ -811,6 +814,24 @@ export function gruppeSpiegeln(formen: Form[], indizes: number[], achse: "x" | "
   const pos = achse === "x" ? (box[0] + box[2]) / 2 : (box[1] + box[3]) / 2;
   const menge = new Set(indizes);
   return formen.map((f, i) => (menge.has(i) ? spiegeln(f, achse, pos, teilHoehe) : f));
+}
+
+/** Verteilt 3 oder mehr gewählte Formen gleichmäßig zwischen dem ersten und letzten Element entlang X oder Y. */
+export function gruppeVerteilen(formen: Form[], indizes: number[], achse: "x" | "y"): Form[] {
+  const gueltig = indizes.filter((i) => formen[i]);
+  if (gueltig.length < 3) return formen;
+  const sortiert = [...gueltig].sort((a, b) => formMitte(formen[a])[achse === "x" ? 0 : 1] - formMitte(formen[b])[achse === "x" ? 0 : 1]);
+  const start = formMitte(formen[sortiert[0]])[achse === "x" ? 0 : 1];
+  const ende = formMitte(formen[sortiert[sortiert.length - 1]])[achse === "x" ? 0 : 1];
+  const schritt = (ende - start) / (sortiert.length - 1);
+  const ziel = new Map<number, number>();
+  sortiert.forEach((idx, pos) => ziel.set(idx, start + pos * schritt));
+  return formen.map((f, i) => {
+    const neuMitte = ziel.get(i);
+    if (neuMitte === undefined) return f;
+    const alt = formMitte(f)[achse === "x" ? 0 : 1];
+    return achse === "x" ? verschieben(f, bereinigen(neuMitte - alt), 0) : verschieben(f, 0, bereinigen(neuMitte - alt));
+  });
 }
 
 /** Liegt der Punkt in der Fläche der Form (Rechteck auch gedreht und mit Eckenradius, Kreis, Vieleck)? Texte zählen nie. */

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { dateiUrl, type Schublade } from "./api";
+import { useState, type ReactNode } from "react";
+import { api, dateiUrl, type Schublade } from "./api";
 import { ExportFehler } from "./exportfehler";
 import type { Box } from "./layout";
 import { Vorschau } from "./preview";
@@ -139,12 +139,22 @@ export function ErgebnisAnsicht({
   boxen: Box[];
   plan: Plan | null;
 }) {
+  const [bambuHinweis, setBambuHinweis] = useState("");
   if (!ergebnis.ok) {
     return <ExportFehler fehler={ergebnis.fehler} />;
   }
   const dateien = (ergebnis.teile || []).flatMap((teil) =>
     (teil.dateien || []).map((d) => ({ ...d, platz: d.platz })),
   );
+  async function oeffneBambu(pfad: string) {
+    setBambuHinweis("");
+    try {
+      const r = await api("open_bambu", { path: pfad });
+      setBambuHinweis(r.ok ? "Bambu Studio wird gestartet …" : r.fehler || "Bambu Studio konnte nicht geöffnet werden.");
+    } catch (e) {
+      setBambuHinweis((e as Error).message);
+    }
+  }
   return (
     <div data-testid="export-erfolg">
       <p className="erfolg">Alle Teile sind erzeugt. Dateien sind vorhanden, die Netze sind geschlossen und die FCStd-Dateien enthalten einen gültigen Körper.</p>
@@ -207,9 +217,18 @@ export function ErgebnisAnsicht({
                 <a href={dateiUrl(d.fcstd)}>FCStd</a>
               </>
             )}
+            {(d.threemf || d.stl) && (
+              <>
+                {" "}
+                <button type="button" className="still" style={{ padding: "0.15rem 0.55rem", fontSize: "0.85rem" }} onClick={() => oeffneBambu((d.threemf || d.stl)!)}>
+                  In Bambu Studio öffnen
+                </button>
+              </>
+            )}
           </li>
         ))}
       </ul>
+      {bambuHinweis && <p className="hinweis" data-testid="bambu-hinweis">{bambuHinweis}</p>}
       {(ergebnis.hinweise || []).map((h) => (
         <p key={h} className="leise">
           {h}

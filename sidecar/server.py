@@ -357,6 +357,26 @@ class Handler(BaseHTTPRequestHandler):
             if cmd == "load":
                 _json(self, 200, lade_und_merke(anfrage.get("path") or ""))
                 return
+            if cmd == "open_bambu":
+                import shutil
+                import subprocess
+
+                roh = str(anfrage.get("path") or "")
+                ziel = Path(roh).resolve() if roh else None
+                if ziel is None or ziel not in ERLAUBTE_DATEIEN or not ziel.is_file():
+                    _json(self, 200, {"ok": False, "fehler": "Exportdatei wurde nicht gefunden."})
+                    return
+                kandidaten = [
+                    Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Bambu Studio" / "bambu-studio.exe",
+                    Path(os.environ.get("LocalAppData", "")) / "Programs" / "Bambu Studio" / "bambu-studio.exe",
+                ]
+                exe = next((str(p) for p in kandidaten if p.is_file()), None) or shutil.which("bambu-studio")
+                if not exe:
+                    _json(self, 200, {"ok": False, "fehler": "Bambu Studio wurde nicht gefunden (Standardpfad: C:\\Program Files\\Bambu Studio\\bambu-studio.exe)."})
+                    return
+                subprocess.Popen([exe, str(ziel)])
+                _json(self, 200, {"ok": True, "pfad": exe})
+                return
             if cmd == "generate":
                 out_dir = anfrage.get("out_dir") or str(app_home() / "export" / uuid.uuid4().hex[:8])
                 job_id = _job_starten(anfrage.get("projekt") or {}, out_dir, anfrage.get("freecad_pfad"))

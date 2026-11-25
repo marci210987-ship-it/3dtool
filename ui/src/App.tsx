@@ -881,6 +881,7 @@ export function App() {
                 onVorlageSpeichern={vorlageSpeichern}
                 onVorlageLoeschen={vorlageLoeschen}
                 freecadPfad={String(einstellungen.freecad_pfad || "")}
+                onSpeichern={speichern}
                 onWeiter={() => setSchritt(5)}
                 fehler={plan && !plan.ok ? plan.fehler : []}
                 lageplan={

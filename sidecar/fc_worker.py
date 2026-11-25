@@ -494,9 +494,11 @@ def _eigen_shape(params: dict):
         hoehe_gesamt = hoehe
     plus = _profil_koerper(params) if params.get("Profil") else None
     minus = []
+    schnitt = []
     for form in params["Formen"]:
         schraege = float(form.get("schraege_mm") or 0.0)
-        if form.get("loch"):
+        op = form.get("operation") or ("abziehen" if form.get("loch") else "vereinigen")
+        if op == "abziehen" or form.get("loch"):
             # Loch: Standard ab Boden bis über die Oberkante, mit z_mm/h_mm auch als Tasche an beliebiger Höhe
             z0 = float(form["z_mm"]) if form.get("z_mm") not in (None, "") else boden
             standard = form.get("h_mm") in (None, "")
@@ -506,6 +508,13 @@ def _eigen_shape(params: dict):
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
             minus.append(_form_koerper(form, z0, h0, schraege))
             minus.extend(_senk_werkzeuge(form, hoehe_gesamt))
+        elif op == "schnittmenge":
+            z0 = float(form.get("z_mm") or 0.0)
+            if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
+                h0 = 2.0 * float(form.get("r") or 0.0)
+            else:
+                h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
+            schnitt.append(_form_koerper(form, z0, h0, schraege))
         else:
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -516,6 +525,8 @@ def _eigen_shape(params: dict):
             plus = koerper if plus is None else plus.fuse(koerper)
     if plus is None:
         raise ValueError("Keine Form, die Material hinzufügt.")
+    for s in schnitt:
+        plus = plus.common(s)
     for loch in minus:
         plus = plus.cut(loch)
     plus = plus.removeSplitter()

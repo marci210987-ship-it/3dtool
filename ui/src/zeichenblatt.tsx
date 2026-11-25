@@ -45,6 +45,7 @@ import {
   gruppeBox,
   gruppeKopieren,
   gruppeSpiegeln,
+  gruppeVerteilen,
   polygonSelbstschnitt,
   punktEinfuegen,
   punktLoeschen,
@@ -112,6 +113,7 @@ export function Zeichnen({
   onVorlageSpeichern,
   onVorlageLoeschen,
   freecadPfad,
+  onSpeichern,
   onWeiter,
 }: {
   teile: Eigenteil[];
@@ -123,6 +125,7 @@ export function Zeichnen({
   /** Gibt einen Fehlertext zurück oder null bei Erfolg. */
   onVorlageSpeichern?: (name: string, teil: Eigenteil) => Promise<string | null>;
   onVorlageLoeschen?: (id: string) => void;
+  onSpeichern?: () => void;
   onWeiter?: () => void;
 }) {
   const maskenId = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -559,6 +562,11 @@ export function Zeichnen({
         <button type="button" data-testid="vollbild-an" onClick={() => setVollbild((v) => !v)}>
           {vollbild ? "Normalansicht" : "Vollbild"}
         </button>
+        {onSpeichern && (
+          <button type="button" data-testid="workbench-speichern" onClick={onSpeichern} title="Strg+S">
+            💾 Speichern
+          </button>
+        )}
         {onWeiter && (
           <button type="button" className="primaer" data-testid="weiter-export" style={{ marginLeft: "auto" }} onClick={onWeiter}>
             Exportieren →
@@ -1052,6 +1060,16 @@ export function Zeichnen({
                   <button type="button" data-testid="gruppe-spiegel-y" onClick={() => formen(gruppeSpiegeln(teil.formen, gruppe, "y", teil.hoehe_mm))}>
                     Spiegeln ↕
                   </button>
+                  {gruppe.length >= 3 && (
+                    <>
+                      <button type="button" data-testid="gruppe-verteilen-x" onClick={() => formen(gruppeVerteilen(teil.formen, gruppe, "x"))}>
+                        Verteilen ↔
+                      </button>
+                      <button type="button" data-testid="gruppe-verteilen-y" onClick={() => formen(gruppeVerteilen(teil.formen, gruppe, "y"))}>
+                        Verteilen ↕
+                      </button>
+                    </>
+                  )}
                   <button type="button" data-testid="gruppe-loeschen" onClick={() => { const weg = new Set(gruppe); formen(teil.formen.filter((_, i) => !weg.has(i))); setMehr([]); }}>
                     Löschen
                   </button>
@@ -1063,8 +1081,23 @@ export function Zeichnen({
             {gewaehlt && auswahl !== null && (
               <div className="formular">
                 <label className="check">
-                  <input type="checkbox" checked={gewaehlt.loch} onChange={(e) => setzeFeld(auswahl, { loch: e.target.checked })} />
+                  <input type="checkbox" checked={gewaehlt.loch} onChange={(e) => setzeFeld(auswahl, { loch: e.target.checked, operation: e.target.checked ? "abziehen" : "vereinigen" })} />
                   Loch (schneidet Material weg)
+                </label>
+                <label>
+                  Körper-Operation
+                  <select
+                    data-testid="form-operation"
+                    value={gewaehlt.operation ?? (gewaehlt.loch ? "abziehen" : "vereinigen")}
+                    onChange={(e) => {
+                      const op = e.target.value as "vereinigen" | "abziehen" | "schnittmenge";
+                      setzeFeld(auswahl, { operation: op, loch: op === "abziehen" });
+                    }}
+                  >
+                    <option value="vereinigen">+ Material hinzufügen</option>
+                    <option value="abziehen">− Material abziehen (Loch)</option>
+                    <option value="schnittmenge">∩ Schnittmenge</option>
+                  </select>
                 </label>
                 {gewaehlt.typ === "rechteck" && (
                   <>

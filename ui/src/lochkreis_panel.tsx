@@ -89,6 +89,8 @@ export function LochkreisPanel({
   );
 }
 
+import type { Seite } from "./zeichnen";
+
 export function BohrungPanel({
   teil,
   auswahl,
@@ -98,6 +100,11 @@ export function BohrungPanel({
   auswahl: number | null;
   onAnwenden: (neu: Eigenteil, auswahlIndex: number) => void;
 }) {
+  const [bohrArt, setBohrArt] = useState<"durchgang" | "sackloch" | "senkung" | "schraube">("durchgang");
+  const [flaeche, setFlaeche] = useState<"oben" | Seite>("oben");
+  const [tiefe, setTiefe] = useState("4");
+  const [senkD, setSenkD] = useState("10");
+  const [schraube, setSchraube] = useState<"m3" | "m4" | "m5">("m4");
   const [durchmesser, setDurchmesser] = useState("14");
   const [lage, setLage] = useState<"mittig" | "rand" | "polar">("mittig");
   const [seiteX, setSeiteX] = useState<RandSeiteX>("links");
@@ -106,14 +113,35 @@ export function BohrungPanel({
   const [abstandY, setAbstandY] = useState("10");
   const [randAbstandRund, setRandAbstandRund] = useState("10");
   const [winkelRund, setWinkelRund] = useState("0");
+  const [wandPos, setWandPos] = useState("20");
+  const [wandZ, setWandZ] = useState(String(bereinigen(teil.hoehe_mm / 2)));
 
   const bezug = bezugsMitte(teil, auswahl);
   const istRund = bezug.form?.typ === "kreis";
 
+  const SCHRAUBE_WERTE = {
+    m3: { d: 3.4, senk: 6.2 },
+    m4: { d: 4.5, senk: 8.4 },
+    m5: { d: 5.5, senk: 10.4 },
+  };
+
   function setzen() {
-    const d = Number(durchmesser.replace(",", "."));
-    if (!Number.isFinite(d) || d < 0.4) return;
-    const r = bereinigen(d / 2);
+    const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : Number(durchmesser.replace(",", "."));
+    if (!Number.isFinite(effD) || effD < 0.4) return;
+    if (flaeche !== "oben") {
+      const sl = {
+        seite: flaeche,
+        art: "rund" as const,
+        pos_mm: Number(wandPos.replace(",", ".")) || 10,
+        z_mm: Number(wandZ.replace(",", ".")) || 5,
+        d_mm: effD,
+        tiefe_mm: bohrArt === "sackloch" ? Number(tiefe.replace(",", ".")) || 4 : 0,
+      };
+      onAnwenden({ ...teil, seitenloecher: [...(teil.seitenloecher ?? []), sl] }, auswahl ?? 0);
+      return;
+    }
+
+    const r = bereinigen(effD / 2);
     const formen: Form[] = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
     const bedingungen: Bedingung[] = [...(teil.bedingungen || [])];
     const bezugForm = formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
@@ -129,7 +157,22 @@ export function BohrungPanel({
       y = bereinigen(bezug.y + rad * Math.sin(w));
     }
 
-    formen.push({ typ: "kreis", fid: lochId, x, y, r, loch: true });
+    const extra: Partial<Extract<Form, { typ: "kreis" }>> = {};
+    if (bohrArt === "sackloch") {
+      const t = Math.max(0.4, Number(tiefe.replace(",", ".")) || 4);
+      extra.z_mm = Math.max(0, bereinigen(teil.hoehe_mm - t));
+      extra.h_mm = bereinigen(t + 1);
+    } else if (bohrArt === "senkung") {
+      extra.senk_art = "senkung";
+      extra.senk_d_mm = Math.max(effD + 0.6, Number(senkD.replace(",", ".")) || effD + 3);
+      extra.senk_seite = "oben";
+    } else if (bohrArt === "schraube") {
+      extra.senk_art = "senkung";
+      extra.senk_d_mm = SCHRAUBE_WERTE[schraube].senk;
+      extra.senk_seite = "oben";
+    }
+
+    formen.push({ typ: "kreis", fid: lochId, x, y, r, loch: true, ...extra });
     if (bezugForm?.fid && lage === "mittig") {
       bedingungen.push({ art: "mittig", quelle: bezugForm.fid, ziel: lochId });
     } else if (bezugForm?.fid && lage === "rand" && !istRund) {
@@ -152,62 +195,119 @@ export function BohrungPanel({
       <p className="leise">Bezug: <strong>{bezug.name}</strong></p>
       <div className="formular-kompakt">
         <label>
-          Durchmesser Ø (mm)
-          <input data-testid="bohrung-d" inputMode="decimal" value={durchmesser} onChange={(e) => setDurchmesser(e.target.value)} />
-        </label>
-        <label>
-          Platzierung
-          <select data-testid="bohrung-lage" value={istRund && lage === "rand" ? "polar" : lage} onChange={(e) => setLage(e.target.value as "mittig" | "rand" | "polar")}>
-            <option value="mittig">Mittig auf Grundform</option>
-            {istRund ? (
-              <option value="polar">Abstand vom Außenrand (rund)</option>
-            ) : (
-              <option value="rand">Über Randabstände</option>
-            )}
+          Bohrungsart
+          <select data-testid="bohrung-typ" value={bohrArt} onChange={(e) => setBohrArt(e.target.value as typeof bohrArt)}>
+            <option value="durchgang">Durchgangsbohrung</option>
+            <option value="sackloch">Sackloch</option>
+            <option value="senkung">Senkung (90°)</option>
+            <option value="schraube">Schraubenloch</option>
           </select>
         </label>
-        {!istRund && lage === "rand" && (
-          <>
-            <label>
-              X-Richtung
-              <select value={seiteX} onChange={(e) => setSeiteX(e.target.value as RandSeiteX)}>
-                <option value="links">von links</option>
-                <option value="rechts">von rechts</option>
-                <option value="mitte">Mitte X</option>
-              </select>
-            </label>
-            {seiteX !== "mitte" && (
-              <label>
-                Abstand X (mm)
-                <input inputMode="decimal" value={abstandX} onChange={(e) => setAbstandX(e.target.value)} />
-              </label>
-            )}
-            <label>
-              Y-Richtung
-              <select value={seiteY} onChange={(e) => setSeiteY(e.target.value as RandSeiteY)}>
-                <option value="unten">von unten</option>
-                <option value="oben">von oben</option>
-                <option value="mitte">Mitte Y</option>
-              </select>
-            </label>
-            {seiteY !== "mitte" && (
-              <label>
-                Abstand Y (mm)
-                <input inputMode="decimal" value={abstandY} onChange={(e) => setAbstandY(e.target.value)} />
-              </label>
-            )}
-          </>
+        <label>
+          Fläche / Seite
+          <select data-testid="bohrung-flaeche" value={flaeche} onChange={(e) => setFlaeche(e.target.value as typeof flaeche)}>
+            <option value="oben">Oberseite (Draufsicht)</option>
+            <option value="vorne">Seitenwand vorne</option>
+            <option value="hinten">Seitenwand hinten</option>
+            <option value="links">Seitenwand links</option>
+            <option value="rechts">Seitenwand rechts</option>
+          </select>
+        </label>
+        {bohrArt === "schraube" ? (
+          <label>
+            Schraube
+            <select data-testid="bohrung-schraube" value={schraube} onChange={(e) => setSchraube(e.target.value as "m3" | "m4" | "m5")}>
+              <option value="m3">M3 (Ø 3,4 mm)</option>
+              <option value="m4">M4 (Ø 4,5 mm)</option>
+              <option value="m5">M5 (Ø 5,5 mm)</option>
+            </select>
+          </label>
+        ) : (
+          <label>
+            Durchmesser Ø (mm)
+            <input data-testid="bohrung-d" inputMode="decimal" value={durchmesser} onChange={(e) => setDurchmesser(e.target.value)} />
+          </label>
         )}
-        {istRund && (lage === "polar" || lage === "rand") && (
+        {bohrArt === "sackloch" && (
+          <label>
+            Tiefe (mm)
+            <input data-testid="bohrung-tiefe" inputMode="decimal" value={tiefe} onChange={(e) => setTiefe(e.target.value)} />
+          </label>
+        )}
+        {bohrArt === "senkung" && flaeche === "oben" && (
+          <label>
+            Senkungs-Ø (mm)
+            <input data-testid="bohrung-senk-d" inputMode="decimal" value={senkD} onChange={(e) => setSenkD(e.target.value)} />
+          </label>
+        )}
+        {flaeche !== "oben" ? (
           <>
             <label>
-              Abstand vom Außenrand (mm)
-              <input inputMode="decimal" value={randAbstandRund} onChange={(e) => setRandAbstandRund(e.target.value)} />
+              Entlang Wand (mm)
+              <input data-testid="bohrung-wand-pos" inputMode="decimal" value={wandPos} onChange={(e) => setWandPos(e.target.value)} />
             </label>
             <label>
-              Winkel (°)
-              <input inputMode="decimal" value={winkelRund} onChange={(e) => setWinkelRund(e.target.value)} />
+              Höhe z (mm)
+              <input data-testid="bohrung-wand-z" inputMode="decimal" value={wandZ} onChange={(e) => setWandZ(e.target.value)} />
             </label>
+          </>
+        ) : (
+          <>
+            <label>
+              Platzierung
+              <select data-testid="bohrung-lage" value={istRund && lage === "rand" ? "polar" : lage} onChange={(e) => setLage(e.target.value as "mittig" | "rand" | "polar")}>
+                <option value="mittig">Mittig auf Grundform</option>
+                {istRund ? (
+                  <option value="polar">Abstand vom Außenrand (rund)</option>
+                ) : (
+                  <option value="rand">Über Randabstände</option>
+                )}
+              </select>
+            </label>
+            {!istRund && lage === "rand" && (
+              <>
+                <label>
+                  X-Richtung
+                  <select value={seiteX} onChange={(e) => setSeiteX(e.target.value as RandSeiteX)}>
+                    <option value="links">von links</option>
+                    <option value="rechts">von rechts</option>
+                    <option value="mitte">Mitte X</option>
+                  </select>
+                </label>
+                {seiteX !== "mitte" && (
+                  <label>
+                    Abstand X (mm)
+                    <input inputMode="decimal" value={abstandX} onChange={(e) => setAbstandX(e.target.value)} />
+                  </label>
+                )}
+                <label>
+                  Y-Richtung
+                  <select value={seiteY} onChange={(e) => setSeiteY(e.target.value as RandSeiteY)}>
+                    <option value="unten">von unten</option>
+                    <option value="oben">von oben</option>
+                    <option value="mitte">Mitte Y</option>
+                  </select>
+                </label>
+                {seiteY !== "mitte" && (
+                  <label>
+                    Abstand Y (mm)
+                    <input inputMode="decimal" value={abstandY} onChange={(e) => setAbstandY(e.target.value)} />
+                  </label>
+                )}
+              </>
+            )}
+            {istRund && (lage === "polar" || lage === "rand") && (
+              <>
+                <label>
+                  Abstand vom Außenrand (mm)
+                  <input inputMode="decimal" value={randAbstandRund} onChange={(e) => setRandAbstandRund(e.target.value)} />
+                </label>
+                <label>
+                  Winkel (°)
+                  <input inputMode="decimal" value={winkelRund} onChange={(e) => setWinkelRund(e.target.value)} />
+                </label>
+              </>
+            )}
           </>
         )}
       </div>
