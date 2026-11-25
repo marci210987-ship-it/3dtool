@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 1.4.1 – CAD Studio 1.4.1 (`fix/cad-studio-1.4.1-stabilization`)
+
+- **XYZ-TransformControls exakt mittig & gimbal-lock-frei (`ui/src/ansicht3d.tsx`):** Doppelte Weltkoordinaten-Vertauschung (`boxMitte`) behoben, `transformAnker` sitzt mittig am ausgewählten Körper; Quaternion-basierte Z-Drehwinkelberechnung und `gizmoWarAktivRef`-Schutz verhindern Sprünge und versehentliche Deselektion nach Gizmo-Ziehen.
+- **Synchronisierte Auswahl- und FreeCAD-Geometrie (`ui/src/ansicht3d.tsx`, `ui/src/zeichenblatt.tsx`):** `auswahlGruppe.position` wird nach Drag-Ende und beim Neuaufbau sauber zurückgesetzt (keine versetzten Geister-Auswahlhüllen); Welt-Verschiebungen einzelner Formen in gedrehten Bauteilen berücksichtigen `teil.drehung`.
+- **Layout-Stabilisierung & `Mehr ▾`-Menü (`ui/src/zeichenblatt.tsx`, `ui/src/styles.css`):** Automatisches Toolbar-`Mehr ▾`-Menü unter `1360 px`, `100dvh`/`max-width: 100vw`, `clamp(...)`-Seitenleisten und Header-Schutz gegen abgeschnittene Bedienelemente (`Exportieren`, `Einstellungen`, Eigenschaftenleiste, Statusleiste).
+- **Verbindliche Regression & Gesamtabnahme:** [`tests/e2e/cad_studio_1_4_1_stabilization.spec.ts`](file:///C:/Users/frohn/.gemini/antigravity/scratch/3dtool/tests/e2e/cad_studio_1_4_1_stabilization.spec.ts) inkl. echter `TransformControls`-Maus-Drags; `tsc --noEmit && vite build`, `19/19` Vitest-Dateien (`117/117` Tests), `42/42` Playwright-E2E-Tests und `152/153` Python/FreeCAD-Tests (`1` übersprungen) bestanden.
+
 ## 1.4.0 – CAD Studio 1.4 (`feature/cad-studio-1.4-unified-workspace`)
 
 - **Einheitliche 3D-Konstruktionsumgebung (Unified 3D Workspace):** Alle sichtbaren Bauteile (`Eigenteil`) eines Projekts werden gleichzeitig in einer gemeinsamen 3D-Szene mit ihren globalen Koordinaten (`x_mm`, `y_mm`, `z_mm`, `drehung`) dargestellt; die frühere Einzelteil-Isolation und künstliche Versatzdarstellung wurden entfernt.

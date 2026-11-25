@@ -106,10 +106,21 @@ header {
   background: #0f1f3a;
   color: #fff;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  max-width: 100%;
+  max-width: 100vw;
+  flex-shrink: 0;
+  overflow-x: hidden;
 }
 
-header p { margin: 0; color: #c7d0df; flex: 1; font-size: 0.88rem; }
+header p {
+  margin: 0;
+  color: #c7d0df;
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+}
 
 .header-status {
   display: flex;
@@ -368,6 +379,8 @@ input, select {
 
 .app:has(.workbench-host) {
   height: 100vh;
+  height: 100dvh;
+  max-width: 100vw;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -422,11 +435,12 @@ input, select {
 }
 
 .workbench-links {
-  width: clamp(175px, var(--links-w, 228px), 23vw);
+  width: clamp(170px, var(--links-w, 224px), 22vw);
   flex-shrink: 0;
   overflow-y: auto;
   overflow-x: hidden;
   min-width: 0;
+  min-height: 0;
   max-height: 100%;
 }
 
@@ -439,12 +453,27 @@ input, select {
 }
 
 .workbench-rechts {
-  width: clamp(225px, var(--rechts-w, 336px), 27vw);
+  width: clamp(230px, var(--rechts-w, 320px), 27vw);
   flex-shrink: 0;
   overflow-y: auto;
   overflow-x: hidden;
   min-width: 0;
+  min-height: 0;
   max-height: 100%;
+}
+
+.workbench-rechts > *,
+.workbench-rechts details,
+.workbench-rechts fieldset,
+.workbench-rechts .werkzeug-panel,
+.workbench-rechts .erweitert-box,
+.workbench-rechts .schnell-ausrichten {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.workbench-rechts select {
+  text-overflow: ellipsis;
 }
 
 .workbench-rechts.eingeklappt {
@@ -530,13 +559,42 @@ input, select {
 .workbench-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.35rem;
   align-items: center;
   background: var(--karte);
   border: 1px solid var(--linie);
   border-radius: var(--radius);
-  padding: 0.38rem 0.6rem;
+  padding: 0.36rem 0.55rem;
   box-shadow: var(--schatten);
+  flex-shrink: 0;
+  max-width: 100%;
+  position: relative;
+}
+
+.toolbar-mehr-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.toolbar-mehr-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 45;
+  min-width: 210px;
+  background: var(--karte);
+  border: 1px solid var(--linie-stark);
+  border-radius: var(--radius);
+  box-shadow: var(--schatten);
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.toolbar-mehr-menu button {
+  justify-content: flex-start;
+  width: 100%;
 }
 
 .ansicht-schalter {

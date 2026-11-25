@@ -1,3 +1,15 @@
+# Entwicklungsstatus – CAD Studio 1.4.1
+
+**Aktiver Branch:** `fix/cad-studio-1.4.1-stabilization`  
+**Letzte Aktualisierung:** 25. November 2026
+
+## Abgeschlossene Schwerpunkte (CAD Studio 1.4.1)
+- **XYZ-TransformControls & Auswahl-Sync:** `transformAnker` exakt auf Welt-Mittelpunkt (`boxMitte`), sofortiger Reset von `auswahlGruppe.position` nach Drag, gimbal-lock-freie Quaternion-Drehwinkelmessung und lokale Koordinatenumrechnung bei gedrehten Bauteilen.
+- **Layout-Stabilisierung & `Mehr ▾`-Menü:** Automatisches Toolbar-Überlaufmenü (`< 1360 px`), `clamp(...)`-Seitenleisten und Header-Schutz gegen abgeschnittene Elemente über `1280×720` bis `2560×1440` und `100 %`–`150 %` Zoom.
+- **Verbindliche Regression & Qualitätssicherung:** `tsc --noEmit && vite build`, `117/117` Vitest-Tests, `42/42` Playwright-E2E-Tests (inkl. echter Maus-Drags auf `TransformControls` und Mesh/Auswahl/Gizmo-Sync-Prüfung) sowie `152/153` Python/FreeCAD-Tests (`1` übersprungen) bestanden.
+
+---
+
 # Entwicklungsstatus – CAD Studio 1.4
 
 **Aktiver Branch:** `feature/cad-studio-1.4-unified-workspace`  

@@ -228,6 +228,21 @@ export function Zeichnen({
   });
   const [linksZu, setLinksZu] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem("cadstudio_ui_links_zu") === "1");
   const [rechtsZu, setRechtsZu] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem("cadstudio_ui_rechts_zu") === "1");
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [toolbarKompakt, setToolbarKompakt] = useState(false);
+  const [mehrMenuOffen, setMehrMenuOffen] = useState(false);
+
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const pruefen = () => {
+      if (el.clientWidth > 0) setToolbarKompakt(el.clientWidth < 1360);
+    };
+    pruefen();
+    const obs = new ResizeObserver(pruefen);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => {
     if (typeof localStorage === "undefined") return;
@@ -654,7 +669,15 @@ export function Zeichnen({
       return;
     }
     if (auswahl !== null && teil.formen[auswahl]) {
-      formen(teil.formen.map((f, i) => (i === auswahl ? formVerschieben3D(f, dx, dy, dz) : f)));
+      const gd = teil.drehung ?? 0;
+      let ldx = dx;
+      let ldy = dy;
+      if (gd % 360 !== 0) {
+        const rad = (-gd * Math.PI) / 180;
+        ldx = bereinigen(dx * Math.cos(rad) - dy * Math.sin(rad));
+        ldy = bereinigen(dx * Math.sin(rad) + dy * Math.cos(rad));
+      }
+      formen(teil.formen.map((f, i) => (i === auswahl ? formVerschieben3D(f, ldx, ldy, dz) : f)));
       return;
     }
     aendereTeil((t) => teilVerschieben3D(t, dx, dy, dz));
@@ -911,7 +934,7 @@ export function Zeichnen({
         "--split-3d": String(1 - splitAnteil),
       } as React.CSSProperties}
     >
-      <div className="workbench-toolbar" role="toolbar" aria-label="Arbeitsbereich">
+      <div ref={toolbarRef} className="workbench-toolbar" role="toolbar" aria-label="Arbeitsbereich">
         <div className="ansicht-schalter" role="group" aria-label="Ansichtsmodus">
           <button type="button" className={ansichtModus === "3d" ? "aktiv" : ""} data-testid="ansicht-modus-3d" onClick={() => setAnsichtModus("3d")}>3D</button>
           <button type="button" className={ansichtModus === "split" ? "aktiv" : ""} data-testid="ansicht-modus-split" onClick={() => setAnsichtModus("split")}>Geteilt</button>
@@ -952,9 +975,11 @@ export function Zeichnen({
             { id: "kreis" as const, titel: "Zylinder", icon: <IconZylinder size={17} />, hilfe: "Zylinder / Kreis zeichnen" },
             { id: "bohrung" as const, titel: "Bohrung", icon: <IconBohrung size={17} />, hilfe: "Bohrung auf Fläche setzen" },
             { id: "lochkreis" as const, titel: "Lochkreis", icon: <IconLochkreis size={17} />, hilfe: "Kreisförmiges Bohrmuster" },
-            { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={17} />, hilfe: "Langloch / Nut" },
-            { id: "polygon" as const, titel: "Vieleck", icon: <IconVieleck size={17} />, hilfe: "Freies Vieleck" },
-            { id: "text" as const, titel: "Text", icon: <IconText size={17} />, hilfe: "Beschriftung" },
+            ...(toolbarKompakt ? [] : [
+              { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={17} />, hilfe: "Langloch / Nut" },
+              { id: "polygon" as const, titel: "Vieleck", icon: <IconVieleck size={17} />, hilfe: "Freies Vieleck" },
+              { id: "text" as const, titel: "Text", icon: <IconText size={17} />, hilfe: "Beschriftung" },
+            ]),
           ].map((w) => (
             <button
               key={w.id}
@@ -978,29 +1003,88 @@ export function Zeichnen({
         <button type="button" className="toolbar-icon-btn" data-testid="wiederholen" disabled={zukunft.current.length === 0} onClick={wiederholen} title="Wiederholen (Strg+Y)">
           <IconRedo size={15} /><span>Wiederholen</span>
         </button>
-        <label className="check">
-          <input type="checkbox" data-testid="loch-modus" checked={loch} onChange={(e) => setLoch(e.target.checked)} />
-          Als Loch
-        </label>
-        <label className="check">
-          <input type="checkbox" data-testid="fang-an" checked={fangAn} onChange={(e) => setFangAn(e.target.checked)} />
-          Einrasten
-        </label>
-        <label className="check">
-          <input type="checkbox" data-testid="masse-an" checked={masseAn} onChange={(e) => setMasseAn(e.target.checked)} />
-          Maße
-        </label>
-        <label className="check">
-          Raster
-          <select value={raster} onChange={(e) => setRaster(Number(e.target.value))}>
-            {RASTER_AUSWAHL.map((r) => (
-              <option key={r} value={r}>{r} mm</option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="toolbar-icon-btn" data-testid="vollbild-an" onClick={() => setVollbild((v) => !v)} title="Vollbild umschalten">
-          <IconVollbild size={15} /><span>{vollbild ? "Normal" : "Vollbild"}</span>
-        </button>
+        {!toolbarKompakt && (
+          <>
+            <label className="check">
+              <input type="checkbox" data-testid="loch-modus" checked={loch} onChange={(e) => setLoch(e.target.checked)} />
+              Als Loch
+            </label>
+            <label className="check">
+              <input type="checkbox" data-testid="fang-an" checked={fangAn} onChange={(e) => setFangAn(e.target.checked)} />
+              Einrasten
+            </label>
+            <label className="check">
+              <input type="checkbox" data-testid="masse-an" checked={masseAn} onChange={(e) => setMasseAn(e.target.checked)} />
+              Maße
+            </label>
+            <label className="check">
+              Raster
+              <select value={raster} onChange={(e) => setRaster(Number(e.target.value))}>
+                {RASTER_AUSWAHL.map((r) => (
+                  <option key={r} value={r}>{r} mm</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="toolbar-icon-btn" data-testid="vollbild-an" onClick={() => setVollbild((v) => !v)} title="Vollbild umschalten">
+              <IconVollbild size={15} /><span>{vollbild ? "Normal" : "Vollbild"}</span>
+            </button>
+          </>
+        )}
+        {toolbarKompakt && (
+          <div className="toolbar-mehr-wrap">
+            <button
+              type="button"
+              className={`toolbar-icon-btn${mehrMenuOffen ? " aktiv" : ""}`}
+              data-testid="toolbar-mehr-knopf"
+              aria-expanded={mehrMenuOffen}
+              onClick={() => setMehrMenuOffen((o) => !o)}
+            >
+              <span>Mehr ▾</span>
+            </button>
+            {mehrMenuOffen && (
+              <div className="toolbar-mehr-menu" data-testid="toolbar-mehr-menu">
+                {[
+                  { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={16} /> },
+                  { id: "polygon" as const, titel: "Vieleck", icon: <IconVieleck size={16} /> },
+                  { id: "text" as const, titel: "Text", icon: <IconText size={16} /> },
+                ].map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    className={`toolbar-icon-btn${werkzeug === w.id ? " aktiv" : ""}`}
+                    data-testid={`werkzeug-${w.id}`}
+                    onClick={() => { setWerkzeug(w.id); abbrechen(); setMehrMenuOffen(false); }}
+                  >
+                    {w.icon}<span>{w.titel}</span>
+                  </button>
+                ))}
+                <label className="check">
+                  <input type="checkbox" data-testid="loch-modus" checked={loch} onChange={(e) => setLoch(e.target.checked)} />
+                  Als Loch
+                </label>
+                <label className="check">
+                  <input type="checkbox" data-testid="fang-an" checked={fangAn} onChange={(e) => setFangAn(e.target.checked)} />
+                  Einrasten
+                </label>
+                <label className="check">
+                  <input type="checkbox" data-testid="masse-an" checked={masseAn} onChange={(e) => setMasseAn(e.target.checked)} />
+                  Maße
+                </label>
+                <label className="check">
+                  Raster
+                  <select value={raster} onChange={(e) => setRaster(Number(e.target.value))}>
+                    {RASTER_AUSWAHL.map((r) => (
+                      <option key={r} value={r}>{r} mm</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="toolbar-icon-btn" data-testid="vollbild-an" onClick={() => { setVollbild((v) => !v); setMehrMenuOffen(false); }}>
+                  <IconVollbild size={15} /><span>{vollbild ? "Normal" : "Vollbild"}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {onSpeichern && (
           <button type="button" className="toolbar-icon-btn" data-testid="workbench-speichern" onClick={onSpeichern} title="Speichern (Strg+S)">
             <IconSpeichern size={15} /><span>Speichern</span>
@@ -1011,7 +1095,7 @@ export function Zeichnen({
             type="button"
             className="primaer toolbar-icon-btn"
             data-testid="weiter-export"
-            style={{ marginLeft: "auto" }}
+            style={{ marginLeft: "auto", flexShrink: 0 }}
             onClick={() => onWeiter({ aktivTeilId: teil?.id ?? "", teilIds: auswahlTeile.length > 0 ? auswahlTeile : teile.filter((t) => t.sichtbar !== false).map((t) => t.id) })}
           >
             <IconExport size={17} /><span>Exportieren</span>

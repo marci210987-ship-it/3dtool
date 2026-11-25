@@ -254,6 +254,7 @@ export function Ansicht3D({
   const onKanteRef = useRef(onKanteKlick);
   onKanteRef.current = onKanteKlick;
   const transformZiehenRef = useRef(false);
+  const gizmoWarAktivRef = useRef(false);
   const letzteKameraAuto = useRef(0);
   const zaehler = useRef(0);
   const kanal = useRef(crypto.randomUUID());
@@ -344,17 +345,31 @@ export function Ansicht3D({
     transformControls.addEventListener("change", zeichnen);
 
     let dragStartPos = new THREE.Vector3();
-    let dragStartRotZ = 0;
+    let dragStartQuat = new THREE.Quaternion();
     let dragBaseAnker = new THREE.Vector3();
+    const weltYGrad = (von: THREE.Quaternion, bis: THREE.Quaternion): number => {
+      const v0 = new THREE.Vector3(1, 0, 0).applyQuaternion(von);
+      const v1 = new THREE.Vector3(1, 0, 0).applyQuaternion(bis);
+      const a0 = Math.atan2(-v0.z, v0.x);
+      const a1 = Math.atan2(-v1.z, v1.x);
+      let d = THREE.MathUtils.radToDeg(a1 - a0);
+      while (d > 180) d -= 360;
+      while (d <= -180) d += 360;
+      return bereinigen(d);
+    };
     transformControls.addEventListener("dragging-changed", (ev) => {
       const aktiv = Boolean(ev.value);
       transformZiehenRef.current = aktiv;
       controls.enabled = !aktiv;
       if (aktiv) {
+        gizmoWarAktivRef.current = true;
         dragStartPos.copy(transformAnker.position);
-        dragStartRotZ = transformAnker.rotation.z;
+        dragStartQuat.copy(transformAnker.quaternion);
         dragBaseAnker.copy(transformAnker.position);
       } else {
+        window.setTimeout(() => { gizmoWarAktivRef.current = false; }, 0);
+        auswahlGruppe.position.set(0, 0, 0);
+        auswahlGruppe.rotation.set(-Math.PI / 2, 0, 0);
         setTransformInfo("");
         const modusAktuell = interaktionRef.current;
         if (modusAktuell === "verschieben") {
@@ -369,7 +384,7 @@ export function Ansicht3D({
             }
           }
         } else if (modusAktuell === "drehen") {
-          const dGrad = bereinigen(THREE.MathUtils.radToDeg(transformAnker.rotation.z - dragStartRotZ));
+          const dGrad = weltYGrad(dragStartQuat, transformAnker.quaternion);
           if (Math.abs(dGrad) > 0.05) {
             if (onZieleDrehenRef.current) {
               onZieleDrehenRef.current(dGrad);
@@ -378,6 +393,7 @@ export function Ansicht3D({
             }
           }
         }
+        zeichnen();
       }
     });
     transformControls.addEventListener("objectChange", () => {
@@ -398,7 +414,7 @@ export function Ansicht3D({
           setTransformInfo(`ΔX ${dx} · ΔY ${dy} · ΔZ ${dz} mm`);
         }
       } else if (interaktionRef.current === "drehen") {
-        const dGrad = bereinigen(THREE.MathUtils.radToDeg(transformAnker.rotation.z - dragStartRotZ));
+        const dGrad = weltYGrad(dragStartQuat, transformAnker.quaternion);
         setTransformInfo(`Drehung: ${dGrad >= 0 ? "+" : ""}${dGrad}°`);
       }
     });
@@ -484,6 +500,16 @@ export function Ansicht3D({
     }
     s.messGruppe.clear();
     setMessPunkte([]);
+    if (host.current) {
+      const grpBox = new THREE.Box3().setFromObject(s.gruppe);
+      host.current.dataset.netzAnzahl = String(s.gruppe.children.length);
+      host.current.dataset.netzBox = grpBox.isEmpty()
+        ? ""
+        : JSON.stringify({
+            min: [bereinigen(grpBox.min.x), bereinigen(-grpBox.max.z), bereinigen(grpBox.min.y)],
+            max: [bereinigen(grpBox.max.x), bereinigen(-grpBox.min.z), bereinigen(grpBox.max.y)],
+          });
+    }
     s.zeichnen();
   }, [netze, offen]);
 
@@ -494,6 +520,8 @@ export function Ansicht3D({
     disposeGroup(s.formGruppe);
     disposeGroup(s.auswahlGruppe);
     s.auswahlGruppe.position.set(0, 0, 0);
+    s.auswahlGruppe.rotation.set(-Math.PI / 2, 0, 0);
+    s.auswahlGruppe.updateMatrixWorld(true);
 
     const teileListe: Eigenteil[] = teile ?? (formen ? [{
       id: aktivTeilId || "E1",
@@ -591,9 +619,9 @@ export function Ansicht3D({
         (interaktionModus === "verschieben" || (interaktionModus === "drehen" && drehbar));
 
       if (zeigeGizmo) {
-        // boxMitte ist bereits in Weltkoordinaten (x, z_szene, y_szene)
-        s.transformAnker.position.set(boxMitte.x, boxMitte.z, -boxMitte.y);
-        s.transformAnker.rotation.set(-Math.PI / 2, 0, drehbar ? ersterRotZ : 0);
+        // boxMitte ist bereits in Weltkoordinaten (x, y_oben, z_hinten)
+        s.transformAnker.position.copy(boxMitte);
+        s.transformAnker.rotation.set(-Math.PI / 2, 0, interaktionModus === "drehen" && drehbar ? ersterRotZ : 0);
         s.transformAnker.updateMatrixWorld(true);
         s.transformControls.attach(s.transformAnker);
         if (interaktionModus === "verschieben") {
@@ -616,10 +644,41 @@ export function Ansicht3D({
         s.transformControls.getHelper().visible = false;
         s.transformControls.enabled = false;
       }
+      if (host.current) {
+        host.current.dataset.auswahlBox = JSON.stringify({
+          min: [bereinigen(gesamtBox.min.x), bereinigen(-gesamtBox.max.z), bereinigen(gesamtBox.min.y)],
+          max: [bereinigen(gesamtBox.max.x), bereinigen(-gesamtBox.min.z), bereinigen(gesamtBox.max.y)],
+          mitte: [bereinigen(boxMitte.x), bereinigen(-boxMitte.z), bereinigen(boxMitte.y)],
+        });
+        host.current.dataset.gizmoPos = zeigeGizmo
+          ? JSON.stringify([bereinigen(s.transformAnker.position.x), bereinigen(-s.transformAnker.position.z), bereinigen(s.transformAnker.position.y)])
+          : "";
+        if (zeigeGizmo) {
+          s.camera.updateMatrixWorld();
+          const rect = s.renderer.domElement.getBoundingClientRect();
+          const dist = s.camera.position.distanceTo(s.transformAnker.position);
+          const arm = Math.max(3, dist * 0.085);
+          const proj = (v: THREE.Vector3) => {
+            const p = v.clone().project(s.camera);
+            return [Math.round(((p.x + 1) / 2) * rect.width), Math.round(((1 - p.y) / 2) * rect.height)];
+          };
+          const [cx, cy] = proj(s.transformAnker.position);
+          const [xx, xy] = proj(s.transformAnker.position.clone().add(new THREE.Vector3(arm, 0, 0)));
+          const [yx, yy] = proj(s.transformAnker.position.clone().add(new THREE.Vector3(0, 0, -arm)));
+          host.current.dataset.gizmoPx = JSON.stringify({ cx, cy, xx, xy, yx, yy });
+        } else {
+          host.current.dataset.gizmoPx = "";
+        }
+      }
     } else {
       s.transformControls.detach();
       s.transformControls.getHelper().visible = false;
       s.transformControls.enabled = false;
+      if (host.current) {
+        host.current.dataset.auswahlBox = "";
+        host.current.dataset.gizmoPos = "";
+        host.current.dataset.gizmoPx = "";
+      }
     }
     s.zeichnen();
   }, [teile, aktivTeilId, auswahlZiele, formen, teilHoehe, auswahl, interaktionModus, raster, fangAn, messModus, kanteModus, offen]);
@@ -686,7 +745,7 @@ export function Ansicht3D({
     const hoch = (e: PointerEvent) => {
       const s = szene.current;
       if (!s || !start || e.target !== s.renderer.domElement) return;
-      if (transformZiehenRef.current) return;
+      if (transformZiehenRef.current || gizmoWarAktivRef.current || s.transformControls.dragging || s.transformControls.axis !== null) return;
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return; // gezogen = gedreht, nicht geklickt
       const rect = s.renderer.domElement.getBoundingClientRect();
       const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -873,7 +932,7 @@ export function Ansicht3D({
         setNetze([]);
         setStatus("fehler");
       }
-    }, 700);
+    }, 350);
     return () => { window.clearTimeout(timer); ++zaehler.current; controller.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schluessel, offen]);
