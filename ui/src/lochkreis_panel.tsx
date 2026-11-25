@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
 import { bereinigen, formMitte, type Eigenteil, type Form } from "./zeichnen";
 
@@ -94,10 +94,12 @@ import type { Seite } from "./zeichnen";
 export function BohrungPanel({
   teil,
   auswahl,
+  vorgabeFlaeche,
   onAnwenden,
 }: {
   teil: Eigenteil;
   auswahl: number | null;
+  vorgabeFlaeche?: { flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null;
   onAnwenden: (neu: Eigenteil, auswahlIndex: number) => void;
 }) {
   const [bohrArt, setBohrArt] = useState<"durchgang" | "sackloch" | "senkung" | "schraube">("durchgang");
@@ -115,6 +117,16 @@ export function BohrungPanel({
   const [winkelRund, setWinkelRund] = useState("0");
   const [wandPos, setWandPos] = useState("20");
   const [wandZ, setWandZ] = useState(String(bereinigen(teil.hoehe_mm / 2)));
+
+  useEffect(() => {
+    if (!vorgabeFlaeche) return;
+    setFlaeche(vorgabeFlaeche.flaeche);
+    if (vorgabeFlaeche.flaeche !== "oben") {
+      const pos = vorgabeFlaeche.flaeche === "vorne" || vorgabeFlaeche.flaeche === "hinten" ? vorgabeFlaeche.x : vorgabeFlaeche.y;
+      setWandPos(String(bereinigen(pos)));
+      setWandZ(String(bereinigen(Math.max(1, vorgabeFlaeche.z))));
+    }
+  }, [vorgabeFlaeche]);
 
   const bezug = bezugsMitte(teil, auswahl);
   const istRund = bezug.form?.typ === "kreis";

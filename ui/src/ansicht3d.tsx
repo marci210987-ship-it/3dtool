@@ -43,12 +43,16 @@ export function versaetze(netze: Pick<Netz, "bbox_mm">[], abstand = 10): number[
  * Echte Geometrie als 3D-Ansicht. Der Dienst baut die Körper in FreeCAD (wie beim Export) und liefert Dreiecksnetze.
  * Änderungen werden nach kurzer Pause neu berechnet. Ohne FreeCAD oder bei ungültigen Eingaben steht die Meldung da.
  */
+export type Flaeche3D = "oben" | "unten" | "vorne" | "hinten" | "links" | "rechts";
+
 export function Ansicht3D({
   projekt,
   teilIds,
   freecadPfad,
   modus,
   titel = "3D-Ansicht",
+  onFlaecheKlick,
+  onKanteKlick,
 }: {
   projekt: unknown;
   teilIds?: string[];
@@ -56,6 +60,8 @@ export function Ansicht3D({
   modus?: "ersatz" | "kabel" | "gehaeuse";
   freecadPfad?: string;
   titel?: string;
+  onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
+  onKanteKlick?: (lage: "oben" | "unten") => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const szene = useRef<{
@@ -81,9 +87,17 @@ export function Ansicht3D({
   const [schnittMm, setSchnittMm] = useState<{ pos: number; von: number; bis: number } | null>(null);
   // Messen: zwei Punkte, je mit Szenen- und Modellkoordinaten
   const [messModus, setMessModus] = useState(false);
+  const [kanteModus, setKanteModus] = useState(false);
+  const [auswahlInfo, setAuswahlInfo] = useState("");
   const [messPunkte, setMessPunkte] = useState<Array<{ szene: Vek; modell: Vek; teil: number }>>([]);
   const messModusRef = useRef(false);
   messModusRef.current = messModus;
+  const kanteModusRef = useRef(false);
+  kanteModusRef.current = kanteModus;
+  const onFlaecheRef = useRef(onFlaecheKlick);
+  onFlaecheRef.current = onFlaecheKlick;
+  const onKanteRef = useRef(onKanteKlick);
+  onKanteRef.current = onKanteKlick;
   const zaehler = useRef(0);
   const kanal = useRef(crypto.randomUUID());
   const [versteckt, setVersteckt] = useState<string[]>([]);
@@ -261,7 +275,8 @@ export function Ansicht3D({
     };
     const hoch = (e: PointerEvent) => {
       const s = szene.current;
-      if (!s || !messModusRef.current || !start) return;
+      if (!s || !start) return;
+      if (!messModusRef.current && !onFlaecheRef.current && !onKanteRef.current) return;
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return; // gezogen = gedreht, nicht geklickt
       const rect = s.renderer.domElement.getBoundingClientRect();
       const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -272,6 +287,34 @@ export function Ansicht3D({
         .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
         .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
       if (!treffer || !treffer.face) return;
+      const teilIndex = Number((treffer.object.parent as THREE.Object3D).userData.teil ?? 0);
+      const versatz = (treffer.object.parent as THREE.Object3D).position.x;
+
+      if (!messModusRef.current) {
+        const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], versatz);
+        if ((kanteModusRef.current || e.shiftKey) && onKanteRef.current) {
+          const box = new THREE.Box3().setFromObject(treffer.object);
+          const zMitte = (box.min.y + box.max.y) / 2; // Szenen-Y entspricht Modell-Z
+          const lage: "oben" | "unten" = treffer.point.y >= zMitte ? "oben" : "unten";
+          setAuswahlInfo(`Kante „${lage}“ gewählt (z ${modellPunkt[2]} mm).`);
+          onKanteRef.current(lage);
+          return;
+        }
+        if (onFlaecheRef.current) {
+          const nm = new THREE.Matrix3().getNormalMatrix(treffer.object.matrixWorld);
+          const n = treffer.face.normal.clone().applyMatrix3(nm).normalize();
+          const [nx, ny, nz] = [n.x, -n.z, n.y];
+          const ax = Math.abs(nx);
+          const ay = Math.abs(ny);
+          const az = Math.abs(nz);
+          const flaeche: Flaeche3D =
+            az >= ax && az >= ay ? (nz >= 0 ? "oben" : "unten") : ay >= ax ? (ny >= 0 ? "hinten" : "vorne") : nx >= 0 ? "rechts" : "links";
+          setAuswahlInfo(`Fläche „${flaeche}“ gewählt (${modellPunkt[0]} / ${modellPunkt[1]} / ${modellPunkt[2]} mm).`);
+          onFlaecheRef.current(flaeche, modellPunkt);
+        }
+        return;
+      }
+
       const geo = (treffer.object as THREE.Mesh).geometry;
       const pos = geo.getAttribute("position");
       const ecken: Vek[] = [treffer.face.a, treffer.face.b, treffer.face.c].map((k) => {
@@ -279,8 +322,6 @@ export function Ansicht3D({
         return [v.x, v.y, v.z] as Vek;
       });
       const gefangen = fangen([treffer.point.x, treffer.point.y, treffer.point.z], ecken, 2);
-      const teilIndex = Number((treffer.object.parent as THREE.Object3D).userData.teil ?? 0);
-      const versatz = (treffer.object.parent as THREE.Object3D).position.x;
       const neu = { szene: gefangen.punkt, modell: szeneZuModell(gefangen.punkt, versatz), teil: teilIndex };
       setMessPunkte((alt) => (alt.length === 1 && alt[0].teil === teilIndex ? [...alt, neu] : [neu]));
     };
@@ -400,15 +441,24 @@ export function Ansicht3D({
           </>
         )}
         <label className="check">
-          <input type="checkbox" data-testid="messen-an" checked={messModus} onChange={(e) => { setMessModus(e.target.checked); setMessPunkte([]); }} />
+          <input type="checkbox" data-testid="messen-an" checked={messModus} onChange={(e) => { setMessModus(e.target.checked); if (e.target.checked) setKanteModus(false); setMessPunkte([]); }} />
           Messen
         </label>
+        {onKanteKlick && (
+          <label className="check">
+            <input type="checkbox" data-testid="kante-waehlen-3d" checked={kanteModus} onChange={(e) => { setKanteModus(e.target.checked); if (e.target.checked) setMessModus(false); }} />
+            Kante wählen
+          </label>
+        )}
         {messPunkte.length > 0 && (
           <button type="button" data-testid="messen-loeschen" onClick={() => setMessPunkte([])}>
             Messpunkte löschen
           </button>
         )}
       </div>
+      {auswahlInfo && !messModus && (
+        <p className="leise" data-testid="ansicht3d-auswahl">{auswahlInfo}</p>
+      )}
       {messModus && (
         <p className="leise" data-testid="messen-info">
           {messung

@@ -146,4 +146,41 @@ test.describe("CAD Studio 1.0 – 10-Objekte-Abnahme & UX-Screenshot-Prüfung", 
       await expect(page.getByTestId("export-erfolg")).toBeVisible({ timeout: 90000 });
     }
   });
+
+  test("3D-Flächen-/Kantenauswahl, Feature-Reihenfolge & Strg+D Duplizieren", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto("/");
+    await page.getByTestId("neues-bauteil").click();
+
+    await page.getByTestId("gk-art").selectOption("platte");
+    await page.getByTestId("gk-b").fill("60");
+    await page.getByTestId("gk-t").fill("40");
+    await page.getByTestId("gk-h").fill("10");
+    await page.getByTestId("gk-hinzu").click();
+
+    // Strg+D dupliziert die gewählte Form
+    await page.getByTestId("zeichenblatt").focus();
+    await page.keyboard.press("Control+d");
+    await expect(page.locator(".formliste li")).toHaveCount(2);
+
+    // Feature-Reihenfolge im Baum verschieben
+    await page.getByRole("button", { name: "Form 1 nach unten" }).click();
+    await expect(page.locator(".formliste li")).toHaveCount(2);
+
+    if (FREECAD) {
+      await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+      const canvas = page.getByTestId("ansicht3d-buehne").locator("canvas");
+      const box = await canvas.boundingBox();
+      if (box) {
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(page.getByTestId("ansicht3d-auswahl")).toContainText("Fläche");
+        await expect(page.getByTestId("bohrung-panel")).toBeVisible();
+
+        await page.getByTestId("kante-waehlen-3d").check();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(page.getByTestId("ansicht3d-auswahl")).toContainText("Kante");
+        await expect(page.getByTestId("kante-art")).toBeVisible();
+      }
+    }
+  });
 });

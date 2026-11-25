@@ -29,6 +29,7 @@ import {
   reihe,
   skalierenForm,
   spiegeln,
+  type Seite,
   type Form as FormTyp,
   gesamthoehe,
   hoehenanteil,
@@ -165,6 +166,8 @@ export function Zeichnen({
   const [randX, setRandX] = useState(10);
   const [randSeiteY, setRandSeiteY] = useState<RandSeiteY>("unten");
   const [randY, setRandY] = useState(10);
+  const [erweitertOffen, setErweitertOffen] = useState(false);
+  const [bohrVorgabe, setBohrVorgabe] = useState<{ flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null>(null);
 
   const teil = teile.find((t) => t.id === aktivId) ?? teile[0] ?? null;
 
@@ -488,6 +491,26 @@ export function Zeichnen({
       wiederholen();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      onSpeichern?.();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && auswahl !== null && teil?.formen[auswahl]) {
+      e.preventDefault();
+      const k = { ...teil.formen[auswahl], fid: crypto.randomUUID() } as Form;
+      if ("x" in k && typeof k.x === "number") k.x = bereinigen(k.x + 5);
+      if ("y" in k && typeof k.y === "number") k.y = bereinigen(k.y + 5);
+      const neu = [...teil.formen, k];
+      formen(neu);
+      setAuswahl(neu.length - 1);
+      return;
+    }
+    if (e.key.toLowerCase() === "f" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
+      e.preventDefault();
+      einpassen();
+      return;
+    }
     if (e.key === "Escape") { abbrechen(); setMehr([]); }
     else if ((e.key === "Delete" || e.key === "Backspace") && gruppeAktiv && teil) {
       const weg = new Set(gruppe);
@@ -737,7 +760,40 @@ export function Zeichnen({
                   }}
                 >
                   {f.typ === "rechteck" ? (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6 ? "Langloch" : "Rechteck") : f.typ === "kreis" ? (f.loch ? "Bohrung (Kreis)" : "Zylinder (Kreis)") : f.typ === "kugel" ? "Kugel" : f.typ === "kegel" ? "Kegel" : f.typ === "ellipse" ? "Ellipse" : f.typ === "text" ? `Text „${f.text}“` : "Vieleck"} {f.loch && f.typ !== "kreis" ? "(Loch)" : ""}
+                  {(teil.bedingungen ?? []).some((b) => b.ziel === f.fid) ? " 🔗" : ""}
                 </button>
+                {i > 0 && (
+                  <button
+                    type="button"
+                    aria-label={`Form ${i + 1} nach oben`}
+                    title="Reihenfolge nach oben"
+                    onClick={() => {
+                      const neu = [...teil.formen];
+                      [neu[i - 1], neu[i]] = [neu[i], neu[i - 1]];
+                      formen(neu);
+                      if (auswahl === i) setAuswahl(i - 1);
+                      else if (auswahl === i - 1) setAuswahl(i);
+                    }}
+                  >
+                    ↑
+                  </button>
+                )}
+                {i < teil.formen.length - 1 && (
+                  <button
+                    type="button"
+                    aria-label={`Form ${i + 1} nach unten`}
+                    title="Reihenfolge nach unten"
+                    onClick={() => {
+                      const neu = [...teil.formen];
+                      [neu[i], neu[i + 1]] = [neu[i + 1], neu[i]];
+                      formen(neu);
+                      if (auswahl === i) setAuswahl(i + 1);
+                      else if (auswahl === i + 1) setAuswahl(i);
+                    }}
+                  >
+                    ↓
+                  </button>
+                )}
                 <button type="button" aria-label={`Form ${i + 1} löschen`} onClick={() => { formen(teil.formen.filter((_, j) => j !== i)); setAuswahl(null); }}>
                   ×
                 </button>
@@ -968,7 +1024,23 @@ export function Zeichnen({
             )}
             {ansichtModus !== "2d" && (
               <div className="flaeche-3d">
-                <Ansicht3D projekt={{ eigene: [teil] }} teilIds={[teil.id]} freecadPfad={freecadPfad} titel="3D-Ansicht dieses Teils" />
+                <Ansicht3D
+                  projekt={{ eigene: [teil] }}
+                  teilIds={[teil.id]}
+                  freecadPfad={freecadPfad}
+                  titel="3D-Ansicht dieses Teils"
+                  onFlaecheKlick={(flaeche, punkt) => {
+                    if (flaeche === "unten") return;
+                    setWerkzeug("bohrung");
+                    setBohrVorgabe({ flaeche, x: punkt[0], y: punkt[1], z: punkt[2], key: Date.now() });
+                  }}
+                  onKanteKlick={() => {
+                    setAuswahl(null);
+                    setMehr([]);
+                    setWerkzeug("wahl");
+                    setErweitertOffen(true);
+                  }}
+                />
               </div>
             )}
           </div>
@@ -978,6 +1050,7 @@ export function Zeichnen({
               <BohrungPanel
                 teil={teil}
                 auswahl={auswahl}
+                vorgabeFlaeche={bohrVorgabe}
                 onAnwenden={(neu, idx) => {
                   onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
                   setAuswahl(idx);
@@ -1008,7 +1081,7 @@ export function Zeichnen({
                   {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : "Noch keine Form, die Material hinzufügt."}
                   {maß && (maß.breite > 256 || maß.tiefe > 256 || gesamthoehe(teil) > 256) && " · passt nicht aufs Druckbett (256 mm)"}
                 </p>
-                <details className="erweitert-box">
+                <details className="erweitert-box" open={erweitertOffen} onToggle={(e) => setErweitertOffen(e.currentTarget.open)}>
                   <summary>Erweiterte Bauteil-Einstellungen</summary>
                   <Zahlfeld label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
                   <Zahlfeld label="Anzahl" wert={teil.anzahl} onChange={(v) => aendereTeil((t) => ({ ...t, anzahl: Math.max(1, Math.round(v)) }), "tippen")} />
