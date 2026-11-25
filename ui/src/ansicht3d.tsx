@@ -120,7 +120,8 @@ function teilFormWeltPunkt(t: Eigenteil, f: Form, lokalMitte: [number, number, n
   const gd = t.drehung ?? 0;
   let [wx, wy, wz] = [lokalMitte[0], lokalMitte[1], lokalMitte[2]];
   if (gd % 360 !== 0) {
-    const m = aussenBox(t);
+    const sichtbarTeil = { ...t, formen: t.formen.filter((x) => x.sichtbar !== false) };
+    const m = aussenBox(sichtbarTeil);
     if (m) {
       const cx = (m[0] + m[2]) / 2;
       const cy = (m[1] + m[3]) / 2;
@@ -509,6 +510,15 @@ export function Ansicht3D({
             min: [bereinigen(grpBox.min.x), bereinigen(-grpBox.max.z), bereinigen(grpBox.min.y)],
             max: [bereinigen(grpBox.max.x), bereinigen(-grpBox.min.z), bereinigen(grpBox.max.y)],
           });
+      host.current.dataset.netzTeile = JSON.stringify(
+        s.gruppe.children.map((kind) => {
+          const kb = new THREE.Box3().setFromObject(kind);
+          return {
+            min: [bereinigen(kb.min.x), bereinigen(-kb.max.z), bereinigen(kb.min.y)],
+            max: [bereinigen(kb.max.x), bereinigen(-kb.min.z), bereinigen(kb.max.y)],
+          };
+        }),
+      );
     }
     s.zeichnen();
   }, [netze, offen]);

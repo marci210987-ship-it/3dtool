@@ -189,6 +189,7 @@ export function Zeichnen({
   const [teilKontext, setTeilKontext] = useState<{ id: string; x: number; y: number } | null>(null);
   const [eingeklapptTeile, setEingeklapptTeile] = useState<Record<string, boolean>>({});
   const [auswahlTeile, setAuswahlTeile] = useState<string[]>([]);
+  const [fremdZiele, setFremdZiele] = useState<Array<{ teilId: string; formIndex: number }>>([]);
   const [mehrOffen, setMehrOffen] = useState(false);
   // Eckpunkt eines gewählten Vielecks: gewählter Punkt und laufender Zug
   const [punktAuswahl, setPunktAuswahl] = useState<number | null>(null);
@@ -643,8 +644,34 @@ export function Zeichnen({
     }
   }
 
+  function weltZuTeilDelta(t: Eigenteil, dx: number, dy: number): [number, number] {
+    const gd = t.drehung ?? 0;
+    if (gd % 360 === 0) return [dx, dy];
+    const rad = (-gd * Math.PI) / 180;
+    return [
+      bereinigen(dx * Math.cos(rad) - dy * Math.sin(rad)),
+      bereinigen(dx * Math.sin(rad) + dy * Math.cos(rad)),
+    ];
+  }
+
   function zieleVerschieben(dx: number, dy: number, dz: number) {
     if (!teil) return;
+    if (fremdZiele.length > 1) {
+      const nachTeil = new Map<string, Set<number>>();
+      for (const z of fremdZiele) {
+        if (!nachTeil.has(z.teilId)) nachTeil.set(z.teilId, new Set());
+        nachTeil.get(z.teilId)!.add(z.formIndex);
+      }
+      onChange(
+        teile.map((t) => {
+          const menge = nachTeil.get(t.id);
+          if (!menge || menge.size === 0) return t;
+          const [ldx, ldy] = weltZuTeilDelta(t, dx, dy);
+          return { ...t, formen: t.formen.map((f, i) => (menge.has(i) ? formVerschieben3D(f, ldx, ldy, dz) : f)) };
+        }),
+      );
+      return;
+    }
     if (auswahlTeile.length > 1) {
       const menge = new Set(auswahlTeile);
       onChange(teile.map((t) => (menge.has(t.id) ? teilVerschieben3D(t, dx, dy, dz) : t)));
@@ -652,6 +679,7 @@ export function Zeichnen({
     }
     if (gruppeAktiv) {
       // Abhängige Formen innerhalb der Auswahl nicht doppelt verschieben
+      const [ldx, ldy] = weltZuTeilDelta(teil, dx, dy);
       const gewaehlteFids = new Set(gruppe.map((i) => teil.formen[i]?.fid).filter(Boolean) as string[]);
       const abhaengigeFids = new Set(
         (teil.bedingungen ?? [])
@@ -664,19 +692,12 @@ export function Zeichnen({
         if (f.fid && abhaengigeFids.has(f.fid)) {
           return dz !== 0 ? formVerschieben3D(f, 0, 0, dz) : f;
         }
-        return formVerschieben3D(f, dx, dy, dz);
+        return formVerschieben3D(f, ldx, ldy, dz);
       }));
       return;
     }
     if (auswahl !== null && teil.formen[auswahl]) {
-      const gd = teil.drehung ?? 0;
-      let ldx = dx;
-      let ldy = dy;
-      if (gd % 360 !== 0) {
-        const rad = (-gd * Math.PI) / 180;
-        ldx = bereinigen(dx * Math.cos(rad) - dy * Math.sin(rad));
-        ldy = bereinigen(dx * Math.sin(rad) + dy * Math.cos(rad));
-      }
+      const [ldx, ldy] = weltZuTeilDelta(teil, dx, dy);
       formen(teil.formen.map((f, i) => (i === auswahl ? formVerschieben3D(f, ldx, ldy, dz) : f)));
       return;
     }
@@ -1205,6 +1226,7 @@ export function Zeichnen({
                       }}
                       onClick={(e) => {
                         setTeilKontext(null);
+                        setFremdZiele([]);
                         if (e.ctrlKey || e.metaKey) {
                           const basis = auswahlTeile.length > 0 ? auswahlTeile : teil ? [teil.id] : [];
                           const neu = basis.includes(t.id) ? basis.filter((x) => x !== t.id) : [...basis, t.id];
@@ -1236,23 +1258,44 @@ export function Zeichnen({
                 </div>
                 {offen && !istAktiv && t.formen.length > 0 && (
                   <ul className="baum-unterliste">
-                    {t.formen.map((f, fi) => (
+                    {t.formen.map((f, fi) => {
+                      const istFremdAktiv = fremdZiele.some((z) => z.teilId === t.id && z.formIndex === fi);
+                      return (
                       <li key={fi}>
                         <button
                           type="button"
+                          className={istFremdAktiv ? "aktiv" : ""}
                           title={formAnzeigename(f, fi, t.formen)}
-                          onClick={() => {
-                            setAktivId(t.id);
-                            setAuswahlTeile([]);
-                            setMehr([]);
-                            setAuswahl(fi);
+                          onClick={(e) => {
+                            if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                              const aktuelle = fremdZiele.length > 0
+                                ? fremdZiele
+                                : auswahl !== null && teil
+                                  ? [{ teilId: teil.id, formIndex: auswahl }]
+                                  : gruppe.map((i) => ({ teilId: teil?.id ?? "", formIndex: i }));
+                              const existiert = aktuelle.some((z) => z.teilId === t.id && z.formIndex === fi);
+                              const neu = existiert
+                                ? aktuelle.filter((z) => !(z.teilId === t.id && z.formIndex === fi))
+                                : [...aktuelle, { teilId: t.id, formIndex: fi }];
+                              setAuswahlTeile([]);
+                              setAuswahl(null);
+                              setMehr([]);
+                              setFremdZiele(neu);
+                            } else {
+                              setFremdZiele([]);
+                              setAktivId(t.id);
+                              setAuswahlTeile([]);
+                              setMehr([]);
+                              setAuswahl(fi);
+                            }
                           }}
                         >
                           <span className="baum-icon">{formSymbol(f)}</span>
                           <span className="baum-text">{formAnzeigename(f, fi, t.formen)}</span>
                         </button>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
               </li>
@@ -1281,16 +1324,16 @@ export function Zeichnen({
                 className="mini-knopf"
                 data-testid="alle-waehlen"
                 title="Alle Formen dieses Bauteils auswählen"
-                onClick={() => { setAuswahl(null); setMehr(teil.formen.map((_, i) => i)); }}
+                onClick={() => { setFremdZiele([]); setAuswahl(null); setMehr(teil.formen.map((_, i) => i)); }}
               >
                 Alle
               </button>
-              {(gruppeAktiv || auswahl !== null) && (
+              {(gruppeAktiv || auswahl !== null || fremdZiele.length > 0) && (
                 <button
                   type="button"
                   className="mini-knopf"
                   data-testid="auswahl-aufheben"
-                  onClick={() => { setAuswahl(null); setMehr([]); setAuswahlTeile([]); }}
+                  onClick={() => { setFremdZiele([]); setAuswahl(null); setMehr([]); setAuswahlTeile([]); }}
                 >
                   Keine
                 </button>
@@ -1765,20 +1808,27 @@ export function Zeichnen({
             {ansichtModus !== "2d" && (
               <div className="flaeche-3d">
                 <Ansicht3D
-                  projekt={{ eigene: teile.filter((t) => t.sichtbar !== false), nur_eigene: true }}
+                  projekt={{
+                    eigene: teile
+                      .filter((t) => t.sichtbar !== false)
+                      .map((t) => ({ ...t, formen: t.formen.filter((f) => f.sichtbar !== false) })),
+                    nur_eigene: true,
+                  }}
                   teilIds={teile.filter((t) => t.sichtbar !== false).map((t) => t.id)}
                   freecadPfad={freecadPfad}
                   titel="3D-Ansicht"
                   teile={teile}
                   aktivTeilId={teil.id}
                   auswahlZiele={
-                    auswahlTeile.length > 1
-                      ? auswahlTeile.map((id) => ({ teilId: id, formIndex: null }))
-                      : gruppeAktiv
-                        ? gruppe.map((i) => ({ teilId: teil.id, formIndex: i }))
-                        : auswahl !== null
-                          ? [{ teilId: teil.id, formIndex: auswahl }]
-                          : [{ teilId: teil.id, formIndex: null }]
+                    fremdZiele.length > 1
+                      ? fremdZiele
+                      : auswahlTeile.length > 1
+                        ? auswahlTeile.map((id) => ({ teilId: id, formIndex: null }))
+                        : gruppeAktiv
+                          ? gruppe.map((i) => ({ teilId: teil.id, formIndex: i }))
+                          : auswahl !== null
+                            ? [{ teilId: teil.id, formIndex: auswahl }]
+                            : [{ teilId: teil.id, formIndex: null }]
                   }
                   formen={teil.formen}
                   teilHoehe={teil.hoehe_mm}
@@ -1800,18 +1850,38 @@ export function Zeichnen({
                       setAuswahl(null);
                       setMehr([]);
                       setAuswahlTeile([]);
+                      setFremdZiele([]);
                       return;
                     }
                     if (multi) {
-                      if (ziel.teilId === teil.id) {
-                        const basis = auswahl !== null ? [auswahl] : gruppe;
-                        const neu = basis.includes(ziel.formIndex)
-                          ? basis.filter((k) => k !== ziel.formIndex)
-                          : [...basis, ziel.formIndex];
+                      if (ziel.formIndex !== null) {
+                        const aktuelle = fremdZiele.length > 0
+                          ? fremdZiele
+                          : auswahl !== null
+                            ? [{ teilId: teil.id, formIndex: auswahl }]
+                            : gruppe.map((i) => ({ teilId: teil.id, formIndex: i }));
+                        const existiert = aktuelle.some((z) => z.teilId === ziel.teilId && z.formIndex === ziel.formIndex);
+                        const neu = existiert
+                          ? aktuelle.filter((z) => !(z.teilId === ziel.teilId && z.formIndex === ziel.formIndex))
+                          : [...aktuelle, { teilId: ziel.teilId, formIndex: ziel.formIndex }];
                         setAuswahlTeile([]);
-                        if (neu.length === 1) { setMehr([]); setAuswahl(neu[0]); }
-                        else { setAuswahl(null); setMehr(neu); }
+                        const alleGleichTeil = neu.every((z) => z.teilId === teil.id);
+                        if (neu.length === 1) {
+                          setFremdZiele([]);
+                          setMehr([]);
+                          setAktivId(neu[0].teilId);
+                          setAuswahl(neu[0].formIndex);
+                        } else if (alleGleichTeil) {
+                          setFremdZiele([]);
+                          setAuswahl(null);
+                          setMehr(neu.map((z) => z.formIndex));
+                        } else {
+                          setFremdZiele(neu);
+                          setAuswahl(null);
+                          setMehr([]);
+                        }
                       } else {
+                        setFremdZiele([]);
                         const basis = auswahlTeile.length > 0 ? auswahlTeile : [teil.id];
                         const neu = basis.includes(ziel.teilId)
                           ? basis.filter((id) => id !== ziel.teilId)
@@ -1822,6 +1892,7 @@ export function Zeichnen({
                       }
                       return;
                     }
+                    setFremdZiele([]);
                     setAuswahlTeile([]);
                     setMehr([]);
                     setAktivId(ziel.teilId);
@@ -1897,7 +1968,7 @@ export function Zeichnen({
                 onAbbrechen={() => setWerkzeug("wahl")}
               />
             )}
-            {!gewaehlt && !gruppeAktiv && auswahlTeile.length <= 1 && werkzeug !== "bohrung" && werkzeug !== "lochkreis" && (
+            {!gewaehlt && !gruppeAktiv && auswahlTeile.length <= 1 && fremdZiele.length <= 1 && werkzeug !== "bohrung" && werkzeug !== "lochkreis" && (
               <>
                 <h2>Bauteil-Eigenschaften</h2>
                 <label>
@@ -1944,17 +2015,19 @@ export function Zeichnen({
                 </details>
               </>
             )}
-            {(gewaehlt || gruppeAktiv || auswahlTeile.length > 1) && (
+            {(gewaehlt || gruppeAktiv || auswahlTeile.length > 1 || fremdZiele.length > 1) && (
               <p className="leise" data-testid="teil-mass" style={{ marginBottom: "0.4rem" }}>
                 {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : ""}
               </p>
             )}
-            {(gruppeAktiv || auswahlTeile.length > 1) && (
+            {(gruppeAktiv || auswahlTeile.length > 1 || fremdZiele.length > 1) && (
               <div className="formular" data-testid="gruppe-panel">
                 <p>
-                  {auswahlTeile.length > 1
-                    ? `${auswahlTeile.length} Bauteile gewählt.`
-                    : `${gruppe.length} Formen gewählt. Ziehen verschiebt alle gemeinsam, Entf löscht sie.`}
+                  {fremdZiele.length > 1
+                    ? `${fremdZiele.length} Formen (bauteilübergreifend) gewählt.`
+                    : auswahlTeile.length > 1
+                      ? `${auswahlTeile.length} Bauteile gewählt.`
+                      : `${gruppe.length} Formen gewählt. Ziehen verschiebt alle gemeinsam, Entf löscht sie.`}
                 </p>
                 <div className="prop-gruppe">
                   <p className="prop-titel">Boolesche Operationen (FreeCAD)</p>

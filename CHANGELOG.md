@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 1.4.2 – CAD Studio 1.4.2 (`fix/cad-studio-1.4.2-multi-selection`)
+
+- **Mehrfachauswahl & Bauteiltransformation stabilisiert (`ui/src/zeichenblatt.tsx`, `ui/src/ansicht3d.tsx`):** Gemeinsames `weltZuTeilDelta` für Einzel-, Gruppen- und bauteilübergreifende Mehrfachauswahl (`fremdZiele`), sauberes Zurücksetzen der Auswahlzustände beim Wechsel auf Bauteilzeilen und erweiterte Pro-Teil-Netzdiagnose (`netzTeile`).
+- **Sichtbarkeit mit FreeCAD-Vorschau synchronisiert (`ui/src/zeichenblatt.tsx`, `ui/src/ansicht3d.tsx`):** Ausgeblendete einzelne Formen (`sichtbar: false`) werden aus der 3D-Vorschau-Berechnung ausgefiltert, ohne das Datenmodell oder den Export zu verändern; `teilFormWeltPunkt` berücksichtigt bei gedrehten Bauteilen nur sichtbare Formen.
+- **Praxis-Regression A–F & Gesamtabnahme:** [`tests/e2e/cad_studio_1_4_2_multi_selection.spec.ts`](file:///C:/Users/frohn/.gemini/antigravity/scratch/3dtool/tests/e2e/cad_studio_1_4_2_multi_selection.spec.ts) mit echten `TransformControls`-Maus-Drags; `tsc --noEmit && vite build`, `19/19` Vitest-Dateien (`117/117` Tests), `45/45` Playwright-E2E-Tests und `152/153` Python/FreeCAD-Tests (`1` übersprungen) bestanden.
+
 ## 1.4.1 – CAD Studio 1.4.1 (`fix/cad-studio-1.4.1-stabilization`)
 
 - **XYZ-TransformControls exakt mittig & gimbal-lock-frei (`ui/src/ansicht3d.tsx`):** Doppelte Weltkoordinaten-Vertauschung (`boxMitte`) behoben, `transformAnker` sitzt mittig am ausgewählten Körper; Quaternion-basierte Z-Drehwinkelberechnung und `gizmoWarAktivRef`-Schutz verhindern Sprünge und versehentliche Deselektion nach Gizmo-Ziehen.

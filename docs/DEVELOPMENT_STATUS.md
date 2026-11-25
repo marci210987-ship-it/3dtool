@@ -1,3 +1,15 @@
+# Entwicklungsstatus – CAD Studio 1.4.2
+
+**Aktiver Branch:** `fix/cad-studio-1.4.2-multi-selection`  
+**Letzte Aktualisierung:** 25. November 2026
+
+## Abgeschlossene Schwerpunkte (CAD Studio 1.4.2)
+- **Mehrfachauswahl & Bauteiltransformation:** Einheitliche Welt-zu-Teil-Deltaberechnung (`weltZuTeilDelta`) für Einzel-, Gruppen- und bauteilübergreifende Formauswahl (`fremdZiele`), sauberes Zurücksetzen bei Auswahlwechsel.
+- **Sichtbarkeits-Sync:** Ausgeblendete einzelne Formen werden in der FreeCAD-3D-Vorschau ausgefiltert, während das Datenmodell unverändert bleibt.
+- **Qualitätssicherung:** `tsc --noEmit && vite build`, `117/117` Vitest-Tests, `45/45` Playwright-E2E-Tests (Szenarien A–F inkl. echter Maus-Drags und Mesh/Auswahl/Gizmo-Sync) sowie `152/153` Python/FreeCAD-Tests (`1` übersprungen) bestanden.
+
+---
+
 # Entwicklungsstatus – CAD Studio 1.4.1
 
 **Aktiver Branch:** `fix/cad-studio-1.4.1-stabilization`  
