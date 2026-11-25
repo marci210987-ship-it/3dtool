@@ -708,18 +708,20 @@ export function App() {
       )}
       {ansicht === "arbeit" && (
         <main>
-          <ol className="schritte">
-            {["Vermessen", "Raster", "Boxen", "Eigene Teile", "Drucken"]
-              .map((titel, index) => ({ titel, nr: index + 1 }))
-              .filter((eintrag) => !nurEigene || eintrag.nr >= 4)
-              .map(({ titel, nr }) => (
-                <li key={titel} className={schritt === nr ? "aktiv" : ""}>
-                  <button type="button" onClick={() => setSchritt(nr)}>
-                    {nr}. {titel}
-                  </button>
-                </li>
-              ))}
-          </ol>
+          {!(nurEigene && schritt === 4) && (
+            <ol className="schritte">
+              {["Vermessen", "Raster", "Boxen", "Eigene Teile", "Drucken"]
+                .map((titel, index) => ({ titel, nr: index + 1 }))
+                .filter((eintrag) => !nurEigene || eintrag.nr >= 4)
+                .map(({ titel, nr }) => (
+                  <li key={titel} className={schritt === nr ? "aktiv" : ""}>
+                    <button type="button" onClick={() => setSchritt(nr)}>
+                      {nr}. {titel}
+                    </button>
+                  </li>
+                ))}
+            </ol>
+          )}
           {schritt === 1 && (
             <section>
               <h1>Schublade vermessen</h1>

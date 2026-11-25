@@ -798,8 +798,10 @@ export function Zeichnen({
                           const form = teil.formen[masseEdit.index];
                           const neu = form ? masseSetzen(form, masseEdit.feld, masseEdit.text) : null;
                           if (neu) {
-                            formen(teil.formen.map((f, i) => (i === masseEdit.index ? neu : f)));
+                            const aktualisiert = teil.formen.map((f, i) => (i === masseEdit.index ? neu : f));
+                            formen(aktualisiert);
                             setMasseEdit(null);
+                            einpassen({ ...teil, formen: aktualisiert });
                           }
                         }
                       }}
@@ -819,8 +821,8 @@ export function Zeichnen({
                     style={{ touchAction: "none", width: "100%", height: "100%", background: "#fff", border: "1px solid #e4ddd0", borderRadius: 12 }}
                   >
                     <defs>
-                      <mask id={`m${maskenId}`} maskUnits="userSpaceOnUse" x={cam.x0} y={-(cam.y0 + cam.h)} width={cam.w} height={cam.h}>
-                        <rect x={cam.x0} y={-(cam.y0 + cam.h)} width={cam.w} height={cam.h} fill="#fff" />
+                      <mask id={`m${maskenId}`} maskUnits="userSpaceOnUse" x={cam.x0} y={cam.y0} width={cam.w} height={cam.h}>
+                        <rect x={cam.x0} y={cam.y0} width={cam.w} height={cam.h} fill="#fff" />
                         <g fill="#000">{loecher.map(({ f, i }) => (<g key={i}>{formElement(f)}</g>))}</g>
                       </mask>
                     </defs>
