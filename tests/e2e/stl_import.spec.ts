@@ -85,12 +85,59 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
 
       if (FREECAD) {
         await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+        const buehne = page.getByTestId("ansicht3d-buehne");
+        await expect(buehne).toHaveAttribute("data-netz-anzahl", "2");
+        await expect(buehne).toHaveAttribute("data-sichtbare-mesh-teile", "2");
+        const netzTeileRaw = await buehne.getAttribute("data-netz-teile");
+        const netzTeile = JSON.parse(netzTeileRaw || "[]") as Array<{ min: number[]; max: number[] }>;
+        expect(netzTeile).toHaveLength(2);
+        for (const box of netzTeile) {
+          expect(box.max[0] - box.min[0]).toBeGreaterThan(5);
+          expect(box.max[1] - box.min[1]).toBeGreaterThan(5);
+          expect(box.max[2] - box.min[2]).toBeGreaterThan(5);
+        }
         await page.getByTestId("weiter-export").click();
         await page.getByTestId("erzeugen").click();
         await expect(page.getByText(/Alle Teile sind erzeugt/i)).toBeVisible({ timeout: 90000 });
         await expect(page.getByRole("link", { name: "STL" }).first()).toBeVisible();
         await expect(page.getByTestId("gesamt-3mf")).toBeVisible();
       }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("importiertes STL-Mesh wird auch bei fehlgeschlagener Backend-Vorschau sichtbar gerendert", async ({ page }) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cad-stl-fallback-"));
+    const binPfad = path.join(tmpDir, "halterung.stl");
+    schreibeBinaerStl(binPfad, 41.3, 80, 57);
+
+    try {
+      await page.route("**/api", async (route) => {
+        const post = route.request().postData() || "";
+        if (post.includes('"vorschau"')) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: false, fehler: ["Simulierter Vorschau-Fehler"] }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
+      await page.setViewportSize({ width: 1600, height: 960 });
+      await page.goto("/");
+      await page.getByTestId("neues-bauteil").click();
+
+      await page.locator("details summary", { hasText: /Import/i }).click();
+      await page.getByTestId("import-stl-datei").setInputFiles(binPfad);
+      await expect(page.getByTestId("import-stl-info")).toContainText(/41[.,]3 × 80 × 57 mm/);
+
+      await expect(page.getByTestId("ansicht3d-status")).toHaveText("nicht möglich", { timeout: 15000 });
+      const buehne = page.getByTestId("ansicht3d-buehne");
+      await expect(buehne).toHaveAttribute("data-stl-vorschau-anzahl", "1");
+      await expect(buehne).toHaveAttribute("data-sichtbare-mesh-teile", "1");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

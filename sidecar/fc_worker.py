@@ -704,8 +704,12 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
         doc.recompute()
         doc.saveAs(str(fcstd))
         App.closeDocument(doc.Name)
+        try:
+            vol = float(m.Volume)
+        except Exception:
+            vol = 0.0
         mesh_info = _mesh_info(Mesh, stl)
-        solid_info = {"valid": bool(mesh_info.get("ok")), "solids": 1 if mesh_info.get("ok") else 0, "volume_mm3": float(m.Volume), "bbox_mm": bbox_mm, "zmin": float(bb.ZMin)}
+        solid_info = {"valid": bool(mesh_info.get("ok")), "solids": 1 if mesh_info.get("ok") else 0, "volume_mm3": vol, "bbox_mm": bbox_mm, "zmin": float(bb.ZMin)}
         ok = bool(mesh_info.get("ok")) and stl.stat().st_size > 200 and fcstd.stat().st_size > 200
         fehler_liste = [] if ok else [mesh_info.get("fehler") or "STL-Export fehlgeschlagen."]
         return {
@@ -959,6 +963,10 @@ def vorschau_netze(anfrage: dict) -> dict:
             m = _mesh_stl_aus_daten(teil["params"]["MeshStl"], teil.get("global_lage") or {}, App, Mesh)
             punkte, dreiecke = m.Topology
             bb = m.BoundBox
+            try:
+                vol = round(float(m.Volume), 1)
+            except Exception:
+                vol = 0.0
             netze.append(
                 {
                     "teil": teil.get("id"),
@@ -966,7 +974,7 @@ def vorschau_netze(anfrage: dict) -> dict:
                     "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
                     "dreiecke": [i for d in dreiecke for i in d],
                     "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
-                    "volumen_mm3": round(float(m.Volume), 1),
+                    "volumen_mm3": vol,
                 }
             )
             continue

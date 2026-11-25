@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
@@ -199,6 +200,7 @@ export function Ansicht3D({
     transformControls: TransformControls;
     transformAnker: THREE.Group;
     gruppe: THREE.Group;
+    stlGruppe: THREE.Group;
     formGruppe: THREE.Group;
     auswahlGruppe: THREE.Group;
     messGruppe: THREE.Group;
@@ -315,6 +317,9 @@ export function Ansicht3D({
     const gruppe = new THREE.Group();
     gruppe.rotation.x = -Math.PI / 2; // Modell: z nach oben, y nach hinten
     scene.add(gruppe);
+    const stlGruppe = new THREE.Group();
+    stlGruppe.rotation.x = -Math.PI / 2;
+    scene.add(stlGruppe);
     const formGruppe = new THREE.Group();
     formGruppe.rotation.x = -Math.PI / 2;
     scene.add(formGruppe);
@@ -420,7 +425,7 @@ export function Ansicht3D({
       }
     });
 
-    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, ebene, zeichnen };
+    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, ebene, zeichnen };
     const beobachter = new ResizeObserver(() => {
       const b = el.clientWidth || 600;
       const aktHoehe = Math.max(120, el.clientHeight || hoehe);
@@ -504,6 +509,7 @@ export function Ansicht3D({
     if (host.current) {
       const grpBox = new THREE.Box3().setFromObject(s.gruppe);
       host.current.dataset.netzAnzahl = String(s.gruppe.children.length);
+      host.current.dataset.sichtbareMeshTeile = String(s.gruppe.children.length + s.stlGruppe.children.length);
       host.current.dataset.netzBox = grpBox.isEmpty()
         ? ""
         : JSON.stringify({
@@ -522,6 +528,90 @@ export function Ansicht3D({
     }
     s.zeichnen();
   }, [netze, offen]);
+
+  useEffect(() => {
+    const s = szene.current;
+    if (!s || !offen) return;
+    s.stlGruppe.traverse((o) => {
+      const m = o as THREE.Mesh | THREE.LineSegments;
+      if (m.geometry) m.geometry.dispose();
+      const mat = m.material;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else if (mat) mat.dispose();
+    });
+    s.stlGruppe.clear();
+    const loader = new STLLoader();
+    (teile ?? []).forEach((t, idx) => {
+      if (!t.mesh_stl || t.sichtbar === false) return;
+      if (netze.some((n) => n.teil === t.id)) return;
+      if (versteckt.includes(`${t.id}:${t.name}`)) return;
+      try {
+        const raw = window.atob(t.mesh_stl.stl_b64);
+        const bytes = new Uint8Array(raw.length);
+        for (let k = 0; k < raw.length; k++) bytes[k] = raw.charCodeAt(k);
+        const geo = loader.parse(bytes.buffer);
+        const posAttr = geo.getAttribute("position");
+        if (!posAttr || posAttr.count === 0) {
+          geo.dispose();
+          return;
+        }
+        const [sx, sy, sz] = t.mesh_stl.skala ?? [1, 1, 1];
+        if (sx !== 1 || sy !== 1 || sz !== 1) geo.scale(sx, sy, sz);
+        geo.computeBoundingBox();
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardMaterial({
+            color: FARBEN[idx % FARBEN.length],
+            roughness: 0.6,
+            metalness: 0.05,
+            clippingPlanes: [s.ebene],
+          }),
+        );
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        const kanten = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geo, 24),
+          new THREE.LineBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.35, clippingPlanes: [s.ebene] }),
+        );
+        const bb = geo.boundingBox;
+        const cx = bb ? (bb.min.x + bb.max.x) / 2 : 0;
+        const cy = bb ? (bb.min.y + bb.max.y) / 2 : 0;
+        const drehGruppe = new THREE.Group();
+        mesh.position.set(-cx, -cy, 0);
+        kanten.position.set(-cx, -cy, 0);
+        drehGruppe.add(mesh, kanten);
+        drehGruppe.position.set(cx, cy, 0);
+        drehGruppe.rotation.z = ((t.drehung || 0) * Math.PI) / 180;
+        const teilGruppe = new THREE.Group();
+        teilGruppe.add(drehGruppe);
+        teilGruppe.position.set(t.x_mm, t.y_mm, t.z_mm ?? 0);
+        s.stlGruppe.add(teilGruppe);
+      } catch {
+        // Ungültige STL-Daten ignorieren
+      }
+    });
+    if (s.stlGruppe.children.length > 0 && s.gruppe.children.length === 0 && letzteKameraAuto.current === 0) {
+      letzteKameraAuto.current = 1;
+      const box = new THREE.Box3().setFromObject(s.stlGruppe);
+      const mitte = box.getCenter(new THREE.Vector3());
+      const groesse = box.getSize(new THREE.Vector3());
+      s.controls.target.copy(mitte);
+      const radius = Math.max(groesse.length() / 2, 10);
+      const abstand = (radius / Math.tan((s.camera.fov * Math.PI) / 360)) * 0.9;
+      const richtung = new THREE.Vector3(0.55, 0.45, 0.75).normalize();
+      s.camera.position.copy(mitte).addScaledVector(richtung, abstand);
+      s.camera.near = Math.max(0.5, abstand / 200);
+      s.camera.far = abstand * 40;
+      s.camera.updateProjectionMatrix();
+      s.controls.update();
+    }
+    if (host.current) {
+      host.current.dataset.stlVorschauAnzahl = String(s.stlGruppe.children.length);
+      host.current.dataset.sichtbareMeshTeile = String(s.gruppe.children.length + s.stlGruppe.children.length);
+    }
+    s.zeichnen();
+  }, [teile, netze, versteckt, offen]);
 
   // Parametrische Form-Proxies, Auswahl-Hervorhebung und TransformControls synchronisieren
   useEffect(() => {
@@ -975,7 +1065,9 @@ export function Ansicht3D({
   const blick = useCallback((b: Blick) => {
     const s = szene.current;
     if (!s) return;
-    const box = new THREE.Box3().setFromObject(s.gruppe);
+    const box = new THREE.Box3();
+    if (s.gruppe.children.length) box.expandByObject(s.gruppe);
+    if (s.stlGruppe.children.length) box.expandByObject(s.stlGruppe);
     const mitte = box.isEmpty() ? new THREE.Vector3(60, 10, -40) : box.getCenter(new THREE.Vector3());
     const gr = box.isEmpty() ? new THREE.Vector3(100, 20, 100) : box.getSize(new THREE.Vector3());
     const radius = Math.max(gr.length() / 2, 10);
