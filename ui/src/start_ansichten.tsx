@@ -16,11 +16,25 @@ export function Start({
   onOeffnen: (pfad: string) => void;
   onBereich: (id: string) => void;
 }) {
+  const haupt = BEREICHE.find((b) => b.id === "zeichnen");
+  const spezial = BEREICHE.filter((b) => b.id !== "zeichnen");
   return (
     <main>
-      <h1>Was möchtest du bauen?</h1>
+      <h1>Was möchtest du konstruieren?</h1>
+      {haupt && (
+        <div className="start-hero">
+          <div>
+            <h2>{haupt.titel} (CAD-Editor)</h2>
+            <p className="leise">Grundkörper per Maß anlegen, Bohrungen und Lochkreise ohne Rechnen platzieren, live in 2D & 3D prüfen und als STL / 3MF / STEP exportieren.</p>
+          </div>
+          <button type="button" className="primaer" data-testid="neues-bauteil" onClick={() => onBereich("zeichnen")}>
+            Neues Bauteil konstruieren
+          </button>
+        </div>
+      )}
+      <h2>Spezialgeneratoren</h2>
       <div className="kacheln">
-        {BEREICHE.map((bereich) => (
+        {spezial.map((bereich) => (
           <button key={bereich.id} type="button" className={bereich.bereit ? "kachel" : "kachel vorbereitung"} disabled={!bereich.bereit} onClick={() => onBereich(bereich.id)}>
             <strong>{bereich.titel}</strong>
             <span>{bereich.text}</span>
@@ -28,7 +42,7 @@ export function Start({
           </button>
         ))}
       </div>
-      <button type="button" className="primaer" data-testid="neue-schublade" onClick={onNeu}>
+      <button type="button" data-testid="neue-schublade" onClick={onNeu}>
         Neue Schublade
       </button>
       <h2>Zuletzt geöffnet</h2>

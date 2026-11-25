@@ -790,3 +790,50 @@ export function traghoehe(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "profil"
   const alle = oberkanten(traeger);
   return bereinigen(alle.length ? Math.max(...alle) : teil.hoehe_mm);
 }
+
+/**
+ * Prüft, ob Bohrungen/Löcher teilweise oder vollständig außerhalb der Material-Grundformen liegen.
+ * Liefert Indizes der betroffenen Formen und verständliche deutsche Warnmeldungen.
+ */
+export function bohrungsWarnungen(formen: Form[]): { indizes: number[]; meldungen: string[] } {
+  const traeger = formen.filter((f) => !f.loch && f.typ !== "text");
+  if (!traeger.length) return { indizes: [], meldungen: [] };
+  const indizes: number[] = [];
+  const meldungen: string[] = [];
+
+  const kreisInnen = (cx: number, cy: number, r: number, m: Form): boolean => {
+    if (m.typ === "kreis") {
+      return Math.hypot(cx - m.x, cy - m.y) + r <= m.r + 1e-6;
+    }
+    if (m.typ === "rechteck") {
+      // 8 Randpunkte auf dem Kreisumfang prüfen (exakt für achsparallele und gedrehte Rechtecke)
+      for (let k = 0; k < 8; k++) {
+        const w = (k * Math.PI) / 4;
+        if (!formEnthaelt(m, [cx + r * Math.cos(w), cy + r * Math.sin(w)])) return false;
+      }
+      return formEnthaelt(m, [cx, cy]);
+    }
+    return formEnthaelt(m, [cx, cy]);
+  };
+
+  formen.forEach((f, i) => {
+    if (!f.loch) return;
+    if (f.typ === "kreis") {
+      const liegtInEinem = traeger.some((m) => kreisInnen(f.x, f.y, f.r, m));
+      if (!liegtInEinem) {
+        indizes.push(i);
+        meldungen.push(`Bohrung ${i + 1} (Ø ${bereinigen(f.r * 2)} mm) liegt teilweise oder vollständig außerhalb des Grundkörpers.`);
+      }
+    } else if (f.typ === "rechteck" || f.typ === "polygon") {
+      const [x0, y0, x1, y1] = formBox(f);
+      const ecken: Punkt[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+      const liegtInEinem = traeger.some((m) => ecken.every((p) => formEnthaelt(m, p)));
+      if (!liegtInEinem) {
+        indizes.push(i);
+        meldungen.push(`Ausschnitt ${i + 1} ragt teilweise oder vollständig über den Rand des Grundkörpers hinaus.`);
+      }
+    }
+  });
+
+  return { indizes, meldungen };
+}

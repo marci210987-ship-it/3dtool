@@ -34,15 +34,15 @@ Diese Anleitung beschreibt den einfachen Start der aktuellen **Phase-2-Version**
 
 ---
 
-## 4. Kurzer Leitfaden für deinen Praxistest (Phase 2)
+## 4. Kurzer Leitfaden für deinen Praxistest (Phase 2.1 – Flansch-Szenario)
 
-1. Wähle auf der Startseite **„Eigene Teile zeichnen“**.
-2. Teste oben in der Werkzeugleiste **„Vollbild“**, um die maximale Zeichenfläche zu nutzen.
-3. Erstelle in der grünen Leiste **„Schnell einfügen (Maße in mm)“** eine **Platte / Quader** (z. B. `100 × 60 × 6 mm`).
-4. Wähle in derselben Leiste **„Bohrung (Loch)“** mit `Ø 12` und **„Mittig auf Grundform“** → `+ Hinzufügen`.
-5. Füge eine weitere Bohrung `Ø 5` über **„Über Randabstände“** (z. B. `10 mm von rechts`, `10 mm von unten`) hinzu.
-6. Klicke im Zeichenblatt auf das Breitenmaß `100` und ändere es auf `140` + **Enter** → prüfe, ob die mittige und die randgebundene Bohrung automatisch korrekt mitwandern und die **3D-Ansicht** sich automatisch aktualisiert.
-7. Klicke auf **„Weiter zur Konstruktion“ → „Alle Teile berechnen“** und prüfe die erzeugten **STL-, 3MF-, STEP- und FCStd-Dateien**.
+1. Klicke auf der Startseite auf **„Neues Bauteil konstruieren“**.
+2. Du siehst die neue **CAD-Workbench** ohne Seiten-Scrollen, standardmäßig in der **Geteilten Ansicht (2D + 3D)**.
+3. Wähle in der grünen Leiste **„Zylinder / Kreis“** mit `Ø 90` und `H 5` → `+ Hinzufügen`.
+4. Klicke links auf **`◎ Bohrung`**: `Ø 14`, **„Mittig auf Grundform“** → **„Bohrung setzen“**.
+5. Klicke links auf **`◌ Lochkreis`**: `Anzahl = 10`, `Bohrungs-Ø = 12`, `Teilkreis-Ø = 65`, `Startwinkel = 0` → **„Lochkreis erzeugen“** (der Mittelpunkt `(45 / 45)` wird automatisch übernommen).
+6. Prüfe links/rechts die **3D-Ansicht** (aktualisiert automatisch auf `90 × 90 × 5 mm`) und teste **„⊡ Einpassen“** sowie das Mausrad-Zoomen.
+7. Klicke oben rechts auf **„Exportieren →“ → „Alle Teile berechnen“**, um **STL, 3MF, STEP und FCStd** zu erzeugen.
 
 ---
 

@@ -102,12 +102,12 @@ describe("Zeichnen: Vorlagen und Ausrichten", () => {
     expect((mitte as HTMLButtonElement).disabled).toBe(false);
     await benutzer.click(mitte);
     await benutzer.click(screen.getByTestId("ausrichten-mitte-y"));
-    expect((screen.getByText("Mitte x").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("30");
-    expect((screen.getByText("Mitte y").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("20");
+    expect((screen.getByTestId("form-x") as HTMLInputElement).value).toBe("30");
+    expect((screen.getByTestId("form-y") as HTMLInputElement).value).toBe("20");
     // Rückgängig nimmt die letzte Ausrichtung zurück
     await benutzer.click(screen.getByTestId("rueckgaengig"));
     await benutzer.click(screen.getAllByRole("button", { name: /Kreis/ }).find((b) => b.closest(".formliste"))!);
-    expect((screen.getByText("Mitte y").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("5");
+    expect((screen.getByTestId("form-y") as HTMLInputElement).value).toBe("5");
   });
 });
 
@@ -154,11 +154,11 @@ describe("Zeichnen: Muster und Spiegeln", () => {
     await waehle(benutzer, /Kreis/);
     await benutzer.click(screen.getByTestId("spiegeln-x")); // Kopie an x = 50 -> 80
     expect(formAnzahl()).toBe(3);
-    expect((screen.getByText("Mitte x").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("80");
+    expect((screen.getByTestId("form-x") as HTMLInputElement).value).toBe("80");
     await benutzer.click(screen.getByTestId("spiegeln-ersetzen"));
     await benutzer.click(screen.getByTestId("spiegeln-x")); // ersetzt die Kopie: 80 -> 20
     expect(formAnzahl()).toBe(3);
-    expect((screen.getByText("Mitte x").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("20");
+    expect((screen.getByTestId("form-x") as HTMLInputElement).value).toBe("20");
     // Limit: 50 x 50 Gitter wäre 2499 Kopien
     await benutzer.clear(screen.getByTestId("muster-spalten"));
     await benutzer.type(screen.getByTestId("muster-spalten"), "50");
@@ -236,11 +236,11 @@ describe("Zeichnen: Maße per Eingabe ändern", () => {
     expect(d.value).toBe("6");
     await benutzer.clear(d);
     await benutzer.type(d, "10{Enter}");
-    expect((screen.getByText("Radius").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("5");
+    expect((screen.getByTestId("form-durchmesser") as HTMLInputElement).value).toBe("10");
     // Rückgängig nimmt die Änderung zurück
     await benutzer.click(screen.getByTestId("rueckgaengig"));
     await benutzer.click(screen.getAllByRole("button", { name: /Kreis/ }).find((b) => b.closest(".formliste"))!);
-    expect((screen.getByText("Radius").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("3");
+    expect((screen.getByTestId("form-durchmesser") as HTMLInputElement).value).toBe("6");
   });
 });
 

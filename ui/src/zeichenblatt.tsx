@@ -4,10 +4,12 @@ import { Ansicht3D } from "./ansicht3d";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
+import { BohrungPanel, LochkreisPanel } from "./lochkreis_panel";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
 import {
   aussenmass,
   bereinigen,
+  bohrungsWarnungen,
   ausrichten,
   type AusrichtModus,
   bezugsrahmen,
@@ -57,7 +59,8 @@ import {
   verschieben,
 } from "./zeichnen";
 
-type Werkzeug = "wahl" | "rechteck" | "kreis" | "langloch" | "polygon" | "text";
+type Werkzeug = "wahl" | "rechteck" | "kreis" | "bohrung" | "lochkreis" | "langloch" | "polygon" | "text";
+type AnsichtModus = "split" | "2d" | "3d";
 
 interface Entwurf {
   typ: "rechteck" | "kreis" | "langloch";
@@ -73,13 +76,15 @@ interface Ziehen {
   gruppe?: Array<{ index: number; original: Form }>;
 }
 
-const WERKZEUGE: Array<{ id: Werkzeug; titel: string; hilfe: string }> = [
-  { id: "wahl", titel: "Auswählen / Verschieben", hilfe: "Form anklicken, ziehen zum Verschieben. Entf löscht." },
-  { id: "rechteck", titel: "Rechteck", hilfe: "Mit gedrückter Maustaste von Ecke zu Ecke ziehen." },
-  { id: "kreis", titel: "Kreis", hilfe: "Vom Mittelpunkt nach außen ziehen." },
-  { id: "langloch", titel: "Langloch", hilfe: "Von der Mitte des einen Endes zur Mitte des anderen Endes ziehen. Die Breite steht neben der Werkzeugleiste." },
-  { id: "polygon", titel: "Vieleck", hilfe: "Punkte anklicken. Klick auf den ersten Punkt, Enter oder „Fertig“ schließt die Form." },
-  { id: "text", titel: "Text", hilfe: "Auf das Blatt klicken: der Text mit der Höhe und Art aus der Leiste wird dort links unten gesetzt." },
+const WERKZEUGE: Array<{ id: Werkzeug; symbol: string; titel: string; hilfe: string }> = [
+  { id: "wahl", symbol: "⌖", titel: "Auswählen", hilfe: "Form anklicken, ziehen zum Verschieben. Entf löscht." },
+  { id: "rechteck", symbol: "▭", titel: "Platte / Rechteck", hilfe: "Mit gedrückter Maustaste von Ecke zu Ecke ziehen." },
+  { id: "kreis", symbol: "◯", titel: "Zylinder / Kreis", hilfe: "Vom Mittelpunkt nach außen ziehen." },
+  { id: "bohrung", symbol: "◎", titel: "Bohrung", hilfe: "Bohrung über Durchmesser und Lage ohne Koordinatenrechnen setzen." },
+  { id: "lochkreis", symbol: "◌", titel: "Lochkreis", hilfe: "Mehrere Bohrungen gleichmäßig auf einem Teilkreis anordnen." },
+  { id: "langloch", symbol: "⬭", titel: "Langloch", hilfe: "Von der Mitte des einen Endes zur Mitte des anderen Endes ziehen." },
+  { id: "polygon", symbol: "⬠", titel: "Vieleck", hilfe: "Punkte anklicken. Klick auf ersten Punkt, Enter oder „Fertig“ schließt." },
+  { id: "text", symbol: "T", titel: "Text", hilfe: "Auf das Blatt klicken, um den Text zu setzen." },
 ];
 
 const RASTER_AUSWAHL = [0.1, 0.5, 1, 5, 10];
@@ -106,6 +111,7 @@ export function Zeichnen({
   onVorlageSpeichern,
   onVorlageLoeschen,
   freecadPfad,
+  onWeiter,
 }: {
   teile: Eigenteil[];
   freecadPfad?: string;
@@ -116,6 +122,7 @@ export function Zeichnen({
   /** Gibt einen Fehlertext zurück oder null bei Erfolg. */
   onVorlageSpeichern?: (name: string, teil: Eigenteil) => Promise<string | null>;
   onVorlageLoeschen?: (id: string) => void;
+  onWeiter?: () => void;
 }) {
   const maskenId = useId().replace(/[^a-zA-Z0-9]/g, "");
   const svgRef = useRef<SVGSVGElement>(null);
@@ -147,6 +154,9 @@ export function Zeichnen({
   const [textTiefe, setTextTiefe] = useState(0.6);
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
   const [vollbild, setVollbild] = useState(false);
+  const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("split");
+  const [cam, setCam] = useState<{ x0: number; y0: number; w: number; h: number }>({ x0: -10, y0: -10, w: 140, h: 120 });
+  const [panZug, setPanZug] = useState<{ clientX: number; clientY: number; x0: number; y0: number } | null>(null);
   const [randSeiteX, setRandSeiteX] = useState<RandSeiteX>("links");
   const [randX, setRandX] = useState(10);
   const [randSeiteY, setRandSeiteY] = useState<RandSeiteY>("unten");
@@ -194,27 +204,35 @@ export function Zeichnen({
     abbrechen();
   }
 
-  const ausdehnung = useMemo(() => {
-    let mx = 0;
-    let my = 0;
-    for (const f of teil?.formen ?? []) {
-      if (f.typ === "rechteck") {
-        mx = Math.max(mx, f.x + f.b);
-        my = Math.max(my, f.y + f.t);
-      } else if (f.typ === "kreis") {
-        mx = Math.max(mx, f.x + f.r);
-        my = Math.max(my, f.y + f.r);
-      } else {
-        const [, , x1, y1] = formBox(f);
-        mx = Math.max(mx, x1);
-        my = Math.max(my, y1);
-      }
+  const W = cam.w;
+  const H = 0;
+
+  function einpassen(zielTeil: Eigenteil | null = teil) {
+    const liste = zielTeil?.formen ?? [];
+    if (!liste.length) {
+      setCam({ x0: -10, y0: -10, w: 140, h: 120 });
+      return;
     }
-    const rund = (v: number) => Math.max(120, Math.ceil((v + 20) / 10) * 10);
-    return { w: rund(mx), h: rund(my) };
-  }, [teil]);
-  const W = ausdehnung.w;
-  const H = ausdehnung.h;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const f of liste) {
+      const [bx0, by0, bx1, by1] = formBox(f);
+      x0 = Math.min(x0, bx0);
+      y0 = Math.min(y0, by0);
+      x1 = Math.max(x1, bx1);
+      y1 = Math.max(y1, by1);
+    }
+    const spanX = Math.max(40, x1 - x0);
+    const spanY = Math.max(40, y1 - y0);
+    const rand = Math.max(12, Math.max(spanX, spanY) * 0.18);
+    const w = Math.ceil((spanX + 2 * rand) / 10) * 10;
+    const h = Math.ceil((spanY + 2 * rand) / 10) * 10;
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    setCam({ x0: cx - w / 2, y0: cy - h / 2, w, h });
+  }
 
   /** Setzt ein Teil aus einer Vorlage oder Datei ein. Ein leeres aktives Teil wird ersetzt statt ergänzt. */
   function einsetzen(inhalt: Partial<Eigenteil>) {
@@ -225,6 +243,7 @@ export function Zeichnen({
     setAktivId(id);
     setAuswahl(null);
     abbrechen();
+    einpassen(eintrag);
   }
 
   function aendereTeil(fn: (t: Eigenteil) => Eigenteil, art: "einmal" | "zug" | "tippen" = "einmal") {
@@ -247,10 +266,21 @@ export function Zeichnen({
     pt.x = e.clientX;
     pt.y = e.clientY;
     const p = pt.matrixTransform(m.inverse());
-    const gerastet: Punkt = [Math.max(0, runden(p.x, raster)), Math.max(0, runden(H - p.y, raster))];
+    const gerastet: Punkt = [runden(p.x, raster), runden(-p.y, raster)];
     if (!mitFang || !fangAn || !teil) return gerastet;
     const ziel = einrasten(gerastet, fangpunkte(teil.formen, ziehen ? ziehen.index : null), fangSchwelle);
     return ziel.punkt;
+  }
+
+  function radZoom(e: React.WheelEvent<SVGSVGElement>) {
+    e.preventDefault();
+    const faktor = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+    const nw = Math.max(20, Math.min(1000, cam.w * faktor));
+    const nh = Math.max(20, Math.min(1000, cam.h * faktor));
+    const [px, py] = welt(e, false);
+    const rx = (px - cam.x0) / cam.w;
+    const ry = (py - cam.y0) / cam.h;
+    setCam({ x0: px - rx * nw, y0: py - ry * nh, w: nw, h: nh });
   }
 
   useEffect(() => {
@@ -296,6 +326,12 @@ export function Zeichnen({
 
   function runter(e: React.PointerEvent<SVGSVGElement>) {
     if (!teil) return;
+    if (e.button === 1 || (e.button === 0 && e.altKey)) {
+      e.preventDefault();
+      svgRef.current?.setPointerCapture(e.pointerId);
+      setPanZug({ clientX: e.clientX, clientY: e.clientY, x0: cam.x0, y0: cam.y0 });
+      return;
+    }
     const p = welt(e);
     if (werkzeug === "rechteck" || werkzeug === "kreis" || werkzeug === "langloch") {
       svgRef.current?.setPointerCapture(e.pointerId);
@@ -317,6 +353,15 @@ export function Zeichnen({
   }
 
   function bewegt(e: React.PointerEvent<SVGSVGElement>) {
+    if (panZug && svgRef.current) {
+      const rect = svgRef.current.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const dxMm = ((e.clientX - panZug.clientX) / rect.width) * cam.w;
+        const dyMm = ((e.clientY - panZug.clientY) / rect.height) * cam.h;
+        setCam({ ...cam, x0: panZug.x0 - dxMm, y0: panZug.y0 + dyMm });
+      }
+      return;
+    }
     const p = welt(e, !ziehen);
     setZeiger(p);
     if (entwurf) {
@@ -355,6 +400,11 @@ export function Zeichnen({
   }
 
   function hoch(e: React.PointerEvent<SVGSVGElement>) {
+    if (panZug) {
+      svgRef.current?.releasePointerCapture?.(e.pointerId);
+      setPanZug(null);
+      return;
+    }
     setFangLinien({});
     if (ziehen) setZiehen(null);
     if (punktZug !== null) setPunktZug(null);
@@ -462,11 +512,72 @@ export function Zeichnen({
   const gewaehlt = teil && auswahl !== null ? teil.formen[auswahl] : null;
   const material = (teil?.formen ?? []).map((f, i) => ({ f, i })).filter((x) => !x.f.loch);
   const loecher = (teil?.formen ?? []).map((f, i) => ({ f, i })).filter((x) => x.f.loch);
+  const lochWarn = useMemo(() => (teil ? bohrungsWarnungen(teil.formen) : { indizes: [], meldungen: [] }), [teil]);
+  const gridMinX = Math.floor(cam.x0 / 10) * 10;
+  const gridMaxX = Math.ceil((cam.x0 + cam.w) / 10) * 10;
+  const gridMinY = Math.floor(cam.y0 / 10) * 10;
+  const gridMaxY = Math.ceil((cam.y0 + cam.h) / 10) * 10;
 
   return (
-    <div className={vollbild ? "zeichnen vollbild" : "zeichnen"} data-testid="zeichnen">
-      <aside className="teileliste">
-        <h2>Teile</h2>
+    <div className={vollbild ? "zeichnen cad-workbench vollbild" : "zeichnen cad-workbench"} data-testid="zeichnen">
+      <div className="workbench-toolbar" role="toolbar" aria-label="Arbeitsbereich">
+        <div className="ansicht-schalter" role="group" aria-label="Ansichtsmodus">
+          <button type="button" className={ansichtModus === "2d" ? "aktiv" : ""} data-testid="ansicht-modus-2d" onClick={() => setAnsichtModus("2d")}>2D</button>
+          <button type="button" className={ansichtModus === "split" ? "aktiv" : ""} data-testid="ansicht-modus-split" onClick={() => setAnsichtModus("split")}>Geteilt (2D + 3D)</button>
+          <button type="button" className={ansichtModus === "3d" ? "aktiv" : ""} data-testid="ansicht-modus-3d" onClick={() => setAnsichtModus("3d")}>3D</button>
+        </div>
+        <button type="button" data-testid="ansicht-einpassen" onClick={() => einpassen()} title="Gesamtes Bauteil einpassen">
+          ⊡ Einpassen
+        </button>
+        <button type="button" data-testid="rueckgaengig" disabled={vergangen.current.length === 0} onClick={rueckgaengig} title="Strg+Z">
+          ↶ Rückgängig
+        </button>
+        <button type="button" data-testid="wiederholen" disabled={zukunft.current.length === 0} onClick={wiederholen} title="Strg+Y">
+          ↷ Wiederholen
+        </button>
+        <label className="check">
+          <input type="checkbox" data-testid="loch-modus" checked={loch} onChange={(e) => setLoch(e.target.checked)} />
+          Als Loch
+        </label>
+        <label className="check">
+          <input type="checkbox" data-testid="fang-an" checked={fangAn} onChange={(e) => setFangAn(e.target.checked)} />
+          Einrasten
+        </label>
+        <label className="check">
+          <input type="checkbox" data-testid="masse-an" checked={masseAn} onChange={(e) => setMasseAn(e.target.checked)} />
+          Maße
+        </label>
+        <label className="check">
+          Raster
+          <select value={raster} onChange={(e) => setRaster(Number(e.target.value))}>
+            {RASTER_AUSWAHL.map((r) => (
+              <option key={r} value={r}>{r} mm</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" data-testid="vollbild-an" onClick={() => setVollbild((v) => !v)}>
+          {vollbild ? "Normalansicht" : "Vollbild"}
+        </button>
+        {onWeiter && (
+          <button type="button" className="primaer" data-testid="weiter-export" style={{ marginLeft: "auto" }} onClick={onWeiter}>
+            Exportieren →
+          </button>
+        )}
+      </div>
+
+      <aside className="teileliste workbench-links">
+        <h2>Werkzeuge</h2>
+        <div className="werkzeug-gitter" role="toolbar" aria-label="Zeichenwerkzeuge">
+          {WERKZEUGE.map((w) => (
+            <button key={w.id} type="button" className={werkzeug === w.id ? "aktiv" : ""} data-testid={`werkzeug-${w.id}`} title={w.hilfe} onClick={() => { setWerkzeug(w.id); abbrechen(); }}>
+              <span aria-hidden="true">{w.symbol}</span> {w.titel}
+            </button>
+          ))}
+        </div>
+        {werkzeug === "polygon" && polyPunkte.length >= 3 && (
+          <button type="button" className="primaer" onClick={polygonFertig}>Vieleck fertig</button>
+        )}
+        <h2>Bauteile &amp; Objekte</h2>
         <ul>
           {teile.map((t) => (
             <li key={t.id}>
@@ -596,156 +707,147 @@ export function Zeichnen({
             </button>
           )}
         </div>
+        <h2>Formen ({teil?.formen.length ?? 0})</h2>
+        {teil && teil.formen.length === 0 && <p className="leise">Noch keine Formen.</p>}
+        {teil && (
+          <ol className="formliste">
+            {teil.formen.map((f, i) => (
+              <li key={i} className={i === auswahl || (gruppeAktiv && gruppe.includes(i)) ? "aktiv" : ""}>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    setWerkzeug("wahl");
+                    if (e.shiftKey) {
+                      const basis = auswahl !== null ? [auswahl] : gruppe;
+                      const neu = basis.includes(i) ? basis.filter((k) => k !== i) : [...basis, i];
+                      if (neu.length === 1) { setMehr([]); setAuswahl(neu[0]); } else { setAuswahl(null); setMehr(neu); }
+                    } else {
+                      setMehr([]);
+                      setAuswahl(i);
+                    }
+                  }}
+                >
+                  {f.typ === "rechteck" ? (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6 ? "Langloch" : "Rechteck") : f.typ === "kreis" ? (f.loch ? "Bohrung (Kreis)" : "Zylinder (Kreis)") : f.typ === "text" ? `Text „${f.text}“` : "Vieleck"} {f.loch && f.typ !== "kreis" ? "(Loch)" : ""}
+                </button>
+                <button type="button" aria-label={`Form ${i + 1} löschen`} onClick={() => { formen(teil.formen.filter((_, j) => j !== i)); setAuswahl(null); }}>
+                  ×
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
       </aside>
 
       {!teil && <p className="leise">Noch kein Teil. „Neues Teil“ anlegen und zeichnen.</p>}
 
       {teil && (
         <>
-          <div className="zeichenflaeche">
-            <div className="werkzeuge" role="toolbar" aria-label="Zeichenwerkzeuge">
-              {WERKZEUGE.map((w) => (
-                <button key={w.id} type="button" className={werkzeug === w.id ? "aktiv" : ""} data-testid={`werkzeug-${w.id}`} title={w.hilfe} onClick={() => { setWerkzeug(w.id); abbrechen(); }}>
-                  {w.titel}
-                </button>
-              ))}
-              <button type="button" data-testid="rueckgaengig" disabled={vergangen.current.length === 0} onClick={rueckgaengig} title="Strg+Z">
-                Rückgängig
-              </button>
-              <button type="button" data-testid="wiederholen" disabled={zukunft.current.length === 0} onClick={wiederholen} title="Strg+Y">
-                Wiederholen
-              </button>
-              <label className="check">
-                <input type="checkbox" data-testid="loch-modus" checked={loch} onChange={(e) => setLoch(e.target.checked)} />
-                Neue Form ist ein Loch
-              </label>
-              <label className="check">
-                <input type="checkbox" data-testid="fang-an" checked={fangAn} onChange={(e) => setFangAn(e.target.checked)} />
-                Einrasten
-              </label>
-              <label className="check">
-                <input type="checkbox" data-testid="masse-an" checked={masseAn} onChange={(e) => setMasseAn(e.target.checked)} />
-                Maße anzeigen
-              </label>
-              <label className="check">
-                Raster
-                <select value={raster} onChange={(e) => setRaster(Number(e.target.value))}>
-                  {RASTER_AUSWAHL.map((r) => (
-                    <option key={r} value={r}>{r} mm</option>
-                  ))}
-                </select>
-              </label>
-              {werkzeug === "langloch" && (
-                <label className="check">
-                  Breite (mm)
-                  <input data-testid="langloch-breite" inputMode="decimal" size={4} value={String(langlochBreite)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setLanglochBreite(z); }} />
-                </label>
-              )}
-              {werkzeug === "text" && (
-                <>
+          <div className={`zeichenflaeche workbench-mitte modus-${ansichtModus}`}>
+            {ansichtModus !== "3d" && (
+              <div className="flaeche-2d">
+                <GrundkoerperLeiste
+                  teil={teil}
+                  onAnwenden={(neu, idx) => {
+                    onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
+                    setWerkzeug("wahl");
+                    setAuswahl(idx);
+                    einpassen(neu);
+                  }}
+                />
+                {werkzeug === "langloch" && (
                   <label className="check">
-                    Text
-                    <input data-testid="text-neu" size={14} maxLength={40} value={textEingabe} onChange={(e) => setTextEingabe(e.target.value)} />
+                    Langloch-Breite (mm)
+                    <input data-testid="langloch-breite" inputMode="decimal" size={4} value={String(langlochBreite)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setLanglochBreite(z); }} />
                   </label>
-                  <label className="check">
-                    Höhe (mm)
-                    <input data-testid="text-neu-hoehe" inputMode="decimal" size={4} value={String(schriftHoehe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setSchriftHoehe(z); }} />
-                  </label>
-                  <label className="check">
-                    <select data-testid="text-neu-art" value={textArt} onChange={(e) => setTextArt(e.target.value as "erhaben" | "vertieft")}>
-                      <option value="erhaben">erhaben (auf der Oberseite)</option>
-                      <option value="vertieft">vertieft (in die Oberseite)</option>
-                    </select>
-                  </label>
-                  <label className="check">
-                    Tiefe/Höhe (mm)
-                    <input data-testid="text-neu-tiefe" inputMode="decimal" size={4} value={String(textTiefe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setTextTiefe(z); }} />
-                  </label>
-                </>
-              )}
-              {werkzeug === "polygon" && polyPunkte.length >= 3 && (
-                <button type="button" onClick={polygonFertig}>Fertig</button>
-              )}
-              <button type="button" data-testid="vollbild-an" onClick={() => setVollbild((v) => !v)}>
-                {vollbild ? "Normalansicht" : "Vollbild"}
-              </button>
-            </div>
-            <GrundkoerperLeiste
-              teil={teil}
-              onAnwenden={(neu, idx) => {
-                onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
-                setWerkzeug("wahl");
-                setAuswahl(idx);
-              }}
-            />
-            <p className="leise">{WERKZEUGE.find((w) => w.id === werkzeug)?.hilfe}</p>
-            <div style={{ position: "relative" }}>
-            {masseEdit && (
-              <input
-                data-testid="masse-eingabe"
-                className="masse-eingabe"
-                autoFocus
-                inputMode="decimal"
-                value={masseEdit.text}
-                aria-label="Neues Maß in Millimetern"
-                style={masseEingabePosition(svgRef.current, masseEdit.x, H - masseEdit.y)}
-                onFocus={(e) => e.currentTarget.select()}
-                onChange={(e) => setMasseEdit({ ...masseEdit, text: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setMasseEdit(null);
-                  if (e.key === "Enter") {
-                    const form = teil.formen[masseEdit.index];
-                    const neu = form ? masseSetzen(form, masseEdit.feld, masseEdit.text) : null;
-                    if (neu) {
-                      formen(teil.formen.map((f, i) => (i === masseEdit.index ? neu : f)));
-                      setMasseEdit(null);
-                    }
-                  }
-                }}
-                onBlur={() => setMasseEdit(null)}
-              />
-            )}
-            <svg
-              ref={svgRef}
-              data-testid="zeichenblatt"
-              viewBox={`0 0 ${W} ${H}`}
-              tabIndex={0}
-              onPointerDown={runter}
-              onPointerMove={bewegt}
-              onPointerUp={hoch}
-              onKeyDown={taste}
-              style={{ touchAction: "none", width: "100%", maxHeight: vollbild ? "78vh" : "clamp(420px, 60vh, 720px)", background: "#fff", border: "1px solid #e4ddd0", borderRadius: 12 }}
-            >
-              <defs>
-                <mask id={`m${maskenId}`} maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
-                  <rect x={0} y={0} width={W} height={H} fill="#fff" />
-                  <g fill="#000">{loecher.map(({ f, i }) => (<g key={i}>{formElement(f)}</g>))}</g>
-                </mask>
-              </defs>
-              {Array.from({ length: Math.floor(W / 10) + 1 }, (_, i) => (
-                <line key={`v${i}`} x1={i * 10} y1={0} x2={i * 10} y2={H} stroke={i % 5 === 0 ? "#cfc7b6" : "#eee8dc"} strokeWidth={i % 5 === 0 ? 0.4 : 0.25} />
-              ))}
-              {Array.from({ length: Math.floor(H / 10) + 1 }, (_, i) => (
-                <line key={`h${i}`} x1={0} y1={H - i * 10} x2={W} y2={H - i * 10} stroke={i % 5 === 0 ? "#cfc7b6" : "#eee8dc"} strokeWidth={i % 5 === 0 ? 0.4 : 0.25} />
-              ))}
-              <g transform={`translate(0 ${H}) scale(1 -1)`}>
-                {(teil.profil?.length ?? 0) > 0 && (
-                  <circle cx={teil.dreh_x_mm ?? 0} cy={teil.dreh_y_mm ?? 0} r={Math.max(...(teil.profil ?? []).map((p) => p[0]))} fill="rgba(0,174,66,0.15)" stroke="#00AE42" strokeWidth={0.5} strokeDasharray="3 1.5" pointerEvents="none" data-testid="profil-umriss" />
                 )}
-                <g mask={`url(#m${maskenId})`} stroke="#00AE42" strokeWidth={0.5}>
-                  {material.map(({ f, i }) => (
-                    <g key={i} fill={hoehenFarbe(hoehenanteil(f, teil))} onPointerDown={(e) => formGedrueckt(e, i)} style={{ cursor: werkzeug === "wahl" ? "move" : "crosshair" }} data-testid={`form-${i}`}>
-                      {formElement(f)}
-                    </g>
-                  ))}
-                </g>
-                <g fill="rgba(231,163,168,0.25)" stroke="#b3434b" strokeWidth={0.5} strokeDasharray="2 1.5">
-                  {loecher.map(({ f, i }) => (
-                    <g key={i} onPointerDown={(e) => formGedrueckt(e, i)} style={{ cursor: werkzeug === "wahl" ? "move" : "crosshair" }} data-testid={`form-${i}`}>
-                      {formElement(f)}
-                    </g>
-                  ))}
-                </g>
+                {werkzeug === "text" && (
+                  <div className="knopfzeile">
+                    <label className="check">Text <input data-testid="text-neu" size={14} maxLength={40} value={textEingabe} onChange={(e) => setTextEingabe(e.target.value)} /></label>
+                    <label className="check">Höhe (mm) <input data-testid="text-neu-hoehe" inputMode="decimal" size={4} value={String(schriftHoehe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setSchriftHoehe(z); }} /></label>
+                    <select data-testid="text-neu-art" value={textArt} onChange={(e) => setTextArt(e.target.value as "erhaben" | "vertieft")}>
+                      <option value="erhaben">erhaben</option>
+                      <option value="vertieft">vertieft</option>
+                    </select>
+                    <label className="check">Tiefe (mm) <input data-testid="text-neu-tiefe" inputMode="decimal" size={4} value={String(textTiefe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setTextTiefe(z); }} /></label>
+                  </div>
+                )}
+                <div className="svg-wrap">
+                  {masseEdit && (
+                    <input
+                      data-testid="masse-eingabe"
+                      className="masse-eingabe"
+                      autoFocus
+                      inputMode="decimal"
+                      value={masseEdit.text}
+                      aria-label="Neues Maß in Millimetern"
+                      style={masseEingabePosition(svgRef.current, masseEdit.x, -masseEdit.y)}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => setMasseEdit({ ...masseEdit, text: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setMasseEdit(null);
+                        if (e.key === "Enter") {
+                          const form = teil.formen[masseEdit.index];
+                          const neu = form ? masseSetzen(form, masseEdit.feld, masseEdit.text) : null;
+                          if (neu) {
+                            formen(teil.formen.map((f, i) => (i === masseEdit.index ? neu : f)));
+                            setMasseEdit(null);
+                          }
+                        }
+                      }}
+                      onBlur={() => setMasseEdit(null)}
+                    />
+                  )}
+                  <svg
+                    ref={svgRef}
+                    data-testid="zeichenblatt"
+                    viewBox={`${cam.x0} ${-(cam.y0 + cam.h)} ${cam.w} ${cam.h}`}
+                    tabIndex={0}
+                    onPointerDown={runter}
+                    onPointerMove={bewegt}
+                    onPointerUp={hoch}
+                    onWheel={radZoom}
+                    onKeyDown={taste}
+                    style={{ touchAction: "none", width: "100%", height: "100%", background: "#fff", border: "1px solid #e4ddd0", borderRadius: 12 }}
+                  >
+                    <defs>
+                      <mask id={`m${maskenId}`} maskUnits="userSpaceOnUse" x={cam.x0} y={-(cam.y0 + cam.h)} width={cam.w} height={cam.h}>
+                        <rect x={cam.x0} y={-(cam.y0 + cam.h)} width={cam.w} height={cam.h} fill="#fff" />
+                        <g fill="#000">{loecher.map(({ f, i }) => (<g key={i}>{formElement(f)}</g>))}</g>
+                      </mask>
+                    </defs>
+                    {Array.from({ length: Math.max(0, Math.round((gridMaxX - gridMinX) / 10) + 1) }, (_, idx) => {
+                      const gx = gridMinX + idx * 10;
+                      return <line key={`v${gx}`} x1={gx} y1={-(cam.y0 + cam.h)} x2={gx} y2={-cam.y0} stroke={gx % 50 === 0 ? "#cfc7b6" : "#eee8dc"} strokeWidth={gx % 50 === 0 ? cam.w / 320 : cam.w / 500} />;
+                    })}
+                    {Array.from({ length: Math.max(0, Math.round((gridMaxY - gridMinY) / 10) + 1) }, (_, idx) => {
+                      const gy = gridMinY + idx * 10;
+                      return <line key={`h${gy}`} x1={cam.x0} y1={-gy} x2={cam.x0 + cam.w} y2={-gy} stroke={gy % 50 === 0 ? "#cfc7b6" : "#eee8dc"} strokeWidth={gy % 50 === 0 ? cam.w / 320 : cam.w / 500} />;
+                    })}
+                    <g transform="scale(1 -1)">
+                      {(teil.profil?.length ?? 0) > 0 && (
+                        <circle cx={teil.dreh_x_mm ?? 0} cy={teil.dreh_y_mm ?? 0} r={Math.max(...(teil.profil ?? []).map((p) => p[0]))} fill="rgba(0,174,66,0.15)" stroke="#00AE42" strokeWidth={0.5} strokeDasharray="3 1.5" pointerEvents="none" data-testid="profil-umriss" />
+                      )}
+                      <g mask={`url(#m${maskenId})`} stroke="#00AE42" strokeWidth={0.5}>
+                        {material.map(({ f, i }) => (
+                          <g key={i} fill={hoehenFarbe(hoehenanteil(f, teil))} onPointerDown={(e) => formGedrueckt(e, i)} style={{ cursor: werkzeug === "wahl" ? "move" : "crosshair" }} data-testid={`form-${i}`}>
+                            {formElement(f)}
+                          </g>
+                        ))}
+                      </g>
+                      <g fill="rgba(231,163,168,0.25)" stroke="#b3434b" strokeWidth={0.5} strokeDasharray="2 1.5">
+                        {loecher.map(({ f, i }) => (
+                          <g
+                            key={i}
+                            stroke={lochWarn.indizes.includes(i) ? "#b42318" : "#b3434b"}
+                            strokeWidth={lochWarn.indizes.includes(i) ? 1.0 : 0.5}
+                            onPointerDown={(e) => formGedrueckt(e, i)}
+                            style={{ cursor: werkzeug === "wahl" ? "move" : "crosshair" }}
+                            data-testid={`form-${i}`}
+                          >
+                            {formElement(f)}
+                          </g>
+                        ))}
+                      </g>
                 {gewaehlt && (
                   <g fill="none" stroke="#0F1F3A" strokeWidth={0.9} pointerEvents="none">
                     {formElement(gewaehlt)}
@@ -781,8 +883,8 @@ export function Zeichnen({
                 )}
                 {(fangLinien.x !== undefined || fangLinien.y !== undefined) && (
                   <g stroke="#d4572b" strokeWidth={0.35} strokeDasharray="1.5 1" pointerEvents="none" data-testid="fanglinien">
-                    {fangLinien.x !== undefined && <line x1={fangLinien.x} y1={0} x2={fangLinien.x} y2={H} />}
-                    {fangLinien.y !== undefined && <line x1={0} y1={fangLinien.y} x2={W} y2={fangLinien.y} />}
+                    {fangLinien.x !== undefined && <line x1={fangLinien.x} y1={cam.y0} x2={fangLinien.x} y2={cam.y0 + cam.h} />}
+                    {fangLinien.y !== undefined && <line x1={cam.x0} y1={fangLinien.y} x2={cam.x0 + cam.w} y2={fangLinien.y} />}
                   </g>
                 )}
                 {entwurf && (
@@ -838,110 +940,95 @@ export function Zeichnen({
                   )}
                 </g>
               )}
-            </svg>
-            </div>
-            <p className="leise" data-testid="zeigerinfo">
-              {zeiger ? `Zeiger: ${zeiger[0]} / ${zeiger[1]} mm` : "Ursprung links unten, Maße in Millimeter."}
-              {entwurf?.typ === "rechteck" && ` · ${Math.abs(entwurf.b[0] - entwurf.a[0]).toFixed(1)} × ${Math.abs(entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm`}
-              {entwurf?.typ === "langloch" && ` · Länge ${Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm (Mitte zu Mitte), Breite ${langlochBreite} mm`}
-              {entwurf?.typ === "kreis" && ` · Ø ${(2 * Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1])).toFixed(1)} mm`}
-            </p>
-            <Ansicht3D projekt={{ eigene: [teil] }} teilIds={[teil.id]} freecadPfad={freecadPfad} titel="3D-Ansicht dieses Teils" />
-          </div>
-
-          <div className="eigenschaften">
-            <h2>Eigenschaften</h2>
-            <label>
-              Name
-              <input data-testid="teil-name" value={teil.name} onChange={(e) => aendereTeil((t) => ({ ...t, name: e.target.value }), "tippen")} />
-            </label>
-            <Zahlfeld label="Standardhöhe (mm)" wert={teil.hoehe_mm} testid="teil-hoehe" onChange={(v) => aendereTeil((t) => ({ ...t, hoehe_mm: v }), "tippen")} />
-            <Zahlfeld label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
-            <Zahlfeld label="Anzahl" wert={teil.anzahl} onChange={(v) => aendereTeil((t) => ({ ...t, anzahl: Math.max(1, Math.round(v)) }), "tippen")} />
-            <label>
-              Obere Kante
-              <select
-                data-testid="kante-art"
-                value={teil.kante_oben_art}
-                onChange={(e) => aendereTeil((t) => ({ ...t, kante_oben_art: e.target.value as Eigenteil["kante_oben_art"], kante_oben_mm: e.target.value === "keine" ? 0 : t.kante_oben_mm || 1 }))}
-              >
-                <option value="keine">scharfkantig</option>
-                <option value="fase">Fase</option>
-                <option value="rund">Rundung</option>
-              </select>
-            </label>
-            {teil.kante_oben_art !== "keine" && (
-              <Zahlfeld label="Größe obere Kante (mm)" wert={teil.kante_oben_mm} testid="kante-mm" onChange={(v) => aendereTeil((t) => ({ ...t, kante_oben_mm: Math.max(0, v) }), "tippen")} />
-            )}
-            <Zahlfeld label="Fase unten (mm, gegen Elefantenfuß)" wert={teil.kante_unten_mm} testid="kante-unten" onChange={(v) => aendereTeil((t) => ({ ...t, kante_unten_mm: Math.max(0, v) }), "tippen")} />
-            <BedingungenPanel teil={teil} onChange={(neu) => aendereTeil(() => neu)} />
-            <DomPanel
-              teil={teil}
-              onAdd={(neu) => {
-                formen([...teil.formen, ...neu]);
-                setAuswahl(teil.formen.length + neu.length - 1);
-              }}
-            />
-            <SeitenlochPanel teil={teil} onChange={(liste) => aendereTeil((t) => ({ ...t, seitenloecher: liste }))} />
-            <ProfilPanel teil={teil} onChange={(patch) => aendereTeil((t) => ({ ...t, ...patch }))} />
-            <p className="leise" data-testid="teil-mass">
-              {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : "Noch keine Form, die Material hinzufügt."}
-              {maß && (maß.breite > 256 || maß.tiefe > 256 || gesamthoehe(teil) > 256) && " · passt nicht aufs Druckbett (256 mm)"}
-            </p>
-
-            {lageplan && maß && (
-              <div data-testid="lageplan-bereich">
-                <h2>In der Schublade</h2>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    data-testid="platziert"
-                    checked={teil.platziert}
-                    onChange={(e) => aendereTeil((t) => ({ ...t, platziert: e.target.checked }))}
-                  />
-                  In die Schublade stellen
-                </label>
-                {teil.platziert && (
-                  <>
-                    <Zahlfeld label="Position von links (mm)" wert={teil.x_mm} testid="teil-x" onChange={(v) => aendereTeil((t) => ({ ...t, x_mm: v }), "tippen")} />
-                    <Zahlfeld label="Position von vorn (mm)" wert={teil.y_mm} testid="teil-y" onChange={(v) => aendereTeil((t) => ({ ...t, y_mm: v }), "tippen")} />
-                    <button type="button" data-testid="teil-drehen" onClick={() => aendereTeil((t) => ({ ...t, drehung: (t.drehung + 90) % 180 }))}>
-                      Um 90° drehen
-                    </button>
-                    <LageplanAnsicht plan={lageplan} teile={teile} aktivId={teil.id} onStart={merke} onMove={(x, y) => aendereTeil((t) => ({ ...t, x_mm: x, y_mm: y }), "zug")} />
-                  </>
+                  </svg>
+                </div>
+                <p className="leise" data-testid="zeigerinfo">
+                  {zeiger ? `Zeiger: ${zeiger[0]} / ${zeiger[1]} mm` : "Mausrad zoomt · Alt+Ziehen / mittlere Taste verschiebt · Maße in mm."}
+                  {entwurf?.typ === "rechteck" && ` · ${Math.abs(entwurf.b[0] - entwurf.a[0]).toFixed(1)} × ${Math.abs(entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm`}
+                  {entwurf?.typ === "langloch" && ` · Länge ${Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm, Breite ${langlochBreite} mm`}
+                  {entwurf?.typ === "kreis" && ` · Ø ${(2 * Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1])).toFixed(1)} mm`}
+                </p>
+                {lochWarn.meldungen.length > 0 && (
+                  <div className="alarm" role="alert" data-testid="geometrie-warnung">
+                    {lochWarn.meldungen.map((m) => (<p key={m}>{m}</p>))}
+                  </div>
                 )}
-                <p className="hinweis">Das Teil steht auf der Platte. Es darf keine Box und kein anderes Teil überlappen.</p>
               </div>
             )}
+            {ansichtModus !== "2d" && (
+              <div className="flaeche-3d">
+                <Ansicht3D projekt={{ eigene: [teil] }} teilIds={[teil.id]} freecadPfad={freecadPfad} titel="3D-Ansicht dieses Teils" />
+              </div>
+            )}
+          </div>
 
-            <h2>Formen</h2>
-            {teil.formen.length === 0 && <p className="leise">Noch keine Formen.</p>}
-            <ol className="formliste">
-              {teil.formen.map((f, i) => (
-                <li key={i} className={i === auswahl || (gruppeAktiv && gruppe.includes(i)) ? "aktiv" : ""}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      setWerkzeug("wahl");
-                      if (e.shiftKey) {
-                        const basis = auswahl !== null ? [auswahl] : gruppe;
-                        const neu = basis.includes(i) ? basis.filter((k) => k !== i) : [...basis, i];
-                        if (neu.length === 1) { setMehr([]); setAuswahl(neu[0]); } else { setAuswahl(null); setMehr(neu); }
-                      } else {
-                        setMehr([]);
-                        setAuswahl(i);
-                      }
-                    }}
-                  >
-                    {f.typ === "rechteck" ? (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6 ? "Langloch" : "Rechteck") : f.typ === "kreis" ? "Kreis" : f.typ === "text" ? `Text „${f.text}“` : "Vieleck"} {f.loch ? "(Loch)" : ""}
-                  </button>
-                  <button type="button" aria-label={`Form ${i + 1} löschen`} onClick={() => { formen(teil.formen.filter((_, j) => j !== i)); setAuswahl(null); }}>
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ol>
+          <div className="eigenschaften workbench-rechts">
+            {werkzeug === "bohrung" && (
+              <BohrungPanel
+                teil={teil}
+                auswahl={auswahl}
+                onAnwenden={(neu, idx) => {
+                  onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
+                  setAuswahl(idx);
+                  einpassen(neu);
+                }}
+              />
+            )}
+            {werkzeug === "lochkreis" && (
+              <LochkreisPanel
+                teil={teil}
+                auswahl={auswahl}
+                onAnwenden={(neu, idx) => {
+                  onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
+                  setAuswahl(idx);
+                  einpassen(neu);
+                }}
+              />
+            )}
+            {!gewaehlt && !gruppeAktiv && (
+              <>
+                <h2>Bauteil-Eigenschaften</h2>
+                <label>
+                  Name
+                  <input data-testid="teil-name" value={teil.name} onChange={(e) => aendereTeil((t) => ({ ...t, name: e.target.value }), "tippen")} />
+                </label>
+                <Zahlfeld label="Dicke / Standardhöhe (mm)" wert={teil.hoehe_mm} testid="teil-hoehe" onChange={(v) => aendereTeil((t) => ({ ...t, hoehe_mm: v }), "tippen")} />
+                <p className="leise" data-testid="teil-mass">
+                  {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : "Noch keine Form, die Material hinzufügt."}
+                  {maß && (maß.breite > 256 || maß.tiefe > 256 || gesamthoehe(teil) > 256) && " · passt nicht aufs Druckbett (256 mm)"}
+                </p>
+                <details className="erweitert-box">
+                  <summary>Erweiterte Bauteil-Einstellungen</summary>
+                  <Zahlfeld label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
+                  <Zahlfeld label="Anzahl" wert={teil.anzahl} onChange={(v) => aendereTeil((t) => ({ ...t, anzahl: Math.max(1, Math.round(v)) }), "tippen")} />
+                  <label>
+                    Obere Kante
+                    <select
+                      data-testid="kante-art"
+                      value={teil.kante_oben_art}
+                      onChange={(e) => aendereTeil((t) => ({ ...t, kante_oben_art: e.target.value as Eigenteil["kante_oben_art"], kante_oben_mm: e.target.value === "keine" ? 0 : t.kante_oben_mm || 1 }))}
+                    >
+                      <option value="keine">scharfkantig</option>
+                      <option value="fase">Fase</option>
+                      <option value="rund">Rundung</option>
+                    </select>
+                  </label>
+                  {teil.kante_oben_art !== "keine" && (
+                    <Zahlfeld label="Größe obere Kante (mm)" wert={teil.kante_oben_mm} testid="kante-mm" onChange={(v) => aendereTeil((t) => ({ ...t, kante_oben_mm: Math.max(0, v) }), "tippen")} />
+                  )}
+                  <Zahlfeld label="Fase unten (mm, gegen Elefantenfuß)" wert={teil.kante_unten_mm} testid="kante-unten" onChange={(v) => aendereTeil((t) => ({ ...t, kante_unten_mm: Math.max(0, v) }), "tippen")} />
+                  <BedingungenPanel teil={teil} onChange={(neu) => aendereTeil(() => neu)} />
+                  <DomPanel teil={teil} onAdd={(neu) => { formen([...teil.formen, ...neu]); setAuswahl(teil.formen.length + neu.length - 1); }} />
+                  <SeitenlochPanel teil={teil} onChange={(liste) => aendereTeil((t) => ({ ...t, seitenloecher: liste }))} />
+                  <ProfilPanel teil={teil} onChange={(patch) => aendereTeil((t) => ({ ...t, ...patch }))} />
+                </details>
+              </>
+            )}
+            {gewaehlt && (
+              <p className="leise" data-testid="teil-mass" style={{ marginBottom: "0.4rem" }}>
+                {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : ""}
+              </p>
+            )}
             {gruppeAktiv && (
               <div className="formular" data-testid="gruppe-panel">
                 <p>{gruppe.length} Formen gewählt. Ziehen verschiebt alle gemeinsam, Entf löscht sie.</p>
@@ -990,9 +1077,8 @@ export function Zeichnen({
                 {gewaehlt.typ === "kreis" && (
                   <>
                     <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
-                    <Zahlfeld label="Radius" wert={gewaehlt.r} onChange={(v) => setzeFeld(auswahl, { r: v })} />
-                    <Zahlfeld label="Mitte x" wert={gewaehlt.x} onChange={(v) => setzeFeld(auswahl, { x: v })} />
-                    <Zahlfeld label="Mitte y" wert={gewaehlt.y} onChange={(v) => setzeFeld(auswahl, { y: v })} />
+                    <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
+                    <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
                   </>
                 )}
                 {(gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis") && (

@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## Unreleased (Phase 2.1 – `feature/phase-2-1-cad-workbench`)
+
+- **CAD-Workbench-Layout:** Bildschirmfüllender `100vh`-Arbeitsbereich ohne Seiten-Scrollen, dauerhaft sichtbare Toolbar, umschaltbare **2D / Geteilt (2D + 3D) / 3D**-Ansicht, linke Werkzeug-/Objektleiste, rechte kontextabhängige Eigenschaftenleiste mit eigenem Scrollbereich und eingeklappten erweiterten Einstellungen.
+- **Startseite überarbeitet:** Der universelle CAD-Editor steht als Hauptfunktion („Neues Bauteil konstruieren“) im Fokus; Spezialgeneratoren bleiben darunter verfügbar.
+- **Eigenständiges Bohrungs- und Lochkreis-Werkzeug (`ui/src/lochkreis_panel.tsx`):** Lochkreis über Anzahl, Bohrungs-Ø, Teilkreis-Ø und Startwinkel mit automatischer Mittelpunktsübernahme; runde Bauteile mit verständlicher Randabstand/Winkel-Platzierung.
+- **Stabile Kamera & Dezimaleingabe:** `Zahlfeld` (`ui/src/felder.tsx`) mit lokalem Eingabe-Entwurf (kein Springen bei Komma/Punkt); feste 2D-Kamera mit Mausrad-Zoom, Pan und **„Einpassen“**-Knopf (kein unerwartetes Neuskalieren bei Koordinatenänderungen).
+- **Durchmesser-Fokus & Bohrungswarnungen:** Nur noch Durchmesser Ø statt doppeltem Radius/Durchmesser; rote Markierung und Warnung bei teilweise/vollständig außerhalb liegenden Bohrungen (`bohrungsWarnungen`).
+- Praktisches Abnahmeszenario (`Flansch Ø 90×5 mm`, `Mittelloch Ø 14 mm`, `10× Ø 12 mm` auf `TK Ø 65 mm`) via Playwright in `11,4 s` inklusive STL/3MF-Export bestanden; Bericht unter `docs/PHASE_2_1_REPORT.md`.
+
 ## Unreleased (Phase 2 – `feature/phase-2-central-editor-and-kernel`)
 
 - Eigenteil-Editor zur zentralen Konstruktionsoberfläche ausgebaut: Schnell-Einfügen von Grundkörpern (Platte/Quader, Zylinder, Rohr/Ring) und Bohrungen direkt über Maße (`ui/src/grundkoerper.tsx`).

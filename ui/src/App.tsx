@@ -867,9 +867,13 @@ export function App() {
             </section>
           )}
           {schritt === 4 && (
-            <section>
-              <h1>Eigene Teile zeichnen</h1>
-              <p className="leise">Formen zeichnen, Höhe festlegen, als STL und FCStd ausgeben. Löcher schneiden Material weg.</p>
+            <section className={nurEigene ? "workbench-host" : undefined}>
+              {!nurEigene && (
+                <>
+                  <h1>Eigene Teile zeichnen</h1>
+                  <p className="leise">Formen zeichnen, Höhe festlegen, als STL und FCStd ausgeben. Löcher schneiden Material weg.</p>
+                </>
+              )}
               <Zeichnen
                 teile={eigene}
                 onChange={eigeneAktualisieren}
@@ -877,6 +881,7 @@ export function App() {
                 onVorlageSpeichern={vorlageSpeichern}
                 onVorlageLoeschen={vorlageLoeschen}
                 freecadPfad={String(einstellungen.freecad_pfad || "")}
+                onWeiter={() => setSchritt(5)}
                 fehler={plan && !plan.ok ? plan.fehler : []}
                 lageplan={
                   nurEigene || !plan
@@ -889,9 +894,11 @@ export function App() {
                       }
                 }
               />
-              <button type="button" className="primaer" onClick={() => setSchritt(5)}>
-                Weiter zur Konstruktion
-              </button>
+              {!nurEigene && (
+                <button type="button" className="primaer" onClick={() => setSchritt(5)}>
+                  Weiter zur Konstruktion
+                </button>
+              )}
             </section>
           )}
           {schritt === 5 && (
