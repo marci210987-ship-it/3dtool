@@ -798,6 +798,12 @@ def auftrag_bauen(projekt: Projekt) -> dict:
             {
                 "id": e.id, "rolle": "eigen", "name": e.name,
                 "params": eigen_params(e),
+                "global_lage": {
+                    "x_mm": float(e.x_mm),
+                    "y_mm": float(e.y_mm),
+                    "z_mm": float(e.z_mm),
+                    "drehung": float(e.drehung),
+                },
                 "soll_mm": None, "lage": None, "anzahl": int(e.anzahl), "passt_in_bauraum": True,
             }
             for e in projekt.eigene

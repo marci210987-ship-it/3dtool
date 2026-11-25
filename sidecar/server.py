@@ -36,6 +36,11 @@ ERLAUBTE_URSPRUNGE = {
     "tauri://localhost",
     "http://tauri.localhost",
     "https://tauri.localhost",
+    *(
+        u.strip()
+        for u in os.environ.get("CADSTUDIO_ALLOWED_ORIGINS", "").split(",")
+        if u.strip()
+    ),
 }
 TOKEN = ""
 
@@ -109,6 +114,8 @@ def _registrieren(ergebnis: dict):
     for key in ("svg", "html", "png", "pdf"):
         if montage.get(key):
             ERLAUBTE_DATEIEN.add(Path(montage[key]).resolve())
+    if ergebnis.get("gesamt_3mf"):
+        ERLAUBTE_DATEIEN.add(Path(ergebnis["gesamt_3mf"]).resolve())
     if ergebnis.get("stueckliste"):
         ERLAUBTE_DATEIEN.add(Path(ergebnis["stueckliste"]).resolve())
         csv_pfad = Path(ergebnis["stueckliste"]).with_suffix(".csv")

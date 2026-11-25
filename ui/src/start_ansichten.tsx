@@ -206,6 +206,15 @@ export function ErgebnisAnsicht({
         />
       )}
       <ul className="dateien">
+        {ergebnis.gesamt_3mf && (
+          <li data-testid="gesamt-3mf">
+            <strong>Gesamtes Projekt (getrennte 3MF-Objekte)</strong>{" "}
+            <a href={dateiUrl(ergebnis.gesamt_3mf)}>3MF (Alle Bauteile)</a>{" "}
+            <button type="button" className="primaer" data-testid="bambu-oeffnen-projekt" style={{ padding: "0.25rem 0.7rem", fontSize: "0.86rem" }} onClick={() => oeffneBambu(ergebnis.gesamt_3mf!)}>
+              Projekt in Bambu Studio öffnen
+            </button>
+          </li>
+        )}
         {ergebnis.stueckliste && (
           <li>
             <a href={dateiUrl(ergebnis.stueckliste)}>Stückliste</a>

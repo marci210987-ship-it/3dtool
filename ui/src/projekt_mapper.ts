@@ -47,6 +47,7 @@ export interface Ergebnis {
     dateien?: Array<{ id: string; stl?: string; threemf?: string; step?: string; fcstd?: string; ok?: boolean; platz?: Record<string, number | boolean> }>;
   }>;
   montage?: { html?: string; pdf?: string; png?: string; svg?: string };
+  gesamt_3mf?: string;
   stueckliste?: string;
   hinweise?: string[];
 }

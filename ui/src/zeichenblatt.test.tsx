@@ -321,7 +321,7 @@ describe("Zeichnen: Vorlagen ersetzen nur leere Teile", () => {
     await benutzer.selectOptions(screen.getByTestId("vorlage"), "winkel");
     expect(screen.getByTestId("anzahl").textContent).toBe("1");
     expect((screen.getByTestId("teil-name") as HTMLInputElement).value).toBe("Winkelhalter");
-    expect(document.querySelectorAll(".teileliste li button")[0].textContent).toContain("E1");
+    expect(document.querySelector(".teileliste > ul > li .baum-text")!.textContent).toContain("E1");
     // Rückgängig stellt das leere Teil wieder her
     await benutzer.click(screen.getByTestId("rueckgaengig"));
     expect((screen.getByTestId("teil-name") as HTMLInputElement).value).toBe("Eigenes Teil 1");

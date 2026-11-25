@@ -13,7 +13,7 @@ export default defineConfig({
   workers: 1,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL: "http://localhost:1420",
+    baseURL: "http://localhost:1429",
     headless: true,
     viewport: { width: 1400, height: 900 },
     trace: "retain-on-failure",
@@ -22,16 +22,23 @@ export default defineConfig({
   webServer: [
     {
       command: "python -m sidecar.server",
-      url: "http://127.0.0.1:47321/health",
-      reuseExistingServer: !process.env.CI,
+      url: "http://127.0.0.1:47329/health",
+      reuseExistingServer: false,
       timeout: 60000,
-      env: { ...(process.env as Record<string, string>), CADSTUDIO_HOME: TEST_HOME, PYTHONUTF8: "1" },
+      env: {
+        ...(process.env as Record<string, string>),
+        CADSTUDIO_HOME: TEST_HOME,
+        CADSTUDIO_PORT: "47329",
+        CADSTUDIO_ALLOWED_ORIGINS: "http://localhost:1429,http://127.0.0.1:1429",
+        PYTHONUTF8: "1",
+      },
     },
     {
-      command: "npm run dev",
-      url: "http://localhost:1420",
-      reuseExistingServer: !process.env.CI,
+      command: "npm run dev -- --port 1429",
+      url: "http://localhost:1429",
+      reuseExistingServer: false,
       timeout: 60000,
+      env: { ...(process.env as Record<string, string>), VITE_API: "http://127.0.0.1:47329" },
     },
   ],
 });

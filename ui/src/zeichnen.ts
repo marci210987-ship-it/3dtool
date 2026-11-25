@@ -12,6 +12,8 @@ export interface FormOptionen {
   name?: string;
   lochkreis_id?: string;
   operation?: BoolOperation;
+  sichtbar?: boolean;
+  gruppe_id?: string;
   z_mm?: number;
   h_mm?: number;
   /** Fase oder Rundung am Oberrand der Form bzw. am Lochrand */
@@ -69,7 +71,10 @@ export interface Eigenteil {
   platziert: boolean;
   x_mm: number;
   y_mm: number;
+  z_mm?: number;
   drehung: number;
+  sichtbar?: boolean;
+  gruppe_id?: string;
   kante_oben_art: KantenArt;
   kante_oben_mm: number;
   kante_unten_mm: number;
@@ -311,7 +316,10 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     platziert: Boolean(roh.platziert),
     x_mm: Number(roh.x_mm ?? 0),
     y_mm: Number(roh.y_mm ?? 0),
+    z_mm: Number(roh.z_mm ?? 0),
     drehung: Number(roh.drehung ?? 0),
+    sichtbar: roh.sichtbar === undefined ? true : Boolean(roh.sichtbar),
+    gruppe_id: typeof roh.gruppe_id === "string" ? roh.gruppe_id : "",
     kante_oben_art: (["fase", "rund"].includes(String(roh.kante_oben_art)) ? roh.kante_oben_art : "keine") as KantenArt,
     kante_oben_mm: Number(roh.kante_oben_mm ?? 0),
     kante_unten_mm: Number(roh.kante_unten_mm ?? 0),
@@ -710,6 +718,50 @@ export function formVerschieben3D(form: Form, dx: number, dy: number, dz: number
   if (dz === 0) return verschoben;
   const neuZ = bereinigen(Math.max(0, (verschoben.z_mm ?? 0) + dz));
   return { ...verschoben, z_mm: neuZ === 0 ? undefined : neuZ };
+}
+
+/** Verschiebt ein vollständiges Bauteil global um (dx, dy, dz). */
+export function teilVerschieben3D(teil: Eigenteil, dx: number, dy: number, dz: number): Eigenteil {
+  return {
+    ...teil,
+    x_mm: bereinigen((teil.x_mm ?? 0) + dx),
+    y_mm: bereinigen((teil.y_mm ?? 0) + dy),
+    z_mm: bereinigen(Math.max(0, (teil.z_mm ?? 0) + dz)),
+  };
+}
+
+/** Dupliziert ein vollständiges Bauteil inklusive Formen, Features und neu zugeordneten Abhängigkeiten. */
+export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versatz: [number, number, number] = [20, 0, 0]): Eigenteil {
+  const basis = neuesTeil(vorhandene);
+  const idMap = new Map<string, string>();
+  const formen = teil.formen.map((f) => {
+    const neuFid = crypto.randomUUID();
+    if (f.fid) idMap.set(f.fid, neuFid);
+    return { ...f, fid: neuFid } as Form;
+  });
+  const bedingungen = (teil.bedingungen ?? [])
+    .filter((b) => idMap.has(b.quelle) && idMap.has(b.ziel))
+    .map((b) => ({ ...b, quelle: idMap.get(b.quelle)!, ziel: idMap.get(b.ziel)! }));
+  const vergeben = new Set(vorhandene.map((t) => t.name));
+  const stamm = teil.name.replace(/\s+\(Kopie(?:\s+\d+)?\)$/, "");
+  let kopieName = `${stamm} (Kopie)`;
+  let nr = 2;
+  while (vergeben.has(kopieName)) {
+    kopieName = `${stamm} (Kopie ${nr})`;
+    nr += 1;
+  }
+  return {
+    ...teil,
+    id: basis.id,
+    name: kopieName,
+    x_mm: bereinigen((teil.x_mm ?? 0) + versatz[0]),
+    y_mm: bereinigen((teil.y_mm ?? 0) + versatz[1]),
+    z_mm: bereinigen(Math.max(0, (teil.z_mm ?? 0) + versatz[2])),
+    formen,
+    bedingungen,
+    seitenloecher: (teil.seitenloecher ?? []).map((l) => ({ ...l })),
+    profil: (teil.profil ?? []).map((p) => [...p] as Punkt),
+  };
 }
 
 /** Aussagekräftiger automatischer Name für den Objektbaum (z. B. „Quader 1“, „Bohrung 1“). */

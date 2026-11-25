@@ -99,12 +99,14 @@ button.still, button.ghost {
 
 header {
   display: flex;
-  gap: 0.9rem;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.85rem;
   align-items: center;
-  padding: 0.42rem 1rem;
+  padding: 0.4rem 0.9rem;
   background: #0f1f3a;
   color: #fff;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  max-width: 100%;
 }
 
 header p { margin: 0; color: #c7d0df; flex: 1; font-size: 0.88rem; }
@@ -377,41 +379,50 @@ input, select {
 }
 
 .app:has(.workbench-host) main {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   width: 100%;
   max-width: 100%;
   margin: 0;
   overflow: hidden;
-  padding: 0.35rem 0.5rem;
+  padding: 0.3rem 0.5rem;
 }
 
 .workbench-host {
-  height: 100%;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .cad-workbench {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  flex: 1;
   width: 100%;
-  gap: 0.4rem;
-  height: 100%;
+  max-width: 100%;
+  gap: 0.35rem;
   min-height: 0;
+  overflow: hidden;
 }
 
 .workbench-koerper {
   display: flex;
   flex: 1;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   min-height: 0;
   gap: 0;
   align-items: stretch;
+  overflow: hidden;
 }
 
 .workbench-links {
-  width: var(--links-w, 228px);
+  width: clamp(175px, var(--links-w, 228px), 23vw);
   flex-shrink: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -428,7 +439,7 @@ input, select {
 }
 
 .workbench-rechts {
-  width: var(--rechts-w, 336px);
+  width: clamp(225px, var(--rechts-w, 336px), 27vw);
   flex-shrink: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -644,6 +655,10 @@ input, select {
   min-height: 0;
   border: none;
   border-radius: 0;
+}
+
+.buehne-wrap canvas {
+  display: block;
 }
 
 .overlay-oben-links {
@@ -933,8 +948,17 @@ input, select {
 }
 
 .teileliste ul, .formliste { list-style: none; padding: 0; margin: 0; }
-.teileliste > ul li button { width: 100%; text-align: left; margin-bottom: 0.35rem; }
-.werkzeuge button.aktiv, .teileliste > ul li button.aktiv {
+.teileliste > ul > li { margin-bottom: 0.35rem; }
+.baum-zeile { display: flex; align-items: center; gap: 0.2rem; }
+.baum-zeile > button:nth-child(2) { flex: 1; min-width: 0; text-align: left; display: flex; align-items: center; padding: 0.32rem 0.5rem; }
+.baum-klapp, .baum-auge { padding: 0.2rem 0.35rem; font-size: 0.78rem; flex-shrink: 0; border-radius: 5px; }
+.baum-unterliste { list-style: none; padding: 0.15rem 0 0 1.15rem; margin: 0; }
+.baum-unterliste li button { width: 100%; display: flex; align-items: center; gap: 0.3rem; text-align: left; padding: 0.2rem 0.4rem; font-size: 0.84rem; margin-bottom: 0.15rem; }
+.baum-kopf-zeile { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; margin-top: 0.45rem; }
+.baum-kopf-zeile h2 { margin: 0; }
+.mini-knopf { padding: 0.14rem 0.4rem; font-size: 0.76rem; }
+.versteckt { opacity: 0.48; }
+.werkzeuge button.aktiv, .baum-zeile > button.aktiv {
   background: var(--navy);
   color: #fff;
   border-color: var(--navy);

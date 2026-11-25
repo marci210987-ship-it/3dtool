@@ -6,7 +6,7 @@ import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
-import { bereinigen, formAnzeigename, formBox, formHatDrehachse, type Form } from "./zeichnen";
+import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, type Eigenteil, type Form } from "./zeichnen";
 
 export interface Netz {
   teil: string;
@@ -108,18 +108,53 @@ function disposeGroup(g: THREE.Group) {
   }
 }
 
+export interface AuswahlZiel3D {
+  teilId: string;
+  formIndex: number | null;
+}
+
+function teilFormWeltPunkt(t: Eigenteil, f: Form, lokalMitte: [number, number, number]): { mitte: [number, number, number]; rotZ: number } {
+  const gx = t.x_mm ?? 0;
+  const gy = t.y_mm ?? 0;
+  const gz = t.z_mm ?? 0;
+  const gd = t.drehung ?? 0;
+  let [wx, wy, wz] = [lokalMitte[0], lokalMitte[1], lokalMitte[2]];
+  if (gd % 360 !== 0) {
+    const m = aussenBox(t);
+    if (m) {
+      const cx = (m[0] + m[2]) / 2;
+      const cy = (m[1] + m[3]) / 2;
+      const rad = (gd * Math.PI) / 180;
+      const dx = wx - cx;
+      const dy = wy - cy;
+      wx = cx + dx * Math.cos(rad) - dy * Math.sin(rad);
+      wy = cy + dx * Math.sin(rad) + dy * Math.cos(rad);
+    }
+  }
+  return {
+    mitte: [wx + gx, wy + gy, wz + gz],
+    rotZ: ((gd + ("winkel" in f ? f.winkel ?? 0 : 0)) * Math.PI) / 180,
+  };
+}
+
 export function Ansicht3D({
   projekt,
   teilIds,
   freecadPfad,
   modus,
   titel = "3D-Ansicht",
+  teile,
+  aktivTeilId,
+  auswahlZiele,
   formen,
   teilHoehe = 10,
   auswahl = null,
   interaktionModus = "auswahl",
   raster = 1,
   fangAn = true,
+  onZielWaehlen,
+  onZieleVerschieben,
+  onZieleDrehen,
   onFormWaehlen,
   onFormVerschieben,
   onFormDrehen,
@@ -134,12 +169,18 @@ export function Ansicht3D({
   modus?: "ersatz" | "kabel" | "gehaeuse";
   freecadPfad?: string;
   titel?: string;
+  teile?: Eigenteil[];
+  aktivTeilId?: string;
+  auswahlZiele?: AuswahlZiel3D[];
   formen?: Form[];
   teilHoehe?: number;
   auswahl?: number | null;
   interaktionModus?: InteraktionModus3D;
   raster?: number;
   fangAn?: boolean;
+  onZielWaehlen?: (ziel: { teilId: string; formIndex: number } | null, multi: boolean) => void;
+  onZieleVerschieben?: (dx: number, dy: number, dz: number) => void;
+  onZieleDrehen?: (deltaGrad: number) => void;
   onFormWaehlen?: (index: number | null) => void;
   onFormVerschieben?: (index: number, dx: number, dy: number, dz: number) => void;
   onFormDrehen?: (index: number, deltaGrad: number) => void;
@@ -200,6 +241,14 @@ export function Ansicht3D({
   onFormVerschiebenRef.current = onFormVerschieben;
   const onFormDrehenRef = useRef(onFormDrehen);
   onFormDrehenRef.current = onFormDrehen;
+  const onZielWaehlenRef = useRef(onZielWaehlen);
+  onZielWaehlenRef.current = onZielWaehlen;
+  const onZieleVerschiebenRef = useRef(onZieleVerschieben);
+  onZieleVerschiebenRef.current = onZieleVerschieben;
+  const onZieleDrehenRef = useRef(onZieleDrehen);
+  onZieleDrehenRef.current = onZieleDrehen;
+  const teileRef = useRef<Eigenteil[] | undefined>(teile);
+  teileRef.current = teile;
   const onFlaecheRef = useRef(onFlaecheKlick);
   onFlaecheRef.current = onFlaecheKlick;
   const onKanteRef = useRef(onKanteKlick);
@@ -307,20 +356,26 @@ export function Ansicht3D({
         dragBaseAnker.copy(transformAnker.position);
       } else {
         setTransformInfo("");
-        const idx = auswahlRef.current;
-        if (idx === null) return;
         const modusAktuell = interaktionRef.current;
         if (modusAktuell === "verschieben") {
           const dx = bereinigen(transformAnker.position.x - dragStartPos.x);
           const dy = bereinigen(-(transformAnker.position.z - dragStartPos.z));
           const dz = bereinigen(transformAnker.position.y - dragStartPos.y);
           if (dx !== 0 || dy !== 0 || dz !== 0) {
-            onFormVerschiebenRef.current?.(idx, dx, dy, dz);
+            if (onZieleVerschiebenRef.current) {
+              onZieleVerschiebenRef.current(dx, dy, dz);
+            } else if (auswahlRef.current !== null) {
+              onFormVerschiebenRef.current?.(auswahlRef.current, dx, dy, dz);
+            }
           }
         } else if (modusAktuell === "drehen") {
           const dGrad = bereinigen(THREE.MathUtils.radToDeg(transformAnker.rotation.z - dragStartRotZ));
           if (Math.abs(dGrad) > 0.05) {
-            onFormDrehenRef.current?.(idx, dGrad);
+            if (onZieleDrehenRef.current) {
+              onZieleDrehenRef.current(dGrad);
+            } else if (auswahlRef.current !== null) {
+              onFormDrehenRef.current?.(auswahlRef.current, dGrad);
+            }
           }
         }
       }
@@ -391,7 +446,7 @@ export function Ansicht3D({
         else mat?.dispose();
       });
     }
-    const dx = versaetze(netze);
+    const dx = modus === "gehaeuse" ? versaetze(netze) : netze.map(() => 0);
     netze.forEach((netz, i) => {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(netz.punkte, 3));
@@ -440,54 +495,106 @@ export function Ansicht3D({
     disposeGroup(s.auswahlGruppe);
     s.auswahlGruppe.position.set(0, 0, 0);
 
-    const liste = formen ?? [];
-    liste.forEach((f, i) => {
-      if (f.loch || f.typ === "text") return;
-      const { geo, mitte, rotZ } = formGeometrie(f, teilHoehe);
-      const proxy = new THREE.Mesh(
-        geo,
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
-      );
-      proxy.position.set(mitte[0], mitte[1], mitte[2]);
-      proxy.rotation.z = rotZ;
-      proxy.userData.formIndex = i;
-      s.formGruppe.add(proxy);
-    });
+    const teileListe: Eigenteil[] = teile ?? (formen ? [{
+      id: aktivTeilId || "E1",
+      name: "Teil",
+      hoehe_mm: teilHoehe,
+      boden_mm: 0,
+      anzahl: 1,
+      formen,
+      notiz: "",
+      platziert: false,
+      x_mm: 0,
+      y_mm: 0,
+      z_mm: 0,
+      drehung: 0,
+      kante_oben_art: "keine",
+      kante_oben_mm: 0,
+      kante_unten_mm: 0,
+    }] : []);
 
-    const gewaehlt = auswahl !== null && liste[auswahl] ? liste[auswahl] : null;
-    if (gewaehlt && auswahl !== null) {
-      const { geo, mitte, rotZ } = formGeometrie(gewaehlt, teilHoehe);
-      const huelle = new THREE.Mesh(
-        geo,
-        new THREE.MeshBasicMaterial({
-          color: gewaehlt.loch ? 0xe11d48 : 0x0ea5e9,
-          transparent: true,
-          opacity: 0.16,
-          depthTest: false,
-        }),
-      );
-      huelle.position.set(mitte[0], mitte[1], mitte[2]);
-      huelle.rotation.z = rotZ;
-      huelle.renderOrder = 7;
+    for (const t of teileListe) {
+      if (t.sichtbar === false) continue;
+      t.formen.forEach((f, i) => {
+        if (f.sichtbar === false || f.loch || f.typ === "text") return;
+        const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
+        const { mitte, rotZ } = teilFormWeltPunkt(t, f, lokalMitte);
+        const proxy = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
+        );
+        proxy.position.set(mitte[0], mitte[1], mitte[2]);
+        proxy.rotation.z = rotZ;
+        proxy.userData.teilId = t.id;
+        proxy.userData.formIndex = i;
+        s.formGruppe.add(proxy);
+      });
+    }
 
-      const rahmen = new THREE.LineSegments(
-        new THREE.EdgesGeometry(geo, 15),
-        new THREE.LineBasicMaterial({ color: gewaehlt.loch ? 0xf43f5e : 0x38bdf8, depthTest: false }),
-      );
-      rahmen.position.copy(huelle.position);
-      rahmen.rotation.z = rotZ;
-      rahmen.renderOrder = 8;
-      s.auswahlGruppe.add(huelle, rahmen);
+    const ziele: AuswahlZiel3D[] = auswahlZiele && auswahlZiele.length > 0
+      ? auswahlZiele
+      : auswahl !== null && (aktivTeilId || teileListe[0]?.id)
+        ? [{ teilId: aktivTeilId || teileListe[0].id, formIndex: auswahl }]
+        : [];
 
+    const gewaehlteEintraege: Array<{ teil: Eigenteil; form: Form; index: number }> = [];
+    for (const z of ziele) {
+      const t = teileListe.find((x) => x.id === z.teilId);
+      if (!t || t.sichtbar === false) continue;
+      if (z.formIndex !== null) {
+        const f = t.formen[z.formIndex];
+        if (f && f.sichtbar !== false) gewaehlteEintraege.push({ teil: t, form: f, index: z.formIndex });
+      } else {
+        t.formen.forEach((f, idx) => {
+          if (f.sichtbar !== false && !f.loch) gewaehlteEintraege.push({ teil: t, form: f, index: idx });
+        });
+      }
+    }
+
+    if (gewaehlteEintraege.length > 0) {
+      const gesamtBox = new THREE.Box3();
+      let ersterRotZ = 0;
+      gewaehlteEintraege.forEach(({ teil: t, form: f }, idx) => {
+        const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
+        const { mitte, rotZ } = teilFormWeltPunkt(t, f, lokalMitte);
+        if (idx === 0) ersterRotZ = rotZ;
+        const huelle = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({
+            color: f.loch ? 0xe11d48 : 0x0ea5e9,
+            transparent: true,
+            opacity: 0.16,
+            depthTest: false,
+          }),
+        );
+        huelle.position.set(mitte[0], mitte[1], mitte[2]);
+        huelle.rotation.z = rotZ;
+        huelle.renderOrder = 7;
+
+        const rahmen = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geo, 15),
+          new THREE.LineBasicMaterial({ color: f.loch ? 0xf43f5e : 0x38bdf8, depthTest: false }),
+        );
+        rahmen.position.copy(huelle.position);
+        rahmen.rotation.z = rotZ;
+        rahmen.renderOrder = 8;
+        s.auswahlGruppe.add(huelle, rahmen);
+        huelle.updateMatrixWorld(true);
+        gesamtBox.expandByObject(huelle);
+      });
+
+      const boxMitte = gesamtBox.getCenter(new THREE.Vector3());
+      const drehbar = gewaehlteEintraege.length === 1 && (ziele[0]?.formIndex === null || formHatDrehachse(gewaehlteEintraege[0].form));
       const zeigeGizmo =
         !messModus &&
         !kanteModus &&
-        ((interaktionModus === "verschieben") || (interaktionModus === "drehen" && formHatDrehachse(gewaehlt)));
+        (interaktionModus === "verschieben" || (interaktionModus === "drehen" && drehbar));
 
       if (zeigeGizmo) {
-        // Modell (x, y, z) -> Szene (x, z, -y)
-        s.transformAnker.position.set(mitte[0], mitte[2], -mitte[1]);
-        s.transformAnker.rotation.set(-Math.PI / 2, 0, rotZ);
+        // boxMitte ist bereits in Weltkoordinaten (x, z_szene, y_szene)
+        s.transformAnker.position.set(boxMitte.x, boxMitte.z, -boxMitte.y);
+        s.transformAnker.rotation.set(-Math.PI / 2, 0, drehbar ? ersterRotZ : 0);
+        s.transformAnker.updateMatrixWorld(true);
         s.transformControls.attach(s.transformAnker);
         if (interaktionModus === "verschieben") {
           s.transformControls.setMode("translate");
@@ -515,7 +622,7 @@ export function Ansicht3D({
       s.transformControls.enabled = false;
     }
     s.zeichnen();
-  }, [formen, teilHoehe, auswahl, interaktionModus, raster, fangAn, messModus, kanteModus, offen]);
+  }, [teile, aktivTeilId, auswahlZiele, formen, teilHoehe, auswahl, interaktionModus, raster, fangAn, messModus, kanteModus, offen]);
 
   // Schnittebene setzen
   useEffect(() => {
@@ -646,23 +753,29 @@ export function Ansicht3D({
         return;
       }
 
-      // 4. Auswahl / Verschieben / Drehen: einzelnen Grundkörper wählen oder Auswahl aufheben
-      if (onFormWaehlenRef.current) {
+      // 4. Auswahl / Verschieben / Drehen: einzelnen Grundkörper wählen (Strg+Klick für Mehrfachauswahl) oder Auswahl aufheben
+      if (onZielWaehlenRef.current || onFormWaehlenRef.current) {
+        const multi = e.ctrlKey || e.metaKey || e.shiftKey;
         const formTreffer = strahl.intersectObjects(s.formGruppe.children, false);
         if (formTreffer.length > 0) {
-          const idx = Number(formTreffer[0].object.userData.formIndex);
-          const liste = formenRef.current ?? [];
+          const hit = formTreffer[0].object;
+          const teilId = String(hit.userData.teilId || "");
+          const idx = Number(hit.userData.formIndex);
+          const tObj = teileRef.current?.find((t) => t.id === teilId);
+          const liste = tObj?.formen ?? formenRef.current ?? [];
           const name = liste[idx] ? formAnzeigename(liste[idx], idx, liste) : `Körper ${idx + 1}`;
-          setAuswahlInfo(`${name} ausgewählt`);
-          onFormWaehlenRef.current(idx);
+          setAuswahlInfo(`${tObj ? `${tObj.name} › ` : ""}${name} ausgewählt`);
+          if (onZielWaehlenRef.current) onZielWaehlenRef.current({ teilId, formIndex: idx }, multi);
+          else onFormWaehlenRef.current?.(idx);
           return;
         }
         const netzTreffer = strahl
           .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)[0];
-        if (!netzTreffer) {
+        if (!netzTreffer && !multi) {
           setAuswahlInfo("");
-          onFormWaehlenRef.current(null);
+          if (onZielWaehlenRef.current) onZielWaehlenRef.current(null, false);
+          else onFormWaehlenRef.current?.(null);
         }
       }
     };
@@ -821,6 +934,24 @@ export function Ansicht3D({
     s.zeichnen();
   }, [versteckt, netze, offen]);
 
+  const einpassen3D = useCallback((nurAuswahl: boolean) => {
+    const s = szene.current;
+    if (!s) return;
+    const ziel = nurAuswahl && s.auswahlGruppe.children.length > 0 ? s.auswahlGruppe : s.gruppe;
+    const box = new THREE.Box3().setFromObject(ziel);
+    if (box.isEmpty()) return;
+    const mitte = box.getCenter(new THREE.Vector3());
+    const groesse = box.getSize(new THREE.Vector3());
+    const radius = Math.max(groesse.length() / 2, 10);
+    const abstand = (radius / Math.tan((s.camera.fov * Math.PI) / 360)) * 0.95;
+    const richtung = s.camera.position.clone().sub(s.controls.target).normalize();
+    if (richtung.lengthSq() < 0.01) richtung.set(0.55, 0.45, 0.75).normalize();
+    s.controls.target.copy(mitte);
+    s.camera.position.copy(mitte).addScaledVector(richtung, abstand);
+    s.controls.update();
+    s.zeichnen();
+  }, []);
+
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
     onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10 });
@@ -881,6 +1012,14 @@ export function Ansicht3D({
           {messPunkte.length > 0 && (
             <button type="button" data-testid="messen-loeschen" onClick={() => setMessPunkte([])}>
               Löschen
+            </button>
+          )}
+          <button type="button" data-testid="einpassen-alle" title="Alle sichtbaren Objekte einpassen" onClick={() => einpassen3D(false)}>
+            Alle einpassen
+          </button>
+          {(auswahlZiele?.length || auswahl !== null) && (
+            <button type="button" data-testid="einpassen-auswahl" title="Ausgewähltes Objekt einpassen" onClick={() => einpassen3D(true)}>
+              Auswahl einpassen
             </button>
           )}
         </div>

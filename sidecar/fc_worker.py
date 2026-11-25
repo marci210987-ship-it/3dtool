@@ -567,7 +567,22 @@ def _shapes_fuer(teil: dict):
 
         return {"Rastclip": _drucklage(make_rastclip_shape(params), App)}, {"zentriert": False}
     if rolle == "eigen":
-        return {"Eigenteil": _drucklage(_eigen_shape(params), App)}, {"zentriert": False}
+        shape = _drucklage(_eigen_shape(params), App)
+        lage = teil.get("global_lage") or {}
+        gx = float(lage.get("x_mm") or 0.0)
+        gy = float(lage.get("y_mm") or 0.0)
+        gz = float(lage.get("z_mm") or 0.0)
+        gd = float(lage.get("drehung") or 0.0)
+        if gd % 360:
+            bb = _genaue_bbox(shape)
+            cx = (bb.XMin + bb.XMax) / 2.0
+            cy = (bb.YMin + bb.YMax) / 2.0
+            shape = shape.copy()
+            shape.rotate(App.Vector(cx, cy, 0.0), App.Vector(0, 0, 1), gd)
+        if gx != 0.0 or gy != 0.0 or gz != 0.0:
+            shape = shape.copy()
+            shape.translate(App.Vector(gx, gy, gz))
+        return {"Eigenteil": shape}, {"zentriert": False}
     if rolle == "ersatzteil":
         from sidecar.ersatzteil_geom import baue_ersatzteil
 
@@ -776,7 +791,26 @@ def baue_alles(payload: dict) -> dict:
                 }
             )
     ok = all(item.get("ok") for item in ergebnisse) and len(ergebnisse) == len(teile)
-    return {"ok": ok, "teile": ergebnisse}
+    gesamt_3mf_pfad = ""
+    if ok and len(teile) > 1:
+        try:
+            from sidecar.cad_kernel.threemf import schreibe_3mf
+
+            objekte_3mf = []
+            for teil in teile:
+                shapes, _meta = _shapes_fuer(teil)
+                for s_name, shape in shapes.items():
+                    obj_name = teil.get("name") or teil.get("id") or s_name
+                    punkte_3mf, dreiecke_3mf = shape.tessellate(0.08)
+                    objekte_3mf.append((obj_name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
+            if objekte_3mf:
+                ziel_3mf = out_dir / "projekt.3mf"
+                schreibe_3mf(ziel_3mf, objekte_3mf)
+                gesamt_3mf_pfad = str(ziel_3mf)
+        except Exception as exc:
+            print("WARNUNG gesamt_3mf:", exc, flush=True)
+            gesamt_3mf_pfad = ""
+    return {"ok": ok, "teile": ergebnisse, "gesamt_3mf": gesamt_3mf_pfad}
 
 
 def pruefe_dateien(payload: dict) -> dict:

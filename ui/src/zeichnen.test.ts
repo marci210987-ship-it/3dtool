@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abstandsvorschlag, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilVonServer, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
+import { abstandsvorschlag, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
   it("rastet auf das Raster ein", () => {
@@ -388,5 +388,18 @@ describe("Tragende Fläche genau bestimmen", () => {
     expect(formHatDrehachse(q1)).toBe(true);
     expect(formHatDrehachse(b1)).toBe(false);
     expect(formDrehen(q1, 90)).toMatchObject({ winkel: 90 });
+
+    const basis = {
+      ...neuesTeil([]),
+      formen: [{ ...q1, fid: "f-q1" }, { ...b1, fid: "f-b1" }],
+      bedingungen: [{ art: "mittig" as const, quelle: "f-q1", ziel: "f-b1" }],
+    };
+    const kopie = teilDuplizieren(basis, [basis], [90, 0, 0]);
+    expect(kopie.id).toBe("E2");
+    expect(kopie.x_mm).toBe(90);
+    expect(kopie.formen[0].fid).not.toBe("f-q1");
+    expect(kopie.bedingungen?.[0].quelle).toBe(kopie.formen[0].fid);
+    expect(kopie.bedingungen?.[0].ziel).toBe(kopie.formen[1].fid);
+    expect(teilVerschieben3D(kopie, 10, 5, 3)).toMatchObject({ x_mm: 100, y_mm: 5, z_mm: 3 });
   });
 });

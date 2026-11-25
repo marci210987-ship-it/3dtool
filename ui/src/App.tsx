@@ -99,6 +99,31 @@ export function App() {
   const [rechnet, setRechnet] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [abbruch, setAbbruch] = useState(false);
+  const [exportUmfang, setExportUmfang] = useState<"alle_sichtbaren" | "ausgewaehltes" | "ausgewaehlte" | "projekt">("alle_sichtbaren");
+  const [exportKontext, setExportKontext] = useState<{ aktivTeilId: string; teilIds: string[] }>({ aktivTeilId: "", teilIds: [] });
+
+  const exportEigene = useMemo(() => {
+    if (!nurEigene) return eigene;
+    if (exportUmfang === "ausgewaehltes") {
+      const ziel = eigene.find((t) => t.id === exportKontext.aktivTeilId) ?? eigene[0];
+      return ziel ? [ziel] : [];
+    }
+    if (exportUmfang === "ausgewaehlte" && exportKontext.teilIds.length > 0) {
+      const menge = new Set(exportKontext.teilIds);
+      const gefiltert = eigene.filter((t) => menge.has(t.id));
+      if (gefiltert.length > 0) return gefiltert;
+    }
+    if (exportUmfang === "alle_sichtbaren") {
+      const sichtbar = eigene.filter((t) => t.sichtbar !== false);
+      return sichtbar.length > 0 ? sichtbar : eigene;
+    }
+    return eigene;
+  }, [nurEigene, eigene, exportUmfang, exportKontext]);
+
+  const exportProjekt = useMemo(
+    () => anProjekt(name, schublade, boxen, exportEigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse),
+    [name, schublade, boxen, exportEigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse],
+  );
 
   const projekt = useMemo(
     () => anProjekt(name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse),
@@ -386,7 +411,7 @@ export function App() {
     try {
       setJobText("FreeCAD startet …");
       const antwort = await api("generate", {
-        projekt,
+        projekt: nurEigene ? exportProjekt : projekt,
         freecad_pfad: String(einstellungen.freecad_pfad || ""),
       });
       if (!antwort.ok || !antwort.job) {
@@ -925,13 +950,17 @@ export function App() {
               )}
               <Zeichnen
                 teile={eigene}
+                projektName={name}
                 onChange={eigeneAktualisieren}
                 meineVorlagen={meineVorlagen}
                 onVorlageSpeichern={vorlageSpeichern}
                 onVorlageLoeschen={vorlageLoeschen}
                 freecadPfad={String(einstellungen.freecad_pfad || "")}
                 onSpeichern={speichern}
-                onWeiter={() => setSchritt(5)}
+                onWeiter={(info) => {
+                  if (info) setExportKontext(info);
+                  setSchritt(5);
+                }}
                 fehler={
                   plan &&
                   !plan.ok &&
@@ -962,9 +991,20 @@ export function App() {
               <h1>Export &amp; 3D-Druck ({name})</h1>
               <p className="leise">
                 {nurEigene
-                  ? `${eigene.length} Bauteil(e) bereit zur Geometrieprüfung und Ausgabe als 3MF, STL, STEP oder FCStd.`
+                  ? `${exportEigene.length} von ${eigene.length} Bauteil(en) bereit zur Geometrieprüfung und Ausgabe als 3MF, STL, STEP oder FCStd.`
                   : "Schubladenteile bereit zur Geometrieprüfung und Ausgabe."}
               </p>
+              {nurEigene && eigene.length > 0 && (
+                <label style={{ maxWidth: "24rem", marginBottom: "0.75rem" }}>
+                  Exportumfang
+                  <select data-testid="export-umfang" value={exportUmfang} onChange={(e) => { setExportUmfang(e.target.value as typeof exportUmfang); setErgebnis(null); }}>
+                    <option value="alle_sichtbaren">Alle sichtbaren Bauteile ({eigene.filter((t) => t.sichtbar !== false).length})</option>
+                    <option value="ausgewaehltes">Ausgewähltes Bauteil</option>
+                    <option value="ausgewaehlte">Ausgewählte Objekte ({exportKontext.teilIds.length || 1})</option>
+                    <option value="projekt">Gesamtes Projekt ({eigene.length})</option>
+                  </select>
+                </label>
+              )}
               {plan && !plan.ok && (
                 <div className="alarm" role="alert" data-testid="export-gesperrt">
                   {plan.fehler.map((f) => (
@@ -983,7 +1023,7 @@ export function App() {
                 )}
               </div>
               {jobText && rechnet && <p data-testid="fortschritt">{jobText}</p>}
-              <Ansicht3D projekt={projekt} freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Exportvorschau" />
+              <Ansicht3D projekt={nurEigene ? exportProjekt : projekt} freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Exportvorschau" />
               {ergebnis && <ErgebnisAnsicht ergebnis={ergebnis} schublade={schublade} boxen={boxen} plan={nurEigene ? null : plan} />}
               <details className="erweitert-box" style={{ marginTop: "0.75rem" }}>
                 <summary>Technische Export-Details</summary>

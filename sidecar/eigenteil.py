@@ -30,11 +30,14 @@ class Eigenteil:
     anzahl: int = 1
     formen: list = field(default_factory=list)
     notiz: str = ""
-    # Lage in der Schublade (Ursprung vorne links, Millimeter). Nur wirksam bei platziert=True.
+    # Lage in der Schublade oder im gemeinsamen 3D-Raum (Millimeter).
     platziert: bool = False
     x_mm: float = 0.0
     y_mm: float = 0.0
-    drehung: int = 0  # 0 oder 90 Grad
+    z_mm: float = 0.0
+    drehung: float = 0.0  # Drehwinkel um Z in Grad
+    sichtbar: bool = True
+    gruppe_id: str = ""
     # Kanten: obere Außenkante als Fase oder Rundung, untere Außenkante als Fase (gegen Elefantenfuß)
     kante_oben_art: str = "keine"  # keine | fase | rund
     kante_oben_mm: float = 0.0

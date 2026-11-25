@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.4.0 – CAD Studio 1.4 (`feature/cad-studio-1.4-unified-workspace`)
+
+- **Einheitliche 3D-Konstruktionsumgebung (Unified 3D Workspace):** Alle sichtbaren Bauteile (`Eigenteil`) eines Projekts werden gleichzeitig in einer gemeinsamen 3D-Szene mit ihren globalen Koordinaten (`x_mm`, `y_mm`, `z_mm`, `drehung`) dargestellt; die frühere Einzelteil-Isolation und künstliche Versatzdarstellung wurden entfernt.
+- **Kontextabhängiges Duplizieren (`Strg+D` & Toolbar):** Ist eine Form gewählt, wird nur diese Form dupliziert; ist ein Bauteil gewählt, wird das gesamte Bauteil samt Formen und remappten `bedingungen` dupliziert. Beide Fälle aktivieren direkt `TransformControls` (`verschieben`).
+- **Mehrfachauswahl, Gruppieren & Boolesche Operationen:** `Strg+Klick` / `Umschalt+Klick`, `Alle` / `Keine`, organisatorische Gruppen (`Gruppieren` / `Gruppierung aufheben`, `[G]`-Badge), vereinfachte Boolesche Operationen (`Vereinigen`, `Subtrahieren`, `Schnittmenge`) sowie gemeinsames Verschieben ohne Doppeltransformation abhängiger Formen.
+- **Hierarchischer Objektbaum & Mehrteil-Export:** Einklappbare Bauteilstruktur mit Augen-Sichtbarkeitsschaltern, Doppelklick-Umbenennen und Kontextmenü; `Exportumfang` (`alle_sichtbaren`, `ausgewaehltes`, `ausgewaehlte`, `projekt`) inklusive kombinierter `projekt.3mf` (`gesamt_3mf`).
+- **Viewport- & Layout-Fix:** Saubere Flex-Höhenkette (`min-height: 0`) und `clamp(...)`-Seitenleistenbreiten gegen abgeschnittene Bedienelemente (`1280×720` bis `2560×1440`, `100 %`–`150 %` Zoom).
+- **Gesamtabnahme:** `tsc --noEmit && vite build`, `19/19` Vitest-Dateien (`117/117` Tests), `40/40` Playwright-E2E-Tests (`tests/e2e/cad_studio_1_4_abnahme.spec.ts`) und `152/153` Python/FreeCAD-Tests (`1` übersprungen) bestanden.
+
 ## 1.3.0 – CAD Studio 1.3 (`feature/cad-studio-1.3-interaction`)
 
 - **Saubere Trennung von Auswahl & Werkzeugmodi:** Standardwerkzeug `Auswählen` (`V`), Klicks auf 3D-Körper wählen über parametrische Form-Proxies direkt einzelne Grundkörper und aktivieren nicht mehr unerwünscht das Bohrungswerkzeug; `Escape` kehrt in den Auswahlmodus zurück, Klick auf freie Fläche hebt die Auswahl auf.
