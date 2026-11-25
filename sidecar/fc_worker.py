@@ -242,6 +242,18 @@ def _form_draht(form: dict):
         return draht
     if typ == "kreis":
         return Part.Wire(Part.makeCircle(float(form["r"]), App.Vector(float(form["x"]), float(form["y"]), 0), App.Vector(0, 0, 1)))
+    if typ == "ellipse":
+        x, y = float(form["x"]), float(form["y"])
+        rx, ry = float(form["rx"]), float(form["ry"])
+        if abs(rx - ry) < 1e-6:
+            return Part.Wire(Part.makeCircle(rx, App.Vector(x, y, 0), App.Vector(0, 0, 1)))
+        el = Part.Ellipse(App.Vector(x, y, 0), max(rx, ry), min(rx, ry))
+        draht = Part.Wire(el.toShape())
+        winkel = float(form.get("winkel") or 0.0) + (90.0 if ry > rx else 0.0)
+        if winkel % 360:
+            draht = draht.copy()
+            draht.rotate(App.Vector(x, y, 0), App.Vector(0, 0, 1), winkel)
+        return draht
     radius = float(form.get("radius") or 0.0)
     if radius > 1e-9:
         return _polygon_gerundet([(float(px), float(py)) for px, py in form["punkte"]], radius)
@@ -388,6 +400,13 @@ def _form_koerper(form: dict, z0: float, h0: float, schraege: float):
 
     if form["typ"] == "text":
         return _text_koerper(form, z0, h0)
+    if form["typ"] == "kugel":
+        r = float(form["r"])
+        return Part.makeSphere(r, App.Vector(float(form["x"]), float(form["y"]), z0 + r))
+    if form["typ"] == "kegel":
+        r1 = float(form["r"])
+        r2 = max(0.0, float(form.get("r2") or 0.0))
+        return Part.makeCone(r1, r2, h0, App.Vector(float(form["x"]), float(form["y"]), z0), App.Vector(0, 0, 1))
     keil = float(form.get("keil_mm") or 0.0) if form["typ"] == "rechteck" else 0.0
     if keil:
         x, y, b, t = float(form["x"]), float(form["y"]), float(form["b"]), float(form["t"])
@@ -463,7 +482,10 @@ def _eigen_shape(params: dict):
     for f in params["Formen"]:
         if not f.get("loch"):
             z_f = float(f.get("z_mm") or 0.0)
-            h_f = float(f["h_mm"]) if f.get("h_mm") not in (None, "") else hoehe - z_f
+            if f.get("typ") == "kugel" and f.get("h_mm") in (None, ""):
+                h_f = 2.0 * float(f.get("r") or 0.0)
+            else:
+                h_f = float(f["h_mm"]) if f.get("h_mm") not in (None, "") else hoehe - z_f
             k_f = float(f.get("keil_mm") or 0.0) if f["typ"] == "rechteck" else 0.0
             hoehe_gesamt = max(hoehe_gesamt, z_f + h_f + max(0.0, k_f))
     for _r, z_p in params.get("Profil") or []:
@@ -486,7 +508,10 @@ def _eigen_shape(params: dict):
             minus.extend(_senk_werkzeuge(form, hoehe_gesamt))
         else:
             z0 = float(form.get("z_mm") or 0.0)
-            h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
+            if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
+                h0 = 2.0 * float(form.get("r") or 0.0)
+            else:
+                h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
             koerper = _form_koerper(form, z0, h0, schraege)
             plus = koerper if plus is None else plus.fuse(koerper)
     if plus is None:

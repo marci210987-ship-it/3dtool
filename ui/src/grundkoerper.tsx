@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
 import type { Eigenteil, Form } from "./zeichnen";
 
-type Art = "platte" | "zylinder" | "ring" | "bohrung";
+type Art = "platte" | "zylinder" | "ring" | "kugel" | "kegel" | "ellipse" | "bohrung";
 
 /**
  * Einsteigerfreundliches Panel: Grundkörper und Bohrungen direkt über Maße (mm) erstellen,
@@ -49,6 +49,20 @@ export function GrundkoerperLeiste({
       const f: Form = { typ: "kreis", fid: crypto.randomUUID(), x: r, y: r, r, loch: false };
       formen.push(f);
       neuIndex = formen.length - 1;
+    } else if (art === "kugel") {
+      const r = zahl(d, 30) / 2;
+      formen.push({ typ: "kugel", fid: crypto.randomUUID(), x: r, y: r, r, loch: false });
+      neuIndex = formen.length - 1;
+    } else if (art === "kegel") {
+      const r1 = zahl(d, 30) / 2;
+      const r2 = Math.max(0, Number(dInnen.replace(",", ".")) || 0) / 2;
+      formen.push({ typ: "kegel", fid: crypto.randomUUID(), x: Math.max(r1, r2), y: Math.max(r1, r2), r: r1, r2, h_mm: hoehe, loch: false });
+      neuIndex = formen.length - 1;
+    } else if (art === "ellipse") {
+      const rx = zahl(b, 60) / 2;
+      const ry = zahl(t, 40) / 2;
+      formen.push({ typ: "ellipse", fid: crypto.randomUUID(), x: rx, y: ry, rx, ry, loch: false });
+      neuIndex = formen.length - 1;
     } else if (art === "ring") {
       const rA = zahl(d, 30) / 2;
       const rI = Math.min(rA - 0.5, zahl(dInnen, 10) / 2);
@@ -94,20 +108,30 @@ export function GrundkoerperLeiste({
         <option value="platte">Platte / Quader</option>
         <option value="zylinder">Zylinder / Scheibe</option>
         <option value="ring">Rohr / Ring</option>
+        <option value="kugel">Kugel</option>
+        <option value="kegel">Kegel / Kegelstumpf</option>
+        <option value="ellipse">Ellipse</option>
         <option value="bohrung">Bohrung (Loch)</option>
       </select>
-      {art === "platte" && (
+      {(art === "platte" || art === "ellipse") && (
         <>
           <label className="kompakt">B <input data-testid="gk-b" size={4} value={b} onChange={(e) => setB(e.target.value)} /></label>
           <label className="kompakt">T <input data-testid="gk-t" size={4} value={t} onChange={(e) => setT(e.target.value)} /></label>
           <label className="kompakt">H <input data-testid="gk-h" size={4} value={h} onChange={(e) => setH(e.target.value)} /></label>
         </>
       )}
-      {(art === "zylinder" || art === "bohrung") && (
+      {(art === "zylinder" || art === "bohrung" || art === "kugel") && (
         <label className="kompakt">Ø <input data-testid="gk-d" size={4} value={d} onChange={(e) => setD(e.target.value)} /></label>
       )}
       {art === "zylinder" && (
         <label className="kompakt">H <input data-testid="gk-h" size={4} value={h} onChange={(e) => setH(e.target.value)} /></label>
+      )}
+      {art === "kegel" && (
+        <>
+          <label className="kompakt">Unten-Ø <input data-testid="gk-d" size={4} value={d} onChange={(e) => setD(e.target.value)} /></label>
+          <label className="kompakt">Oben-Ø <input data-testid="gk-d-innen" size={4} value={dInnen} onChange={(e) => setDInnen(e.target.value)} /></label>
+          <label className="kompakt">H <input data-testid="gk-h" size={4} value={h} onChange={(e) => setH(e.target.value)} /></label>
+        </>
       )}
       {art === "ring" && (
         <>

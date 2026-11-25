@@ -16,7 +16,7 @@ from sidecar.paths import HAUSRASTER_SRC  # noqa: F401  (stellt sys.path sicher)
 
 MIN_MASS_MM = 0.4
 MAX_FORMEN = 200
-TYPEN = ("rechteck", "kreis", "polygon", "text")
+TYPEN = ("rechteck", "kreis", "kugel", "kegel", "ellipse", "polygon", "text")
 SENK_ARTEN = ("keine", "senkung", "gegenbohrung", "sechskant")
 SEITEN = ("vorne", "hinten", "links", "rechts")
 
@@ -82,11 +82,16 @@ def eigen_params(teil: "Eigenteil") -> dict:
 def form_hoehen(form: dict, teil_hoehe: float) -> tuple[float, float]:
     """Starthöhe z und Höhe h einer hinzufügenden Form.
 
-    Ohne Angabe: Start bei 0 und bis zur Teilhöhe. Mit ``z_mm`` ohne ``h_mm``: ab z bis zur Teilhöhe.
+    Ohne Angabe: Start bei 0 und bis zur Teilhöhe (bei Kugel: 2 * Radius). Mit ``z_mm`` ohne ``h_mm``: ab z bis zur Teilhöhe.
     """
     z = float(form.get("z_mm") or 0.0)
     h = form.get("h_mm")
-    h = float(h) if h not in (None, "") else float(teil_hoehe) - z
+    if h not in (None, ""):
+        h = float(h)
+    elif form.get("typ") == "kugel":
+        h = 2.0 * float(form.get("r") or 0.0)
+    else:
+        h = float(teil_hoehe) - z
     return z, h
 
 
@@ -193,11 +198,27 @@ def form_bbox(form: dict) -> tuple[float, float, float, float]:
         hy = (b / 2 - r) * s + (t / 2 - r) * c + r
         mx, my = x + b / 2, y + t / 2
         return round(mx - hx, 6), round(my - hy, 6), round(mx + hx, 6), round(my + hy, 6)
-    if typ == "kreis":
+    if typ in ("kreis", "kugel"):
         x = _zahl(form.get("x"), "x")
         y = _zahl(form.get("y"), "y")
         r = _zahl(form.get("r"), "r")
         return x - r, y - r, x + r, y + r
+    if typ == "kegel":
+        x = _zahl(form.get("x"), "x")
+        y = _zahl(form.get("y"), "y")
+        r = _zahl(form.get("r"), "r")
+        r2 = _zahl(form.get("r2") or 0, "Oberer Radius")
+        rm = max(r, r2)
+        return x - rm, y - rm, x + rm, y + rm
+    if typ == "ellipse":
+        x = _zahl(form.get("x"), "x")
+        y = _zahl(form.get("y"), "y")
+        rx = _zahl(form.get("rx"), "rx")
+        ry = _zahl(form.get("ry"), "ry")
+        w = math.radians(_zahl(form.get("winkel") or 0, "Drehwinkel"))
+        hx = math.hypot(rx * math.cos(w), ry * math.sin(w))
+        hy = math.hypot(rx * math.sin(w), ry * math.cos(w))
+        return round(x - hx, 6), round(y - hy, 6), round(x + hx, 6), round(y + hy, 6)
     if typ == "polygon":
         punkte = form.get("punkte") or []
         xs = [_zahl(p[0], "x") for p in punkte]
@@ -435,6 +456,21 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
                     fehler.append("%s: Kreis ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
                     continue
                 fehler.extend(_senkung_pruefen(form, marke, gesamt))
+            elif typ == "kugel":
+                if _zahl(form.get("r"), "Radius") * 2 < MIN_MASS_MM:
+                    fehler.append("%s: Kugel ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+                    continue
+            elif typ == "kegel":
+                r1 = _zahl(form.get("r"), "Unterer Radius")
+                r2 = _zahl(form.get("r2") or 0, "Oberer Radius")
+                if r1 < 0 or r2 < 0 or max(r1, r2) * 2 < MIN_MASS_MM:
+                    fehler.append("%s: Kegel ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+                    continue
+            elif typ == "ellipse":
+                if _zahl(form.get("rx"), "Halbachse x") * 2 < MIN_MASS_MM or _zahl(form.get("ry"), "Halbachse y") * 2 < MIN_MASS_MM:
+                    fehler.append("%s: Ellipse ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+                    continue
+                _zahl(form.get("winkel") or 0, "Drehwinkel")
             elif typ == "text":
                 fehler.extend(_text_pruefen(form, marke))
             else:

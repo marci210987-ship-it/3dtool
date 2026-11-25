@@ -27,6 +27,7 @@ import {
   laesstSichDrehen,
   MAX_FORMEN,
   reihe,
+  skalierenForm,
   spiegeln,
   type Form as FormTyp,
   gesamthoehe,
@@ -727,7 +728,7 @@ export function Zeichnen({
                     }
                   }}
                 >
-                  {f.typ === "rechteck" ? (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6 ? "Langloch" : "Rechteck") : f.typ === "kreis" ? (f.loch ? "Bohrung (Kreis)" : "Zylinder (Kreis)") : f.typ === "text" ? `Text „${f.text}“` : "Vieleck"} {f.loch && f.typ !== "kreis" ? "(Loch)" : ""}
+                  {f.typ === "rechteck" ? (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6 ? "Langloch" : "Rechteck") : f.typ === "kreis" ? (f.loch ? "Bohrung (Kreis)" : "Zylinder (Kreis)") : f.typ === "kugel" ? "Kugel" : f.typ === "kegel" ? "Kegel" : f.typ === "ellipse" ? "Ellipse" : f.typ === "text" ? `Text „${f.text}“` : "Vieleck"} {f.loch && f.typ !== "kreis" ? "(Loch)" : ""}
                 </button>
                 <button type="button" aria-label={`Form ${i + 1} löschen`} onClick={() => { formen(teil.formen.filter((_, j) => j !== i)); setAuswahl(null); }}>
                   ×
@@ -1081,6 +1082,34 @@ export function Zeichnen({
                     <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
                   </>
                 )}
+                {gewaehlt.typ === "kugel" && (
+                  <>
+                    <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
+                    <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
+                  </>
+                )}
+                {gewaehlt.typ === "kegel" && (
+                  <>
+                    <Zahlfeld label="Unten-Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld label="Oben-Ø (mm, 0 = spitz)" wert={bereinigen((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
+                    <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
+                    <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
+                  </>
+                )}
+                {gewaehlt.typ === "ellipse" && (
+                  <>
+                    <Zahlfeld label="Breite Øx (mm)" wert={bereinigen(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld label="Tiefe Øy (mm)" wert={bereinigen(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
+                    <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
+                    <OptZahlfeld label="Drehwinkel (°)" wert={gewaehlt.winkel} testid="form-winkel" onChange={(v) => setzeFeld(auswahl, { winkel: v })} />
+                  </>
+                )}
+                <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                  <button type="button" data-testid="skalieren-150" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 1.5) : f)))}>×1,5 skalieren</button>
+                  <button type="button" data-testid="skalieren-050" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 0.5) : f)))}>×0,5 skalieren</button>
+                </div>
                 {(gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis") && (
                   <div className="schnell-ausrichten" data-testid="schnell-ausrichten">
                     <span className="leise">Dauerhaft an Bezugsform binden (folgt bei Maßänderung):</span>
@@ -1286,6 +1315,9 @@ function formElement(f: Form) {
     );
   }
   if (f.typ === "kreis") return <circle cx={f.x} cy={f.y} r={f.r} />;
+  if (f.typ === "kugel") return <g><circle cx={f.x} cy={f.y} r={f.r} /><ellipse cx={f.x} cy={f.y} rx={f.r} ry={f.r * 0.35} fill="none" strokeDasharray="2 1.5" /></g>;
+  if (f.typ === "kegel") return <g><circle cx={f.x} cy={f.y} r={Math.max(f.r, f.r2 ?? 0)} />{(f.r2 ?? 0) > 0 && <circle cx={f.x} cy={f.y} r={f.r2} fill="none" strokeDasharray="2 1.5" />}</g>;
+  if (f.typ === "ellipse") return <ellipse cx={f.x} cy={f.y} rx={f.rx} ry={f.ry} transform={f.winkel ? `rotate(${f.winkel} ${f.x} ${f.y})` : undefined} />;
   if (f.typ === "text") {
     // Vereinfachte Vorschau: das umschließende Rechteck mit der Schrift (der Export setzt die Pixelschrift)
     const { b, t } = textMasse(f.text, f.schrift_mm);

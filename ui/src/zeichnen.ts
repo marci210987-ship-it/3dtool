@@ -19,6 +19,9 @@ export interface FormOptionen {
 export type Form =
   | ({ typ: "rechteck"; x: number; y: number; b: number; t: number; loch: boolean; radius?: number; keil_mm?: number; winkel?: number } & FormOptionen)
   | ({ typ: "kreis"; x: number; y: number; r: number; loch: boolean } & FormOptionen & SenkOptionen)
+  | ({ typ: "kugel"; x: number; y: number; r: number; loch: boolean } & FormOptionen)
+  | ({ typ: "kegel"; x: number; y: number; r: number; r2?: number; loch: boolean } & FormOptionen)
+  | ({ typ: "ellipse"; x: number; y: number; rx: number; ry: number; winkel?: number; loch: boolean } & FormOptionen)
   | ({ typ: "polygon"; punkte: Punkt[]; loch: boolean; radius?: number } & FormOptionen)
   | ({ typ: "text"; x: number; y: number; text: string; schrift_mm: number; loch: boolean } & FormOptionen);
 
@@ -114,7 +117,17 @@ export function formBox(form: Form): [number, number, number, number] {
     const [mx, my] = rechteckMitte(form);
     return [bereinigen(mx - hx), bereinigen(my - hy), bereinigen(mx + hx), bereinigen(my + hy)];
   }
-  if (form.typ === "kreis") return [form.x - form.r, form.y - form.r, form.x + form.r, form.y + form.r];
+  if (form.typ === "kreis" || form.typ === "kugel") return [form.x - form.r, form.y - form.r, form.x + form.r, form.y + form.r];
+  if (form.typ === "kegel") {
+    const rm = Math.max(form.r, form.r2 ?? 0);
+    return [form.x - rm, form.y - rm, form.x + rm, form.y + rm];
+  }
+  if (form.typ === "ellipse") {
+    const w = ((form.winkel ?? 0) * Math.PI) / 180;
+    const hx = Math.hypot(form.rx * Math.cos(w), form.ry * Math.sin(w));
+    const hy = Math.hypot(form.rx * Math.sin(w), form.ry * Math.cos(w));
+    return [bereinigen(form.x - hx), bereinigen(form.y - hy), bereinigen(form.x + hx), bereinigen(form.y + hy)];
+  }
   if (form.typ === "text") {
     const { b, t } = textMasse(form.text, form.schrift_mm);
     return [form.x, form.y, form.x + b, form.y + t];
@@ -160,7 +173,7 @@ export function langlochAus(a: Punkt, b: Punkt, breite: number, loch: boolean): 
 /** Starthöhe und Höhe einer Material-Form: ohne Angabe von 0 bis zur Teilhöhe, mit z_mm bis zur Teilhöhe. */
 export function formHoehen(form: Form, teilHoehe: number): { z: number; h: number } {
   const z = form.z_mm ?? 0;
-  const h = form.h_mm ?? teilHoehe - z;
+  const h = form.h_mm ?? (form.typ === "kugel" ? 2 * form.r : teilHoehe - z);
   return { z, h };
 }
 
@@ -364,8 +377,15 @@ function formMasse(form: Form, abstand: number, mitKanten: boolean): Massangabe[
       { text: zahlText(form.t), x: rechts, y: form.y + form.t / 2, feld: "t", linie: [rechts - abstand / 2, form.y, rechts - abstand / 2, form.y + form.t] },
     ];
   }
-  if (form.typ === "kreis") {
+  if (form.typ === "kreis" || form.typ === "kugel") {
     return [{ text: `Ø ${zahlText(form.r * 2)}`, x: form.x, y: form.y, feld: "d" }];
+  }
+  if (form.typ === "kegel") {
+    const r2 = form.r2 ?? 0;
+    return [{ text: `Ø ${zahlText(form.r * 2)} → ${zahlText(r2 * 2)}`, x: form.x, y: form.y }];
+  }
+  if (form.typ === "ellipse") {
+    return [{ text: `${zahlText(form.rx * 2)} × ${zahlText(form.ry * 2)}`, x: form.x, y: form.y }];
   }
   if (!mitKanten) {
     const [x0, y0, x1, y1] = formBox(form);
@@ -580,6 +600,49 @@ export function ausrichten(form: Form, modus: AusrichtModus, rahmen: [number, nu
 /** Höchstzahl an Formen je Teil (wie im Sidecar). */
 export const MAX_FORMEN = 200;
 
+/** Skaliert eine Form gleichmäßig um ihren Mittelpunkt. */
+export function skalierenForm(form: Form, faktor: number): Form {
+  if (!(faktor > 0) || !Number.isFinite(faktor)) return form;
+  if (form.typ === "rechteck") {
+    const nb = Math.max(MIN_MM, bereinigen(form.b * faktor));
+    const nt = Math.max(MIN_MM, bereinigen(form.t * faktor));
+    const [mx, my] = rechteckMitte(form);
+    return {
+      ...form,
+      x: bereinigen(mx - nb / 2),
+      y: bereinigen(my - nt / 2),
+      b: nb,
+      t: nt,
+      ...(form.radius !== undefined ? { radius: Math.min(bereinigen(form.radius * faktor), Math.min(nb, nt) / 2) } : {}),
+    };
+  }
+  if (form.typ === "kreis" || form.typ === "kugel") {
+    return { ...form, r: Math.max(MIN_MM / 2, bereinigen(form.r * faktor)) };
+  }
+  if (form.typ === "kegel") {
+    return {
+      ...form,
+      r: Math.max(MIN_MM / 2, bereinigen(form.r * faktor)),
+      r2: form.r2 !== undefined ? bereinigen(form.r2 * faktor) : undefined,
+    };
+  }
+  if (form.typ === "ellipse") {
+    return {
+      ...form,
+      rx: Math.max(MIN_MM / 2, bereinigen(form.rx * faktor)),
+      ry: Math.max(MIN_MM / 2, bereinigen(form.ry * faktor)),
+    };
+  }
+  if (form.typ === "polygon") {
+    const [mx, my] = formMitte(form);
+    return {
+      ...form,
+      punkte: form.punkte.map(([x, y]) => [bereinigen(mx + (x - mx) * faktor), bereinigen(my + (y - my) * faktor)] as Punkt),
+    };
+  }
+  return { ...form, schrift_mm: Math.max(MIN_MM * 7, bereinigen(form.schrift_mm * faktor)) };
+}
+
 /** Kopie einer Form, um (dx, dy) verschoben. */
 export function kopieren(form: Form, dx: number, dy: number): Form {
   return verschieben(form, dx, dy);
@@ -628,9 +691,12 @@ export function kreismuster(form: Form, mitte: Punkt, anzahl: number, gesamtWink
   const kopien: Form[] = [];
   for (let i = 1; i < anzahl; i++) {
     const grad = i * schritt;
-    if (form.typ === "kreis") {
+    if (form.typ === "kreis" || form.typ === "kugel" || form.typ === "kegel") {
       const [x, y] = drehePunkt([form.x, form.y], mitte, grad);
       kopien.push({ ...form, x, y });
+    } else if (form.typ === "ellipse") {
+      const [x, y] = drehePunkt([form.x, form.y], mitte, grad);
+      kopien.push({ ...form, x, y, winkel: bereinigen(((form.winkel ?? 0) + grad) % 360) });
     } else if (form.typ === "polygon") {
       kopien.push({ ...form, punkte: form.punkte.map((p) => drehePunkt(p, mitte, grad)) });
     } else if (form.typ === "rechteck") {
@@ -649,8 +715,12 @@ export function kreismuster(form: Form, mitte: Punkt, anzahl: number, gesamtWink
  */
 export function spiegeln(form: Form, achse: "x" | "y", pos: number, teilHoehe: number): Form {
   const sp = (v: number) => bereinigen(2 * pos - v);
-  if (form.typ === "kreis") {
+  if (form.typ === "kreis" || form.typ === "kugel" || form.typ === "kegel") {
     return achse === "x" ? { ...form, x: sp(form.x) } : { ...form, y: sp(form.y) };
+  }
+  if (form.typ === "ellipse") {
+    const [nx, ny] = achse === "x" ? [sp(form.x), form.y] : [form.x, sp(form.y)];
+    return { ...form, x: nx, y: ny, ...(form.winkel ? { winkel: bereinigen(-form.winkel) } : {}) };
   }
   if (form.typ === "polygon") {
     return { ...form, punkte: form.punkte.map(([x, y]) => (achse === "x" ? [sp(x), y] : [x, sp(y)]) as Punkt) };
@@ -710,6 +780,7 @@ export function masseSetzen(form: Form, feld: MassFeld, text: string): Form | nu
     return { ...form, b, t, ...(form.radius !== undefined ? { radius } : {}) };
   }
   if (form.typ === "kreis" && feld === "d") return { ...form, r: bereinigen(wert / 2) };
+  if (form.typ === "kugel" && feld === "d") return { ...form, r: bereinigen(wert / 2) };
   return null;
 }
 
@@ -746,7 +817,16 @@ export function gruppeSpiegeln(formen: Form[], indizes: number[], achse: "x" | "
 export function formEnthaelt(form: Form, p: Punkt): boolean {
   const eps = 1e-9;
   if (form.typ === "text") return false;
-  if (form.typ === "kreis") return Math.hypot(p[0] - form.x, p[1] - form.y) <= form.r + eps;
+  if (form.typ === "kreis" || form.typ === "kugel") return Math.hypot(p[0] - form.x, p[1] - form.y) <= form.r + eps;
+  if (form.typ === "kegel") return Math.hypot(p[0] - form.x, p[1] - form.y) <= Math.max(form.r, form.r2 ?? 0) + eps;
+  if (form.typ === "ellipse") {
+    const w = (-(form.winkel ?? 0) * Math.PI) / 180;
+    const dx = p[0] - form.x;
+    const dy = p[1] - form.y;
+    const lx = dx * Math.cos(w) - dy * Math.sin(w);
+    const ly = dx * Math.sin(w) + dy * Math.cos(w);
+    return (lx * lx) / (form.rx * form.rx) + (ly * ly) / (form.ry * form.ry) <= 1 + eps;
+  }
   if (form.typ === "rechteck") {
     const [mx, my] = [form.x + form.b / 2, form.y + form.t / 2];
     const w = (-(form.winkel ?? 0) * Math.PI) / 180;
