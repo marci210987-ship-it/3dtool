@@ -44,7 +44,7 @@ export interface Ergebnis {
     name?: string;
     ok: boolean;
     anzahl?: number;
-    dateien?: Array<{ id: string; stl?: string; fcstd?: string; ok?: boolean; platz?: Record<string, number | boolean> }>;
+    dateien?: Array<{ id: string; stl?: string; threemf?: string; step?: string; fcstd?: string; ok?: boolean; platz?: Record<string, number | boolean> }>;
   }>;
   montage?: { html?: string; pdf?: string; png?: string; svg?: string };
   stueckliste?: string;

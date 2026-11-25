@@ -590,7 +590,8 @@ def _bauraum_fehler(bbox) -> str:
 def baue_teil(teil: dict, out_dir: Path) -> dict:
     import FreeCAD as App
     import Mesh
-    from hausraster_fcstd import export_stl
+    from hausraster_fcstd import export_step, export_stl
+    from sidecar.cad_kernel.threemf import schreibe_3mf
     from sidecar.paths import HAUSRASTER_SRC
 
     shapes, meta = _shapes_fuer(teil)
@@ -603,6 +604,8 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
         info = _solid_info(shape)
         datei_id = teil["id"] if len(shapes) == 1 else "%s_%s" % (teil["id"], name)
         stl = out_dir / ("%s.stl" % datei_id)
+        threemf = out_dir / ("%s.3mf" % datei_id)
+        step = out_dir / ("%s.step" % datei_id)
         fcstd = out_dir / ("%s.FCStd" % datei_id)
         if not info["valid"] or info["solids"] != 1 or info["volume_mm3"] <= 1.0:
             fehler.append(
@@ -622,6 +625,9 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
             dateien.append({"id": datei_id, "name": name, "ok": False, "solid": info, "fehler": bauraum or soll_fehler})
             continue
         export_stl(shape, stl)
+        punkte_3mf, dreiecke_3mf = shape.tessellate(0.08)
+        schreibe_3mf(threemf, [(name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf)])
+        export_step(shape, step)
         if teil["rolle"] in ("eigen", "ersatzteil", "kabel", "gehaeuse"):
             from sidecar.druckpruefung_geom import druckhinweise
 
@@ -679,6 +685,8 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
                 "name": name,
                 "ok": ok,
                 "stl": str(stl),
+                "threemf": str(threemf),
+                "step": str(step),
                 "fcstd": str(fcstd),
                 "bytes_stl": stl.stat().st_size,
                 "bytes_fcstd": fcstd.stat().st_size,

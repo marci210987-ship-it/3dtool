@@ -15,13 +15,13 @@ def anwenden(formen, regeln):
             ids[f["fid"]] = f
     belegt = set()
     for r in regeln:
-        if r.get("art") not in ("mittig", "abstand", "gleich", "parallel"):
+        if r.get("art") not in ("mittig", "abstand", "randabstand", "gleich", "parallel"):
             raise ValueError("Unbekannte Skizzenbedingung.")
         if r.get("quelle") not in ids or r.get("ziel") not in ids:
             raise ValueError("Bezugsform fehlt.")
         if r["quelle"] == r["ziel"]:
             raise ValueError("Eine Form kann nicht ihr eigener Bezug sein.")
-        key = (r["ziel"], "lage" if r["art"] in ("mittig", "abstand") else r["art"])
+        key = (r["ziel"], "lage" if r["art"] in ("mittig", "abstand", "randabstand") else r["art"])
         if key in belegt:
             raise ValueError("Mehrere Bedingungen für dieselbe Eigenschaft.")
         belegt.add(key)
@@ -34,6 +34,15 @@ def anwenden(formen, regeln):
             return float(f["x"]) + float(f["b"]) / 2, float(f["y"]) + float(f["t"]) / 2
         raise ValueError("Bedingungen unterstützen Rechtecke und Kreise.")
 
+    def box(f):
+        if f["typ"] == "kreis":
+            x, y, r = float(f["x"]), float(f["y"]), float(f["r"])
+            return x - r, y - r, x + r, y + r
+        if f["typ"] == "rechteck":
+            x, y, b, t = float(f["x"]), float(f["y"]), float(f["b"]), float(f["t"])
+            return x, y, x + b, y + t
+        raise ValueError("Bedingungen unterstützen Rechtecke und Kreise.")
+
     def loese(fid):
         if fid in fertig:
             return
@@ -41,7 +50,7 @@ def anwenden(formen, regeln):
             raise ValueError("Kreisbezug in Skizzenbedingungen.")
         besucht.add(fid)
         z = ids[fid]
-        for r in sorted((r for r in regeln if r["ziel"] == fid), key=lambda r: r["art"] in ("mittig", "abstand")):
+        for r in sorted((r for r in regeln if r["ziel"] == fid), key=lambda r: r["art"] in ("mittig", "abstand", "randabstand")):
             loese(r["quelle"])
             q = ids[r["quelle"]]
             mitte(q), mitte(z)
@@ -58,6 +67,26 @@ def anwenden(formen, regeln):
                 if q["typ"] != "rechteck" or z["typ"] != "rechteck":
                     raise ValueError("Parallel benötigt zwei Rechtecke.")
                 z["winkel"] = q.get("winkel") or 0
+            elif r["art"] == "randabstand":
+                qx0, qy0, qx1, qy1 = box(q)
+                sx = r.get("seite_x") or "frei"
+                sy = r.get("seite_y") or "frei"
+                ax = float(r.get("abstand_x") or 0)
+                ay = float(r.get("abstand_y") or 0)
+                if not isfinite(ax) or not isfinite(ay):
+                    raise ValueError("Abstände müssen endliche Zahlen sein.")
+                if sx == "links":
+                    z["x"] = qx0 + ax
+                elif sx == "rechts":
+                    z["x"] = qx1 - ax - (float(z["b"]) if z["typ"] == "rechteck" else 0.0)
+                elif sx == "mitte":
+                    z["x"] = (qx0 + qx1) / 2.0 - (float(z["b"]) / 2.0 if z["typ"] == "rechteck" else 0.0)
+                if sy == "unten":
+                    z["y"] = qy0 + ay
+                elif sy == "oben":
+                    z["y"] = qy1 - ay - (float(z["t"]) if z["typ"] == "rechteck" else 0.0)
+                elif sy == "mitte":
+                    z["y"] = (qy0 + qy1) / 2.0 - (float(z["t"]) / 2.0 if z["typ"] == "rechteck" else 0.0)
             else:
                 dx, dy = (float(r.get("dx", 0)), float(r.get("dy", 0))) if r["art"] == "abstand" else (0, 0)
                 if not isfinite(dx) or not isfinite(dy):

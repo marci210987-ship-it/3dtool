@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## Unreleased (Phase 2 – `feature/phase-2-central-editor-and-kernel`)
+
+- Eigenteil-Editor zur zentralen Konstruktionsoberfläche ausgebaut: Schnell-Einfügen von Grundkörpern (Platte/Quader, Zylinder, Rohr/Ring) und Bohrungen direkt über Maße (`ui/src/grundkoerper.tsx`).
+- Dauerhafte **Randabstands-Bedingung (`randabstand`)** und 1-Klick-Zentrierung in Python und TypeScript ergänzt: Bohrungen und Elemente lassen sich ohne Koordinatenrechnen platzieren und wandern bei nachträglichen Maßänderungen automatisch mit.
+- **Vollbild-Zeichenfläche** (`Vollbild`-Umschalter) und direkte Durchmesser-Eingabe (`Ø mm`) ergänzt.
+- `sidecar/cad_kernel/`-Schnittstelle (`CadKernel`) sowie nativen **3MF-Export** (inkl. mm-Validierung) und **STEP-Export** in Worker, Sidecar und Ergebnisansicht integriert.
+- Live-UI-Konstruktionstest (`tests/e2e/phase2_konstruktion.spec.ts`) sowie Phase-2-Unit- und Exporttests (`146` Python-Tests, `110` Vitest-Tests) bestanden; Bericht unter `docs/PHASE_2_REPORT.md`.
+
 ## Unreleased (Phase 1 – `feature/phase-1-stabilization`)
 
 - `FreeCADSession`-Lifecycle bereinigt: Context-Manager, vollständiges Schließen aller Prozess-Pipes und Sockets (keine `ResourceWarning`s mehr), strukturierte Fehlertexte mit Worker-Logauszug bei Timeouts und Verbindungsabbrüchen.

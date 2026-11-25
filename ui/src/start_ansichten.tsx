@@ -175,6 +175,18 @@ export function ErgebnisAnsicht({
                 <a href={dateiUrl(d.stl)}>STL</a>
               </>
             )}
+            {d.threemf && (
+              <>
+                {" "}
+                <a href={dateiUrl(d.threemf)}>3MF</a>
+              </>
+            )}
+            {d.step && (
+              <>
+                {" "}
+                <a href={dateiUrl(d.step)}>STEP</a>
+              </>
+            )}
             {d.fcstd && (
               <>
                 {" "}

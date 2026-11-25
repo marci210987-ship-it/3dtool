@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { BedingungenPanel, bedingungenAnwenden, bedingungenBereinigen } from "./bedingungen";
+import { BedingungenPanel, bedingungenAnwenden, bedingungenBereinigen, type Bedingung, type RandSeiteX, type RandSeiteY } from "./bedingungen";
 import { Ansicht3D } from "./ansicht3d";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
+import { GrundkoerperLeiste } from "./grundkoerper";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
 import {
   aussenmass,
@@ -145,6 +146,11 @@ export function Zeichnen({
   const [textArt, setTextArt] = useState<"erhaben" | "vertieft">("erhaben");
   const [textTiefe, setTextTiefe] = useState(0.6);
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
+  const [vollbild, setVollbild] = useState(false);
+  const [randSeiteX, setRandSeiteX] = useState<RandSeiteX>("links");
+  const [randX, setRandX] = useState(10);
+  const [randSeiteY, setRandSeiteY] = useState<RandSeiteY>("unten");
+  const [randY, setRandY] = useState(10);
 
   const teil = teile.find((t) => t.id === aktivId) ?? teile[0] ?? null;
 
@@ -458,7 +464,7 @@ export function Zeichnen({
   const loecher = (teil?.formen ?? []).map((f, i) => ({ f, i })).filter((x) => x.f.loch);
 
   return (
-    <div className="zeichnen" data-testid="zeichnen">
+    <div className={vollbild ? "zeichnen vollbild" : "zeichnen"} data-testid="zeichnen">
       <aside className="teileliste">
         <h2>Teile</h2>
         <ul>
@@ -660,7 +666,18 @@ export function Zeichnen({
               {werkzeug === "polygon" && polyPunkte.length >= 3 && (
                 <button type="button" onClick={polygonFertig}>Fertig</button>
               )}
+              <button type="button" data-testid="vollbild-an" onClick={() => setVollbild((v) => !v)}>
+                {vollbild ? "Normalansicht" : "Vollbild"}
+              </button>
             </div>
+            <GrundkoerperLeiste
+              teil={teil}
+              onAnwenden={(neu, idx) => {
+                onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
+                setWerkzeug("wahl");
+                setAuswahl(idx);
+              }}
+            />
             <p className="leise">{WERKZEUGE.find((w) => w.id === werkzeug)?.hilfe}</p>
             <div style={{ position: "relative" }}>
             {masseEdit && (
@@ -697,7 +714,7 @@ export function Zeichnen({
               onPointerMove={bewegt}
               onPointerUp={hoch}
               onKeyDown={taste}
-              style={{ touchAction: "none", width: "100%", maxHeight: 560, background: "#fff", border: "1px solid #e4ddd0", borderRadius: 12 }}
+              style={{ touchAction: "none", width: "100%", maxHeight: vollbild ? "78vh" : "clamp(420px, 60vh, 720px)", background: "#fff", border: "1px solid #e4ddd0", borderRadius: 12 }}
             >
               <defs>
                 <mask id={`m${maskenId}`} maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
@@ -972,10 +989,69 @@ export function Zeichnen({
                 )}
                 {gewaehlt.typ === "kreis" && (
                   <>
+                    <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld label="Radius" wert={gewaehlt.r} onChange={(v) => setzeFeld(auswahl, { r: v })} />
                     <Zahlfeld label="Mitte x" wert={gewaehlt.x} onChange={(v) => setzeFeld(auswahl, { x: v })} />
                     <Zahlfeld label="Mitte y" wert={gewaehlt.y} onChange={(v) => setzeFeld(auswahl, { y: v })} />
-                    <Zahlfeld label="Radius" wert={gewaehlt.r} onChange={(v) => setzeFeld(auswahl, { r: v })} />
                   </>
+                )}
+                {(gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis") && (
+                  <div className="schnell-ausrichten" data-testid="schnell-ausrichten">
+                    <span className="leise">Dauerhaft an Bezugsform binden (folgt bei Maßänderung):</span>
+                    <div className="knopfzeile">
+                      <button
+                        type="button"
+                        data-testid="dauerhaft-mittig"
+                        disabled={!teil.formen.some((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"))}
+                        onClick={() => {
+                          const fMitId = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
+                          const ref = fMitId.find((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
+                          const ziel = fMitId[auswahl];
+                          if (!ref?.fid || !ziel?.fid) return;
+                          const rest = (teil.bedingungen || []).filter((r) => !(r.ziel === ziel.fid && (r.art === "mittig" || r.art === "abstand" || r.art === "randabstand")));
+                          aendereTeil((t) => ({ ...t, formen: fMitId, bedingungen: [...rest, { art: "mittig", quelle: ref.fid!, ziel: ziel.fid! }] }));
+                        }}
+                      >
+                        Dauerhaft mittig
+                      </button>
+                    </div>
+                    <div className="knopfzeile">
+                      <select data-testid="rand-seite-x" value={randSeiteX} onChange={(e) => setRandSeiteX(e.target.value as RandSeiteX)}>
+                        <option value="links">von links</option>
+                        <option value="rechts">von rechts</option>
+                        <option value="mitte">Mitte X</option>
+                        <option value="frei">X frei</option>
+                      </select>
+                      {randSeiteX !== "mitte" && randSeiteX !== "frei" && (
+                        <input data-testid="rand-x" size={4} inputMode="decimal" value={String(randX)} onChange={(e) => setRandX(Number(e.target.value.replace(",", ".")) || 0)} />
+                      )}
+                      <select data-testid="rand-seite-y" value={randSeiteY} onChange={(e) => setRandSeiteY(e.target.value as RandSeiteY)}>
+                        <option value="unten">von unten</option>
+                        <option value="oben">von oben</option>
+                        <option value="mitte">Mitte Y</option>
+                        <option value="frei">Y frei</option>
+                      </select>
+                      {randSeiteY !== "mitte" && randSeiteY !== "frei" && (
+                        <input data-testid="rand-y" size={4} inputMode="decimal" value={String(randY)} onChange={(e) => setRandY(Number(e.target.value.replace(",", ".")) || 0)} />
+                      )}
+                      <button
+                        type="button"
+                        data-testid="randabstand-anwenden"
+                        disabled={!teil.formen.some((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"))}
+                        onClick={() => {
+                          const fMitId = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
+                          const ref = fMitId.find((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
+                          const ziel = fMitId[auswahl];
+                          if (!ref?.fid || !ziel?.fid) return;
+                          const rest = (teil.bedingungen || []).filter((r) => !(r.ziel === ziel.fid && (r.art === "mittig" || r.art === "abstand" || r.art === "randabstand")));
+                          const regel: Bedingung = { art: "randabstand", quelle: ref.fid!, ziel: ziel.fid!, seite_x: randSeiteX, abstand_x: randX, seite_y: randSeiteY, abstand_y: randY };
+                          aendereTeil((t) => ({ ...t, formen: fMitId, bedingungen: [...rest, regel] }));
+                        }}
+                      >
+                        Randabstand setzen
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {gewaehlt.typ === "kreis" && gewaehlt.loch && <SchraubenPanel form={gewaehlt} onChange={(patch) => setzeFeld(auswahl, patch)} />}
                 {gewaehlt.typ === "kreis" && gewaehlt.loch && <SenkPanel form={gewaehlt} onChange={(patch) => setzeFeld(auswahl, patch)} />}

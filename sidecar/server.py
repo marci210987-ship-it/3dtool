@@ -102,7 +102,7 @@ def _verboten(handler: BaseHTTPRequestHandler):
 def _registrieren(ergebnis: dict):
     for teil in ergebnis.get("teile") or []:
         for datei in teil.get("dateien") or []:
-            for key in ("stl", "fcstd"):
+            for key in ("stl", "threemf", "step", "fcstd"):
                 if datei.get(key):
                     ERLAUBTE_DATEIEN.add(Path(datei[key]).resolve())
     montage = ergebnis.get("montage") or {}
@@ -203,6 +203,10 @@ class Handler(BaseHTTPRequestHandler):
             art = "application/octet-stream"
             if ziel.suffix.lower() == ".stl":
                 art = "model/stl"
+            elif ziel.suffix.lower() == ".3mf":
+                art = "model/3mf"
+            elif ziel.suffix.lower() == ".step":
+                art = "application/step"
             elif ziel.suffix.lower() == ".html":
                 art = "text/html; charset=utf-8"
             elif ziel.suffix.lower() == ".svg":
