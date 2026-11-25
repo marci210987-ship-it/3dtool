@@ -1,6 +1,6 @@
 # Startanleitung für den lokalen Praxistest (Windows)
 
-Diese Anleitung beschreibt den einfachen Start der aktuellen **Phase-2-Version** (`feature/phase-2-central-editor-and-kernel`) auf deinem Windows-PC.
+Diese Anleitung beschreibt den einfachen Start von **CAD Studio 1.1** (`feature/cad-studio-1.1-ux`) auf deinem Windows-PC.
 
 ---
 
@@ -48,11 +48,11 @@ Diese Anleitung beschreibt den einfachen Start der aktuellen **Phase-2-Version**
 
 ## 5. Stand der Phase-2-Anforderungen
 
-- **Vollständig umgesetzt & getestet:**
-  - Eigenteil-Editor als zentrale Oberfläche (Grundkörper per Maß, Bohrungen mittig oder per Randabstand ohne Koordinatenrechnen, direkte Durchmesser-Eingabe, Vollbild-Zeichenfläche, automatische Live-3D-Vorschau, mitwandernde Elemente bei Maßänderung).
-  - `CadKernel`-Schnittstelle sowie **3MF-** und **STEP-Export** zusätzlich zu STL/FCStd.
-  - Alle `146` Python-/FreeCAD-Tests, `110` Vitest-Tests, Produktionsbuild und Live-Playwright-UI-Test bestanden.
-- **Noch offen (bewusst für spätere Phasen / Hardware):**
-  - Eingebetteter CAD-Kern (`build123d`) ohne externes FreeCAD (erfordert Paketierung/Abstimmung).
-  - Interaktives 3D-Flächen-Picking direkt im 3D-Viewport (Phase 3/4).
+- **Vollständig umgesetzt & getestet (CAD Studio 1.1):**
+  - Eigenteil-Editor als zentrale Desktop-CAD-Workbench (Hell-/Dunkel-/System-Design, einklapp- & verstellbare Seitenleisten, verschiebbarer 2D/3D-Splitter, kein horizontales Scrollen).
+  - Grundkörper per Maß (`h_mm` & `z_mm` individuell je Körper), direkte 3D-Flächen- & Kantenauswahl mit Ansichtenwürfel, Lochkreis-Livevorschau & nachträgliche Bearbeitung.
+  - Validierte **3MF-**, **STL-**, **STEP-** und **FCStd-Exporte** inkl. **„In Bambu Studio öffnen“**.
+  - `150` Python-/FreeCAD-Tests (`1` übersprungen), `116` Vitest-Tests, Produktionsbuild und `32/32` Playwright-Tests bestanden.
+- **Noch offen / nicht lokal ausgeführt:**
   - Nativer Windows-Tauri-Desktop-Build auf diesem PC (`cargo` / Rust fehlt lokal).
+  - Physischer Testdruck neuer 1.1-Konstruktionen auf dem Bambu Lab P2S.

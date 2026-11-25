@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 1.1.0 – CAD Studio 1.1 (`feature/cad-studio-1.1-ux`)
+
+- **AP1 Höhen-Fix & Stabilität:** Individuelle Körperhöhe (`h_mm`) und Starthöhe (`z_mm`) werden beim Schnell-Einfügen für alle Grundkörper (`Platte/Quader`, `Zylinder`, `Rohr/Ring`, `Kugel`, `Kegel`, `Ellipse`) direkt gesetzt und nicht mehr durch `teil.hoehe_mm` überschrieben (Regressionstests: `ui/src/ap1_hoehe.test.tsx`, `tests/test_ap1_stabilitaet.py`).
+- **AP2/AP3 Designsystem & Profi-Workbench:** Einheitliche Desktop-CAD-Optik (`15px`-Basis, Hell-, Dunkel- und System-Design über `cadstudio_theme`), kompakte Status-Leiste im Header, gruppierte linke Werkzeugleiste (einklappbar & verstellbar), einklapp- und verstellbare Eigenschaftenleiste ohne horizontales Scrollen (`repeat(auto-fit, minmax(120px, 1fr))`), verschiebbarer 2D/3D-Splitter sowie vollflächige 3D-Ansicht (`flex: 1`).
+- **AP4/AP5 3D-Bedienung & Werkzeuge:** 3D-Flächen-Hover-Hervorhebung, erweiterter Ansichtenwürfel (`Schräg`, `Oben`, `Vorne`, `Hinten`, `Links`, `Rechts`), 3D-Bohrvorschau, Lochkreis-Diagramm mit gestricheltem Teilkreis in der 2D-Livevorschau, Überlappungs-/Überstandswarnung sowie nachträgliche Bearbeitung bestehender Lochkreise (`lochkreis_id`).
+- **AP6–AP8 Feature-Namen, Startseite & Exportdialog:** Manuelles Umbenennen von Formen (`form-name`), getrennte Projektverwaltung vs. Spezialgeneratoren auf der Startseite sowie moderner Exportdialog mit 3D-Vorschau, eingeklappten Technikdetails und prominenter „In Bambu Studio öffnen“-Aktion.
+- **AP9 Gesamtabnahme:** `tests/e2e/cad_studio_1_1_abnahme.spec.ts` (Montagewinkel `60×40×5` + `60×5×40`, Lochkreis-Bearbeitung, Layout-Matrix `1280×720` bis `2560×1440`, Hell/Dunkel-Theme), `19` Vitest-Dateien (`116` Tests), `150/151` Python/FreeCAD-Tests (`1` übersprungen), `32/32` Playwright-Tests bestanden.
+
 ## 1.0.0 – CAD Studio 1.0 (`feature/cad-studio-1.0`)
 
 - **Erweiterte 3D-Grundkörper & Skalierung (AP2):** `Kugel`, `Kegel / Kegelstumpf` und `Ellipse` in Frontend, Validierung (`sidecar/eigenteil.py`) und FreeCAD-Worker (`sidecar/fc_worker.py`) ergänzt; einheitliche Skalierungsfunktionen (`skalierenForm`, `×1,5` / `×0,5`).

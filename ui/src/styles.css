@@ -45,6 +45,15 @@ body { margin: 0; background: var(--flaeche); color: var(--tinte); }
 
 button, input, select { font: inherit; }
 
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+select {
+  background: var(--karte);
+  color: var(--tinte);
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  padding: 0.3rem 0.48rem;
+}
+
 button {
   border: 1px solid var(--linie);
   background: var(--karte);
@@ -196,7 +205,7 @@ h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
 
 .kachel:hover:not(:disabled) { border-color: #b7e7c8; }
 
-.kachel.vorbereitung { background: #eef0f3; color: var(--tinte-leise); box-shadow: none; }
+.kachel.vorbereitung { background: var(--panel-alt); color: var(--tinte-leise); box-shadow: none; }
 
 .kachel em {
   font-style: normal;
@@ -211,7 +220,8 @@ h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
   padding: 0.25rem;
   list-style: none;
   width: fit-content;
-  background: #e8eaed;
+  background: var(--panel-alt);
+  border: 1px solid var(--linie);
   border-radius: 999px;
   margin: 0 0 1.2rem;
 }
@@ -224,8 +234,8 @@ h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
 }
 
 .schritte .aktiv button {
-  background: #fff;
-  color: var(--navy);
+  background: var(--karte);
+  color: var(--tinte);
   box-shadow: 0 1px 2px rgba(15, 31, 58, 0.12);
   font-weight: 650;
 }
@@ -248,13 +258,13 @@ h2 { font-size: 1.05rem; margin: 0 0 0.6rem; }
   margin: 1rem 0 1.2rem;
 }
 
-label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.95rem; color: var(--navy); }
+label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; color: var(--tinte); }
 
 input, select {
   border: 1px solid var(--linie);
-  border-radius: 10px;
-  padding: 0.5rem 0.65rem;
-  background: #fff;
+  border-radius: 6px;
+  padding: 0.36rem 0.52rem;
+  background: var(--karte);
   color: var(--tinte);
 }
 
@@ -325,7 +335,7 @@ input, select {
 
 .vorschau { margin: 0.8rem 0; }
 
-.buehne { min-height: clamp(320px, 44vh, 560px); background: #e4e7eb; border-radius: var(--radius); border: 1px solid var(--linie); }
+.buehne { min-height: clamp(320px, 44vh, 560px); background: var(--panel-alt); border-radius: var(--radius); border: 1px solid var(--linie); }
 
 .kennzeichnung { font-size: 0.95rem; color: var(--tinte-leise); }
 
@@ -676,15 +686,16 @@ input, select {
 }
 
 .teileliste ul, .formliste { list-style: none; padding: 0; margin: 0; }
-.teileliste li button { width: 100%; text-align: left; margin-bottom: 0.35rem; }
-.werkzeuge button.aktiv, .teileliste li button.aktiv {
+.teileliste > ul li button { width: 100%; text-align: left; margin-bottom: 0.35rem; }
+.werkzeuge button.aktiv, .teileliste > ul li button.aktiv {
   background: var(--navy);
   color: #fff;
   border-color: var(--navy);
 }
 .werkzeuge { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-bottom: 0.5rem; }
-.formliste li { display: flex; gap: 0.25rem; margin-bottom: 0.28rem; align-items: center; }
+.formliste li { display: flex; gap: 0.22rem; margin-bottom: 0.28rem; align-items: center; }
 .formliste li button:first-child { flex: 1; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.formliste li button:not(:first-child) { width: auto; flex-shrink: 0; padding: 0.22rem 0.42rem; }
 .formliste li.aktiv button:first-child { background: var(--gruen-weich); border-color: var(--gruen); }
 
 .wunschliste summary, .muster summary { cursor: pointer; font-weight: 650; }

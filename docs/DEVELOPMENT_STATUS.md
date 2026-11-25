@@ -1,17 +1,15 @@
-# Entwicklungsstatus – CAD Studio 1.0
+# Entwicklungsstatus – CAD Studio 1.1
 
-**Aktiver Branch:** `feature/cad-studio-1.0`  
+**Aktiver Branch:** `feature/cad-studio-1.1-ux`  
 **Letzte Aktualisierung:** 25. November 2026
 
-## Abgeschlossene Arbeitspakete (AP1–AP6)
-- **AP1:** Branch-Setup (`feature/cad-studio-1.0`), technische Baseline und Status-Dokumentation (`DEVELOPMENT_STATUS.md`, `KNOWN_ISSUES.md`).
-- **AP2:** Erweiterte Grundkörper (`Kugel`, `Kegel / Kegelstumpf`, `Ellipse`), einheitliche Skalierung (`skalierenForm`) sowie zugehörige Python-/FreeCAD- und Vitest-Tests (`tests/test_ap2_primitives.py`, `ui/src/ap2_primitives.test.ts`).
-- **AP3:** Einheitliche Boolesche Operationen (`vereinigen`, `abziehen`, `schnittmenge`), erweitertes `BohrungPanel` (Durchgang, Sackloch, Senkung, Schraubenloch M3/M4/M5, Seitenflächen `vorne`/`hinten`/`links`/`rechts`), gleichmäßiges Verteilen (`gruppeVerteilen`) und kompakte Konstruktionshistorie.
-- **AP4:** Direkte Projektverwaltung (`💾 Speichern`) und Tastenkürzel in der CAD-Workbench sowie optionaler `open_bambu`-Endpunkt („In Bambu Studio öffnen“) in den Export-Ergebnissen.
-- **AP5:** 10-Objekte-E2E-Abnahmesuite (`tests/e2e/cad_studio_1_0_abnahme.spec.ts`), visuelle Screenshot-Prüfung (`1920×1080` und `1280×720`) sowie Fix der 2D-SVG-Maske (`y={cam.y0}`) und kompakter 1280×720-Darstellung.
-- **AP6:** Vollständige Gesamtabnahme aller automatisierten Testsuiten (Python/FreeCAD, Vitest, TypeScript/Vite Build, 29 Playwright-E2E-Tests) und Release-1.0-Dokumentation (`docs/RELEASE_1_0_REPORT.md`).
-
-## Technische Entscheidungen
-- **CAD-Kern:** FreeCAD 1.1.4 (`FreeCADCmd.exe` + OpenCASCADE) über `CadKernel`-Protokoll (`sidecar/cad_kernel/base.py`); bietet B-Rep-Geometrie, Fillets, Chamfers, Booleans (`Part.fuse`, `Part.cut`, `Part.common`), STEP-, STL- und FCStd-Export.
-- **3MF-Export:** Reiner Python-Exporter (`sidecar/cad_kernel/threemf.py`) mit `unit="millimeter"` ohne zusätzliche Abhängigkeiten.
-- **Desktop-Start unter Windows:** Da auf diesem Rechner kein Rust/MSVC (`cargo`) installiert ist, startet [CAD-Studio-Starten.bat](../CAD-Studio-Starten.bat) den Python-Sidecar und die Weboberfläche zuverlässig mit sauberem Prozess-Cleanup.
+## Abgeschlossene Arbeitspakete (CAD Studio 1.1: AP1–AP10)
+- **AP1:** Höhen-Bug beim Schnell-Einfügen behoben (`h_mm` & `z_mm` für alle Grundkörper in `ui/src/grundkoerper.tsx`), Regressionstests (`ui/src/ap1_hoehe.test.tsx`, `tests/test_ap1_stabilitaet.py`).
+- **AP2:** Einheitliches Desktop-CAD-Designsystem (`15px`, Hell-/Dunkel-/System-Theme mit Persistenz `cadstudio_theme`), kompakte Status-Leiste im Header.
+- **AP3:** Einklappbare und per Maus verstellbare linke Werkzeug- und rechte Eigenschaftenleiste (Breiten gespeichert), verschiebbarer 2D/3D-Splitter, responsive Formulargrids ohne horizontales Scrollen, vollflächige 3D-Bühne.
+- **AP4:** 3D-Flächen-Hover-Hervorhebung, Ansichtenwürfel (`Schräg`, `Oben`, `Vorne`, `Hinten`, `Links`, `Rechts`), 3D-Bohrvorschau, schärfere Kantenlinien.
+- **AP5:** Lochkreis-Livevorschau (gestrichelter Teilkreis in 2D), Erklärdiagramm, Überlappungs-/Überstandswarnung, nachträgliche Bearbeitung bestehender Lochkreise (`lochkreis_id`), `Abbrechen`-Knöpfe.
+- **AP6:** Manuelles Umbenennen von Formen (`form-name`), Reihenfolge-Steuerung (`↑`/`↓`), Abhängigkeits-Badges (`🔗`).
+- **AP7:** Startseite klar in CAD-Editor, Zuletzt geöffnete Projekte und Spezialgeneratoren gegliedert; kompakte Wiederherstellungsleiste.
+- **AP8:** Moderner Exportdialog mit 3D-Exportvorschau, eingeklappten Technik-Details und prominenter „In Bambu Studio öffnen“-Schaltfläche.
+- **AP9/AP10:** Vollständige automatisierte QA (`116` Vitest-Tests, `150` Python/FreeCAD-Tests + `1` übersprungen, `32` Playwright-Tests inkl. Layout-/Theme-Matrix) und `docs/RELEASE_1_1_REPORT.md`.

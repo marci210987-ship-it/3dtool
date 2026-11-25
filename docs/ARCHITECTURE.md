@@ -1,6 +1,6 @@
 # Architektur: CAD Studio
 
-**Stand:** CAD Studio 1.0 (`feature/cad-studio-1.0`)
+**Stand:** CAD Studio 1.1 (`feature/cad-studio-1.1-ux`)
 
 ---
 
