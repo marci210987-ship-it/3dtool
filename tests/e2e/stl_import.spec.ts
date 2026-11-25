@@ -160,4 +160,83 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("STL-Bereich bearbeiten: Schenkel gezielt um +6 mm verbreitern, Undo und Export", async ({ page }) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cad-stl-bereich-"));
+    const uPfad = path.join(tmpDir, "u_halter.stl");
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => [
+      [a, b, c],
+      [a, c, d],
+    ];
+    // Sauberes, geschlossenes Einzel-Mesh in U-Form (ohne innenliegende Trennflächen)
+    const H = 20;
+    const boden = (x0: number, y0: number, x1: number, y1: number) =>
+      quad([x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [x1, y0, 0]);
+    const deckel = (x0: number, y0: number, x1: number, y1: number) =>
+      quad([x0, y0, H], [x1, y0, H], [x1, y1, H], [x0, y1, H]);
+    const wand = (p0: number[], p1: number[]) =>
+      quad([p0[0], p0[1], 0], [p1[0], p1[1], 0], [p1[0], p1[1], H], [p0[0], p0[1], H]);
+    const kontur = [
+      [0, 0], [10, 0], [30, 0], [40, 0], [40, 10], [40, 50], [30, 50], [30, 10], [10, 10], [10, 50], [0, 50], [0, 10],
+    ];
+    const tris = [
+      ...boden(0, 0, 10, 10),
+      ...boden(10, 0, 30, 10),
+      ...boden(30, 0, 40, 10),
+      ...boden(0, 10, 10, 50),
+      ...boden(30, 10, 40, 50),
+      ...deckel(0, 0, 10, 10),
+      ...deckel(10, 0, 30, 10),
+      ...deckel(30, 0, 40, 10),
+      ...deckel(0, 10, 10, 50),
+      ...deckel(30, 10, 40, 50),
+      ...kontur.flatMap((p, i) => wand(p, kontur[(i + 1) % kontur.length])),
+    ];
+    const buf = Buffer.alloc(84 + tris.length * 50);
+    buf.write("U-Halter", 0, "ascii");
+    buf.writeUInt32LE(tris.length, 80);
+    let off = 84;
+    for (const [v0, v1, v2] of tris) {
+      buf.writeFloatLE(v0[0], off + 12); buf.writeFloatLE(v0[1], off + 16); buf.writeFloatLE(v0[2], off + 20);
+      buf.writeFloatLE(v1[0], off + 24); buf.writeFloatLE(v1[1], off + 28); buf.writeFloatLE(v1[2], off + 32);
+      buf.writeFloatLE(v2[0], off + 36); buf.writeFloatLE(v2[1], off + 40); buf.writeFloatLE(v2[2], off + 44);
+      off += 50;
+    }
+    fs.writeFileSync(uPfad, buf);
+
+    try {
+      await page.setViewportSize({ width: 1600, height: 960 });
+      await page.goto("/");
+      await page.getByTestId("neues-bauteil").click();
+
+      await page.locator("details summary", { hasText: /Import/i }).click();
+      await page.getByTestId("import-stl-datei").setInputFiles(uPfad);
+      await expect(page.getByTestId("teil-mass")).toContainText("40 × 50 × 20 mm");
+
+      await page.getByTestId("stl-bereich-toggle").click();
+      await page.getByTestId("stl-bereich-x0").fill("30");
+      await page.getByTestId("stl-bereich-x1").fill("40");
+      await page.getByTestId("stl-bereich-y0").fill("10");
+      await page.getByTestId("stl-bereich-y1").fill("50");
+      await page.getByTestId("stl-bereich-delta").fill("6");
+      await page.getByTestId("stl-bereich-anwenden").click();
+
+      await expect(page.getByTestId("teil-mass")).toContainText("46 × 50 × 20 mm");
+
+      // Undo stellt ursprüngliche Abmessung wieder her
+      await page.getByTestId("rueckgaengig").click();
+      await expect(page.getByTestId("teil-mass")).toContainText("40 × 50 × 20 mm");
+      await page.getByTestId("wiederholen").click();
+      await expect(page.getByTestId("teil-mass")).toContainText("46 × 50 × 20 mm");
+
+      if (FREECAD) {
+        await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+        await page.getByTestId("weiter-export").click();
+        await page.getByTestId("erzeugen").click();
+        await expect(page.getByText(/Alle Teile sind erzeugt/i)).toBeVisible({ timeout: 90000 });
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

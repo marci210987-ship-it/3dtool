@@ -164,6 +164,9 @@ export function Ansicht3D({
   onKanteKlick,
   bohrVorschau,
   onStatusInfo,
+  stlBereich,
+  stlBereichKlickAktiv = false,
+  onStlBereichPunkt,
 }: {
   projekt: unknown;
   teilIds?: string[];
@@ -190,6 +193,9 @@ export function Ansicht3D({
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
   onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number }) => void;
+  stlBereich?: { teilId: string; box: { min: [number, number, number]; max: [number, number, number] } } | null;
+  stlBereichKlickAktiv?: boolean;
+  onStlBereichPunkt?: (teilId: string, lokalPunkt: [number, number, number]) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const szene = useRef<{
@@ -206,6 +212,7 @@ export function Ansicht3D({
     messGruppe: THREE.Group;
     hoverGruppe: THREE.Group;
     vorschauGruppe: THREE.Group;
+    stlBereichGruppe: THREE.Group;
     ebene: THREE.Plane;
     zeichnen: () => void;
   } | null>(null);
@@ -256,6 +263,12 @@ export function Ansicht3D({
   onFlaecheRef.current = onFlaecheKlick;
   const onKanteRef = useRef(onKanteKlick);
   onKanteRef.current = onKanteKlick;
+  const stlBereichKlickRef = useRef(stlBereichKlickAktiv);
+  stlBereichKlickRef.current = stlBereichKlickAktiv;
+  const onStlBereichPunktRef = useRef(onStlBereichPunkt);
+  onStlBereichPunktRef.current = onStlBereichPunkt;
+  const aktivTeilIdRef = useRef(aktivTeilId);
+  aktivTeilIdRef.current = aktivTeilId;
   const transformZiehenRef = useRef(false);
   const gizmoWarAktivRef = useRef(false);
   const letzteKameraAuto = useRef(0);
@@ -333,6 +346,9 @@ export function Ansicht3D({
     const vorschauGruppe = new THREE.Group();
     vorschauGruppe.rotation.x = -Math.PI / 2;
     scene.add(vorschauGruppe);
+    const stlBereichGruppe = new THREE.Group();
+    stlBereichGruppe.rotation.x = -Math.PI / 2;
+    scene.add(stlBereichGruppe);
     const transformAnker = new THREE.Group();
     transformAnker.rotation.x = -Math.PI / 2;
     scene.add(transformAnker);
@@ -425,7 +441,7 @@ export function Ansicht3D({
       }
     });
 
-    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, ebene, zeichnen };
+    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, ebene, zeichnen };
     const beobachter = new ResizeObserver(() => {
       const b = el.clientWidth || 600;
       const aktHoehe = Math.max(120, el.clientHeight || hoehe);
@@ -945,6 +961,38 @@ export function Ansicht3D({
         return;
       }
 
+      // 3b. STL-Bereich per Klick markieren
+      if (stlBereichKlickRef.current && onStlBereichPunktRef.current) {
+        const treffer = strahl
+          .intersectObjects(sichtbareNetze, true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        if (treffer) {
+          const tObj = teileRef.current?.find((t) => t.id === aktivTeilIdRef.current && Boolean(t.mesh_stl));
+          if (tObj && tObj.mesh_stl) {
+            const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], 0);
+            let lx = modellPunkt[0] - (tObj.x_mm ?? 0);
+            let ly = modellPunkt[1] - (tObj.y_mm ?? 0);
+            const lz = Math.max(0, modellPunkt[2] - (tObj.z_mm ?? 0));
+            const gd = tObj.drehung ?? 0;
+            if (gd % 360 !== 0) {
+              const mb = meshStlBox(tObj);
+              if (mb) {
+                const cx = (mb[0] + mb[3]) / 2;
+                const cy = (mb[1] + mb[4]) / 2;
+                const rad = (-gd * Math.PI) / 180;
+                const rx = (lx - cx) * Math.cos(rad) - (ly - cy) * Math.sin(rad) + cx;
+                const ry = (lx - cx) * Math.sin(rad) + (ly - cy) * Math.cos(rad) + cy;
+                lx = rx;
+                ly = ry;
+              }
+            }
+            onStlBereichPunktRef.current(tObj.id, [bereinigen(lx), bereinigen(ly), bereinigen(lz)]);
+            return;
+          }
+        }
+      }
+
       // 4. Auswahl / Verschieben / Drehen: einzelnen Grundkörper wählen (Strg+Klick für Mehrfachauswahl) oder Auswahl aufheben
       if (onZielWaehlenRef.current || onFormWaehlenRef.current) {
         const multi = e.ctrlKey || e.metaKey || e.shiftKey;
@@ -1133,6 +1181,51 @@ export function Ansicht3D({
     s.vorschauGruppe.add(zyl);
     s.zeichnen();
   }, [bohrVorschau, offen]);
+
+  useEffect(() => {
+    const s = szene.current;
+    if (!s) return;
+    s.stlBereichGruppe.traverse((o) => {
+      const m = o as THREE.Mesh | THREE.LineSegments;
+      if (m.geometry) m.geometry.dispose();
+      const mat = m.material;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else if (mat) mat.dispose();
+    });
+    s.stlBereichGruppe.clear();
+    if (!stlBereich) {
+      s.zeichnen();
+      return;
+    }
+    const tObj = (teile ?? []).find((t) => t.id === stlBereich.teilId);
+    if (!tObj) {
+      s.zeichnen();
+      return;
+    }
+    const { min, max } = stlBereich.box;
+    const bx = Math.max(0.4, Math.abs(max[0] - min[0]));
+    const by = Math.max(0.4, Math.abs(max[1] - min[1]));
+    const bz = Math.max(0.4, Math.abs(max[2] - min[2]));
+    const geo = new THREE.BoxGeometry(bx, by, bz);
+    const lokalMitte: [number, number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+    const { mitte, rotZ } = teilFormWeltPunkt(tObj, { typ: "rechteck", x: min[0], y: min[1], b: bx, t: by, z_mm: min[2], h_mm: bz, loch: false }, lokalMitte);
+    const fuellung = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.22, depthTest: false }),
+    );
+    fuellung.position.set(mitte[0], mitte[1], mitte[2]);
+    fuellung.rotation.z = rotZ;
+    fuellung.renderOrder = 9;
+    const rahmen = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geo, 15),
+      new THREE.LineBasicMaterial({ color: 0xd97706, depthTest: false }),
+    );
+    rahmen.position.copy(fuellung.position);
+    rahmen.rotation.z = rotZ;
+    rahmen.renderOrder = 10;
+    s.stlBereichGruppe.add(fuellung, rahmen);
+    s.zeichnen();
+  }, [stlBereich, teile, offen]);
 
   useEffect(() => {
     const s = szene.current;

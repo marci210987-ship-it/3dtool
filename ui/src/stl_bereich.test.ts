@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import { leseStlBuffer } from "./stl_import";
+import { stlBereichStrecken } from "./stl_bereich";
+
+function baueQuaderDreiecke(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) {
+  return [
+    [[x0, y0, z0], [x1, y1, z0], [x1, y0, z0]], [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
+    [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1]], [[x0, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+    [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1]], [[x0, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+    [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [[x1, y0, z0], [x1, y1, z1], [x1, y0, z1]],
+    [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1]], [[x1, y1, z0], [x0, y1, z1], [x1, y1, z1]],
+    [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1]], [[x0, y1, z0], [x0, y0, z1], [x0, y1, z1]],
+  ];
+}
+
+function schreibeTestStl(tris: number[][][]): ArrayBuffer {
+  const buf = new ArrayBuffer(84 + tris.length * 50);
+  const view = new DataView(buf);
+  view.setUint32(80, tris.length, true);
+  let off = 84;
+  for (const [a, b, c] of tris) {
+    view.setFloat32(off + 12, a[0], true); view.setFloat32(off + 16, a[1], true); view.setFloat32(off + 20, a[2], true);
+    view.setFloat32(off + 24, b[0], true); view.setFloat32(off + 28, b[1], true); view.setFloat32(off + 32, b[2], true);
+    view.setFloat32(off + 36, c[0], true); view.setFloat32(off + 40, c[1], true); view.setFloat32(off + 44, c[2], true);
+    off += 50;
+  }
+  return buf;
+}
+
+describe("stlBereichStrecken", () => {
+  it("verbreitert nur den gewählten Schenkel in +X und lässt den anderen Schenkel unverändert", () => {
+    // Geschlossenes Einzel-Mesh in U-Form (ohne innenliegende Trennflächen)
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => [
+      [a, b, c],
+      [a, c, d],
+    ];
+    const H = 20;
+    const boden = (x0: number, y0: number, x1: number, y1: number) =>
+      quad([x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [x1, y0, 0]);
+    const deckel = (x0: number, y0: number, x1: number, y1: number) =>
+      quad([x0, y0, H], [x1, y0, H], [x1, y1, H], [x0, y1, H]);
+    const wand = (p0: number[], p1: number[]) =>
+      quad([p0[0], p0[1], 0], [p1[0], p1[1], 0], [p1[0], p1[1], H], [p0[0], p0[1], H]);
+    const kontur = [
+      [0, 0], [10, 0], [30, 0], [40, 0], [40, 10], [40, 50], [30, 50], [30, 10], [10, 10], [10, 50], [0, 50], [0, 10],
+    ];
+    const tris = [
+      ...boden(0, 0, 10, 10),
+      ...boden(10, 0, 30, 10),
+      ...boden(30, 0, 40, 10),
+      ...boden(0, 10, 10, 50),
+      ...boden(30, 10, 40, 50),
+      ...deckel(0, 0, 10, 10),
+      ...deckel(10, 0, 30, 10),
+      ...deckel(30, 0, 40, 10),
+      ...deckel(0, 10, 10, 50),
+      ...deckel(30, 10, 40, 50),
+      ...kontur.flatMap((p, i) => wand(p, kontur[(i + 1) % kontur.length])),
+    ];
+    const stl = leseStlBuffer(schreibeTestStl(tris), "u_halter.stl");
+
+    // Nur den rechten Schenkel [30..40, 10..50, 0..20] um +6 mm in +X verbreitern
+    const res = stlBereichStrecken(
+      stl,
+      { min: [30, 10, 0], max: [40, 50, 20] },
+      "x",
+      1,
+      6,
+    );
+
+    expect(res.verschobenBasis).toEqual([0, 0, 0]);
+    expect(res.meshStl.bbox_mm[0]).toBeCloseTo(0, 3);
+    expect(res.meshStl.bbox_mm[3]).toBeCloseTo(46, 3);
+    expect(res.meshStl.bbox_mm[4]).toBeCloseTo(50, 3);
+    expect(res.meshStl.bbox_mm[5]).toBeCloseTo(20, 3);
+    expect(res.meshStl.dreiecke).toBeGreaterThan(stl.dreiecke);
+
+    // Prüfen, dass jede gerichtete Kante genau eine Gegenkante hat (wasserdichtes Manifold)
+    const raw = atob(res.meshStl.stl_b64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const view = new DataView(bytes.buffer);
+    const n = view.getUint32(80, true);
+    const key = (x: number, y: number, z: number) => `${Math.round(x * 100)}_${Math.round(y * 100)}_${Math.round(z * 100)}`;
+    const kanten = new Map<string, number>();
+    for (let i = 0; i < n; i++) {
+      const off = 84 + i * 50;
+      const p = [0, 1, 2].map((k) =>
+        key(view.getFloat32(off + 12 + k * 12, true), view.getFloat32(off + 16 + k * 12, true), view.getFloat32(off + 20 + k * 12, true)),
+      );
+      for (let k = 0; k < 3; k++) {
+        const e = `${p[k]}>${p[(k + 1) % 3]}`;
+        kanten.set(e, (kanten.get(e) ?? 0) + 1);
+      }
+    }
+    const offene: string[] = [];
+    for (const [e, cnt] of kanten) {
+      const [a, b] = e.split(">");
+      if (kanten.get(`${b}>${a}`) !== cnt) offene.push(`${e} (${cnt} vs ${kanten.get(`${b}>${a}`) ?? 0})`);
+    }
+    expect(offene).toEqual([]);
+  });
+
+  it("kompensiert bei Erweiterung nach -X die globale Basisposition", () => {
+    const stl = leseStlBuffer(schreibeTestStl(baueQuaderDreiecke(0, 0, 0, 20, 20, 10)), "quader.stl");
+    const res = stlBereichStrecken(
+      stl,
+      { min: [0, 0, 0], max: [20, 20, 10] },
+      "x",
+      -1,
+      5,
+    );
+    expect(res.verschobenBasis).toEqual([-5, 0, 0]);
+    expect(res.meshStl.bbox_mm[3]).toBeCloseTo(25, 3);
+  });
+});
