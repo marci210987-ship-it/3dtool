@@ -94,7 +94,7 @@ import {
   verschieben,
 } from "./zeichnen";
 
-type Werkzeug = "wahl" | "verschieben" | "drehen" | "rechteck" | "kreis" | "bohrung" | "lochkreis" | "langloch" | "polygon" | "text";
+type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "lochkreis" | "langloch" | "polygon" | "text";
 type AnsichtModus = "split" | "2d" | "3d";
 
 interface Entwurf {
@@ -218,8 +218,6 @@ export function Zeichnen({
   const [erweitertOffen, setErweitertOffen] = useState(false);
   const [bohrVorgabe, setBohrVorgabe] = useState<{ flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null>(null);
   const [lochkreisVorschau, setLochkreisVorschau] = useState<LochkreisVorschau | null>(null);
-  const [stlBereichOffen, setStlBereichOffen] = useState(false);
-  const [stlBereichKlick, setStlBereichKlick] = useState(false);
   const [stlBereichBox, setStlBereichBox] = useState<StlBereichBox | null>(null);
   const [stlBereichRichtung, setStlBereichRichtung] = useState<"+x" | "-x" | "+y" | "-y" | "+z" | "-z">("+x");
   const [stlBereichDelta, setStlBereichDelta] = useState(5);
@@ -285,6 +283,13 @@ export function Zeichnen({
   }
 
   const teil = teile.find((t) => t.id === aktivId) ?? teile[0] ?? null;
+
+  useEffect(() => {
+    if (werkzeug === "stl_bereich" && !teil?.mesh_stl) {
+      setWerkzeug("wahl");
+      setStlBereichBox(null);
+    }
+  }, [werkzeug, teil?.mesh_stl]);
 
   // Verlauf für Rückgängig/Wiederholen: ganze Teilelisten als Schnappschüsse.
   const vergangen = useRef<Eigenteil[][]>([]);
@@ -997,6 +1002,32 @@ export function Zeichnen({
           >
             <IconDuplizieren size={17} /><span>Duplizieren</span>
           </button>
+          {teil?.mesh_stl && (
+            <button
+              type="button"
+              className={`toolbar-icon-btn${werkzeug === "stl_bereich" ? " aktiv" : ""}`}
+              data-testid="werkzeug-stl_bereich"
+              title="Einen Bereich des STL-Modells in 3D auswählen und verbreitern/verlängern"
+              onClick={() => {
+                if (werkzeug === "stl_bereich") {
+                  setStlBereichBox(null);
+                  setWerkzeug("wahl");
+                } else {
+                  const mb = meshStlBox(teil);
+                  if (mb) {
+                    setStlBereichBox({
+                      min: [bereinigen(mb[3] * 0.65), 0, 0],
+                      max: [bereinigen(mb[3]), bereinigen(mb[4]), bereinigen(mb[5])],
+                    });
+                  }
+                  setWerkzeug("stl_bereich");
+                  abbrechen();
+                }
+              }}
+            >
+              <span>Bereich bearbeiten</span>
+            </button>
+          )}
         </div>
         <div className="toolbar-gruppe" role="group" aria-label="Konstruktionswerkzeuge">
           {[
@@ -1941,8 +1972,12 @@ export function Zeichnen({
                     setWerkzeug("wahl");
                     setErweitertOffen(true);
                   }}
-                  stlBereich={stlBereichOffen && teil.mesh_stl && stlBereichBox ? { teilId: teil.id, box: stlBereichBox } : null}
-                  stlBereichKlickAktiv={stlBereichOffen && stlBereichKlick && Boolean(teil.mesh_stl)}
+                  stlBereich={
+                    werkzeug === "stl_bereich" && teil.mesh_stl && stlBereichBox
+                      ? { teilId: teil.id, box: stlBereichBox, richtung: stlBereichRichtung, deltaMm: stlBereichDelta }
+                      : null
+                  }
+                  stlBereichKlickAktiv={werkzeug === "stl_bereich" && Boolean(teil.mesh_stl)}
                   onStlBereichPunkt={(tid, [lx, ly, lz]) => {
                     const tObj = teile.find((x) => x.id === tid);
                     const mb = tObj ? meshStlBox(tObj) : null;
@@ -2002,7 +2037,144 @@ export function Zeichnen({
                 onAbbrechen={() => setWerkzeug("wahl")}
               />
             )}
-            {!gewaehlt && !gruppeAktiv && auswahlTeile.length <= 1 && fremdZiele.length <= 1 && werkzeug !== "bohrung" && werkzeug !== "lochkreis" && (
+            {werkzeug === "stl_bereich" && teil.mesh_stl && stlBereichBox && (() => {
+              const achse = stlBereichRichtung.slice(1) as StlAchse;
+              const richtung = stlBereichRichtung.startsWith("-") ? -1 : 1;
+              const ai = achse === "x" ? 0 : achse === "y" ? 1 : 2;
+              const richtungText = {
+                "+x": "nach rechts (+X)",
+                "-x": "nach links (-X)",
+                "+y": "nach hinten (+Y)",
+                "-y": "nach vorne (-Y)",
+                "+z": "nach oben (+Z)",
+                "-z": "nach unten (-Z)",
+              }[stlBereichRichtung];
+              const mb = meshStlBox(teil);
+              const altB = mb ? bereinigen(mb[3] - mb[0]) : 0;
+              const altT = mb ? bereinigen(mb[4] - mb[1]) : 0;
+              const altH = mb ? bereinigen(mb[5] - mb[2]) : 0;
+              const neuB = ai === 0 ? bereinigen(Math.max(0.4, altB + stlBereichDelta)) : altB;
+              const neuT = ai === 1 ? bereinigen(Math.max(0.4, altT + stlBereichDelta)) : altT;
+              const neuH = ai === 2 ? bereinigen(Math.max(0.4, altH + stlBereichDelta)) : altH;
+              const beendenOhneAenderung = () => {
+                setStlBereichBox(null);
+                setWerkzeug("wahl");
+              };
+              return (
+                <div className="prop-gruppe" data-testid="stl-bereich-panel">
+                  <div className="baum-kopf-zeile" style={{ gridColumn: "1 / -1" }}>
+                    <h2>Bereich bearbeiten</h2>
+                    <button type="button" className="mini-knopf" data-testid="stl-bereich-beenden" onClick={beendenOhneAenderung}>
+                      Beenden
+                    </button>
+                  </div>
+                  <p className="leise" style={{ gridColumn: "1 / -1" }}>
+                    Klicken Sie in der 3D-Ansicht auf den gewünschten Modellbereich (z. B. einen Schenkel), wählen Sie Richtung und Maß in mm.
+                  </p>
+                  <label>
+                    Richtung
+                    <select
+                      data-testid="stl-bereich-richtung"
+                      value={stlBereichRichtung}
+                      onChange={(e) => setStlBereichRichtung(e.target.value as typeof stlBereichRichtung)}
+                    >
+                      <option value="+x">+X (nach rechts)</option>
+                      <option value="-x">-X (nach links)</option>
+                      <option value="+y">+Y (nach hinten)</option>
+                      <option value="-y">-Y (nach vorne)</option>
+                      <option value="+z">+Z (nach oben)</option>
+                      <option value="-z">-Z (nach unten)</option>
+                    </select>
+                  </label>
+                  <Zahlfeld
+                    label="Änderung (mm)"
+                    wert={stlBereichDelta}
+                    testid="stl-bereich-delta"
+                    onChange={(v) => setStlBereichDelta(v)}
+                  />
+                  <div className="hinweis" data-testid="stl-bereich-vorschau" style={{ gridColumn: "1 / -1" }}>
+                    <strong>Vorschau:</strong>{" "}
+                    {achse.toUpperCase()}-Bereich {stlBereichBox.min[ai]}–{stlBereichBox.max[ai]} mm wird um{" "}
+                    {stlBereichDelta >= 0 ? `+${stlBereichDelta}` : stlBereichDelta} mm {richtungText} verändert →{" "}
+                    neue Größe <strong>{neuB} × {neuT} × {neuH} mm</strong> (grün in 3D markiert).
+                  </div>
+                  <details className="erweitert-box" data-testid="stl-bereich-erweitert" style={{ gridColumn: "1 / -1" }}>
+                    <summary>Erweiterte Einstellungen (X/Y/Z-Koordinaten)</summary>
+                    <Zahlfeld
+                      label="X von (mm)"
+                      wert={stlBereichBox.min[0]}
+                      testid="stl-bereich-x0"
+                      onChange={(v) => setStlBereichBox((b) => (b ? { ...b, min: [Math.max(0, v), b.min[1], b.min[2]] } : b))}
+                    />
+                    <Zahlfeld
+                      label="X bis (mm)"
+                      wert={stlBereichBox.max[0]}
+                      testid="stl-bereich-x1"
+                      onChange={(v) => setStlBereichBox((b) => (b ? { ...b, max: [Math.max(0, v), b.max[1], b.max[2]] } : b))}
+                    />
+                    <Zahlfeld
+                      label="Y von (mm)"
+                      wert={stlBereichBox.min[1]}
+                      testid="stl-bereich-y0"
+                      onChange={(v) => setStlBereichBox((b) => (b ? { ...b, min: [b.min[0], Math.max(0, v), b.min[2]] } : b))}
+                    />
+                    <Zahlfeld
+                      label="Y bis (mm)"
+                      wert={stlBereichBox.max[1]}
+                      testid="stl-bereich-y1"
+                      onChange={(v) => setStlBereichBox((b) => (b ? { ...b, max: [b.max[0], Math.max(0, v), b.max[2]] } : b))}
+                    />
+                    <Zahlfeld
+                      label="Z von (mm)"
+                      wert={stlBereichBox.min[2]}
+                      testid="stl-bereich-z0"
+                      onChange={(v) => setStlBereichBox((b) => (b ? { ...b, min: [b.min[0], b.min[1], Math.max(0, v)] } : b))}
+                    />
+                    <Zahlfeld
+                      label="Z bis (mm)"
+                      wert={stlBereichBox.max[2]}
+                      testid="stl-bereich-z1"
+                      onChange={(v) => setStlBereichBox((b) => (b ? { ...b, max: [b.max[0], b.max[1], Math.max(0, v)] } : b))}
+                    />
+                  </details>
+                  <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                    <button
+                      type="button"
+                      className="primaer"
+                      data-testid="stl-bereich-anwenden"
+                      disabled={!stlBereichDelta || Math.abs(stlBereichDelta) < 0.1}
+                      onClick={() => {
+                        if (!teil.mesh_stl || !stlBereichBox) return;
+                        const { meshStl: neuStl, verschobenBasis } = stlBereichStrecken(
+                          teil.mesh_stl,
+                          stlBereichBox,
+                          achse,
+                          richtung,
+                          stlBereichDelta,
+                        );
+                        aendereTeil((t) => ({
+                          ...t,
+                          x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
+                          y_mm: bereinigen((t.y_mm ?? 0) + verschobenBasis[1]),
+                          z_mm: Math.max(0, bereinigen((t.z_mm ?? 0) + verschobenBasis[2])),
+                          hoehe_mm: bereinigen(Math.max(0.4, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
+                          mesh_stl: neuStl,
+                        }));
+                        const neuMax = [...stlBereichBox.max] as [number, number, number];
+                        neuMax[ai] = bereinigen(Math.max(stlBereichBox.min[ai] + 0.4, neuMax[ai] + stlBereichDelta));
+                        setStlBereichBox({ ...stlBereichBox, max: neuMax });
+                      }}
+                    >
+                      Übernehmen
+                    </button>
+                    <button type="button" data-testid="stl-bereich-abbrechen" onClick={beendenOhneAenderung}>
+                      Abbrechen
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+            {!gewaehlt && !gruppeAktiv && auswahlTeile.length <= 1 && fremdZiele.length <= 1 && werkzeug !== "bohrung" && werkzeug !== "lochkreis" && werkzeug !== "stl_bereich" && (
               <>
                 <h2>Bauteil-Eigenschaften</h2>
                 <label>
@@ -2056,135 +2228,27 @@ export function Zeichnen({
                         </button>
                       </div>
                     </div>
-                    <div className="prop-gruppe" data-testid="stl-bereich-panel">
+                    <div className="prop-gruppe">
                       <p className="prop-titel">STL-Bereich gezielt bearbeiten</p>
                       <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
                         <button
                           type="button"
                           data-testid="stl-bereich-toggle"
                           onClick={() => {
-                            if (!stlBereichOffen) {
-                              const mb = meshStlBox(teil);
-                              if (mb) {
-                                setStlBereichBox({
-                                  min: [bereinigen(mb[3] * 0.65), 0, 0],
-                                  max: [bereinigen(mb[3]), bereinigen(mb[4]), bereinigen(mb[5])],
-                                });
-                              }
-                              setStlBereichOffen(true);
-                            } else {
-                              setStlBereichOffen(false);
-                              setStlBereichKlick(false);
+                            const mb = meshStlBox(teil);
+                            if (mb) {
+                              setStlBereichBox({
+                                min: [bereinigen(mb[3] * 0.65), 0, 0],
+                                max: [bereinigen(mb[3]), bereinigen(mb[4]), bereinigen(mb[5])],
+                              });
                             }
+                            setWerkzeug("stl_bereich");
+                            abbrechen();
                           }}
                         >
-                          {stlBereichOffen ? "Bereich ausblenden" : "Bereich bearbeiten"}
+                          Bereich bearbeiten
                         </button>
                       </div>
-                      {stlBereichOffen && stlBereichBox && (
-                        <>
-                          <label className="check" style={{ gridColumn: "1 / -1" }}>
-                            <input
-                              type="checkbox"
-                              data-testid="stl-bereich-klick"
-                              checked={stlBereichKlick}
-                              onChange={(e) => setStlBereichKlick(e.target.checked)}
-                            />
-                            Bereich per 3D-Klick setzen
-                          </label>
-                          <Zahlfeld
-                            label="X von (mm)"
-                            wert={stlBereichBox.min[0]}
-                            testid="stl-bereich-x0"
-                            onChange={(v) => setStlBereichBox((b) => (b ? { ...b, min: [Math.max(0, v), b.min[1], b.min[2]] } : b))}
-                          />
-                          <Zahlfeld
-                            label="X bis (mm)"
-                            wert={stlBereichBox.max[0]}
-                            testid="stl-bereich-x1"
-                            onChange={(v) => setStlBereichBox((b) => (b ? { ...b, max: [Math.max(0, v), b.max[1], b.max[2]] } : b))}
-                          />
-                          <Zahlfeld
-                            label="Y von (mm)"
-                            wert={stlBereichBox.min[1]}
-                            testid="stl-bereich-y0"
-                            onChange={(v) => setStlBereichBox((b) => (b ? { ...b, min: [b.min[0], Math.max(0, v), b.min[2]] } : b))}
-                          />
-                          <Zahlfeld
-                            label="Y bis (mm)"
-                            wert={stlBereichBox.max[1]}
-                            testid="stl-bereich-y1"
-                            onChange={(v) => setStlBereichBox((b) => (b ? { ...b, max: [b.max[0], Math.max(0, v), b.max[2]] } : b))}
-                          />
-                          <Zahlfeld
-                            label="Z von (mm)"
-                            wert={stlBereichBox.min[2]}
-                            testid="stl-bereich-z0"
-                            onChange={(v) => setStlBereichBox((b) => (b ? { ...b, min: [b.min[0], b.min[1], Math.max(0, v)] } : b))}
-                          />
-                          <Zahlfeld
-                            label="Z bis (mm)"
-                            wert={stlBereichBox.max[2]}
-                            testid="stl-bereich-z1"
-                            onChange={(v) => setStlBereichBox((b) => (b ? { ...b, max: [b.max[0], b.max[1], Math.max(0, v)] } : b))}
-                          />
-                          <label>
-                            Richtung
-                            <select
-                              data-testid="stl-bereich-richtung"
-                              value={stlBereichRichtung}
-                              onChange={(e) => setStlBereichRichtung(e.target.value as typeof stlBereichRichtung)}
-                            >
-                              <option value="+x">+X (nach rechts)</option>
-                              <option value="-x">-X (nach links)</option>
-                              <option value="+y">+Y (nach hinten)</option>
-                              <option value="-y">-Y (nach vorne)</option>
-                              <option value="+z">+Z (nach oben)</option>
-                              <option value="-z">-Z (nach unten)</option>
-                            </select>
-                          </label>
-                          <Zahlfeld
-                            label="Änderung (mm)"
-                            wert={stlBereichDelta}
-                            testid="stl-bereich-delta"
-                            onChange={(v) => setStlBereichDelta(v)}
-                          />
-                          <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
-                            <button
-                              type="button"
-                              className="primaer"
-                              data-testid="stl-bereich-anwenden"
-                              disabled={!stlBereichDelta || Math.abs(stlBereichDelta) < 0.1}
-                              onClick={() => {
-                                if (!teil.mesh_stl || !stlBereichBox) return;
-                                const achse = stlBereichRichtung.slice(1) as StlAchse;
-                                const richtung = stlBereichRichtung.startsWith("-") ? -1 : 1;
-                                const { meshStl: neuStl, verschobenBasis } = stlBereichStrecken(
-                                  teil.mesh_stl,
-                                  stlBereichBox,
-                                  achse,
-                                  richtung,
-                                  stlBereichDelta,
-                                );
-                                aendereTeil((t) => ({
-                                  ...t,
-                                  x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
-                                  y_mm: bereinigen((t.y_mm ?? 0) + verschobenBasis[1]),
-                                  z_mm: Math.max(0, bereinigen((t.z_mm ?? 0) + verschobenBasis[2])),
-                                  hoehe_mm: bereinigen(Math.max(0.4, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
-                                  mesh_stl: neuStl,
-                                }));
-                                const ai = achse === "x" ? 0 : achse === "y" ? 1 : 2;
-                                const neuMax = [...stlBereichBox.max] as [number, number, number];
-                                neuMax[ai] = bereinigen(Math.max(stlBereichBox.min[ai] + 0.4, neuMax[ai] + stlBereichDelta));
-                                setStlBereichBox({ ...stlBereichBox, max: neuMax });
-                              }}
-                            >
-                              Bereich anwenden
-                            </button>
-                          </div>
-                        </>
-                      )}
                     </div>
                     <p className="leise" data-testid="stl-hinweis">
                       Importiertes STL-Dreiecksnetz: Auswählen, Verschieben, Drehen, Skalieren und Duplizieren sind verfügbar. 2D-Formen, Bohrungen und Kantenfasen gelten nur für selbst konstruierte Bauteile.

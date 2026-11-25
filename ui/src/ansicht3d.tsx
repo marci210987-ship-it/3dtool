@@ -193,7 +193,12 @@ export function Ansicht3D({
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
   onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number }) => void;
-  stlBereich?: { teilId: string; box: { min: [number, number, number]; max: [number, number, number] } } | null;
+  stlBereich?: {
+    teilId: string;
+    box: { min: [number, number, number]; max: [number, number, number] };
+    richtung?: "+x" | "-x" | "+y" | "-y" | "+z" | "-z";
+    deltaMm?: number;
+  } | null;
   stlBereichKlickAktiv?: boolean;
   onStlBereichPunkt?: (teilId: string, lokalPunkt: [number, number, number]) => void;
 }) {
@@ -1224,6 +1229,42 @@ export function Ansicht3D({
     rahmen.rotation.z = rotZ;
     rahmen.renderOrder = 10;
     s.stlBereichGruppe.add(fuellung, rahmen);
+    if (stlBereich.richtung && stlBereich.deltaMm && Math.abs(stlBereich.deltaMm) >= 0.1) {
+      const d = stlBereich.deltaMm;
+      const r = stlBereich.richtung;
+      const ai = r.endsWith("x") ? 0 : r.endsWith("y") ? 1 : 2;
+      const vor = r.startsWith("-") ? -1 : 1;
+      const vMin: [number, number, number] = [...min];
+      const vMax: [number, number, number] = [...max];
+      if (vor === 1) {
+        vMin[ai] = max[ai];
+        vMax[ai] = max[ai] + d;
+      } else {
+        vMin[ai] = min[ai] - d;
+        vMax[ai] = min[ai];
+      }
+      const vx = Math.max(0.4, Math.abs(vMax[0] - vMin[0]));
+      const vy = Math.max(0.4, Math.abs(vMax[1] - vMin[1]));
+      const vz = Math.max(0.4, Math.abs(vMax[2] - vMin[2]));
+      const vGeo = new THREE.BoxGeometry(vx, vy, vz);
+      const vLokalMitte: [number, number, number] = [(vMin[0] + vMax[0]) / 2, (vMin[1] + vMax[1]) / 2, (vMin[2] + vMax[2]) / 2];
+      const vWelt = teilFormWeltPunkt(tObj, { typ: "rechteck", x: vMin[0], y: vMin[1], b: vx, t: vy, z_mm: vMin[2], h_mm: vz, loch: false }, vLokalMitte);
+      const vFuellung = new THREE.Mesh(
+        vGeo,
+        new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.25, depthTest: false }),
+      );
+      vFuellung.position.set(vWelt.mitte[0], vWelt.mitte[1], vWelt.mitte[2]);
+      vFuellung.rotation.z = vWelt.rotZ;
+      vFuellung.renderOrder = 9;
+      const vRahmen = new THREE.LineSegments(
+        new THREE.EdgesGeometry(vGeo, 15),
+        new THREE.LineBasicMaterial({ color: 0x059669, depthTest: false }),
+      );
+      vRahmen.position.copy(vFuellung.position);
+      vRahmen.rotation.z = vWelt.rotZ;
+      vRahmen.renderOrder = 10;
+      s.stlBereichGruppe.add(vFuellung, vRahmen);
+    }
     s.zeichnen();
   }, [stlBereich, teile, offen]);
 
@@ -1283,6 +1324,11 @@ export function Ansicht3D({
           <span className="overlay-badge" title={nurStlVorschauAktiv ? "FreeCAD-Vorschau nicht aktiv – direkte 3D-STL-Ansicht wird verwendet" : undefined}>
             {titel} · <span data-testid="ansicht3d-status">{status === "rechnet" ? "rechnet …" : status === "fertig" ? "aktuell" : nurStlVorschauAktiv ? "STL-Vorschau" : status === "fehler" ? "nicht möglich" : "leer"}</span>
           </span>
+          {stlBereichKlickAktiv && (
+            <span className="overlay-badge overlay-akzent" data-testid="ansicht3d-stl-bereich-modus">
+              Bereich bearbeiten · Bereich in 3D anklicken (Esc zum Beenden)
+            </span>
+          )}
           {transformInfo && (
             <span className="overlay-badge overlay-akzent" data-testid="ansicht3d-transform">{transformInfo}</span>
           )}

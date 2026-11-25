@@ -214,12 +214,39 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       await expect(page.getByTestId("teil-mass")).toContainText("40 × 50 × 20 mm");
 
       await page.getByTestId("stl-bereich-toggle").click();
+      await expect(page.getByTestId("ansicht3d-stl-bereich-modus")).toBeVisible();
+      await expect(page.getByTestId("stl-bereich-panel")).toBeVisible();
+      await expect(page.getByTestId("stl-bereich-vorschau")).toBeVisible();
+
+      // Verlassen über Beenden, Abbrechen, Esc und Werkzeugwechsel ohne Modelländerung
+      await page.getByTestId("stl-bereich-beenden").click();
+      await expect(page.getByTestId("stl-bereich-panel")).toBeHidden();
+      await expect(page.getByTestId("teil-mass")).toContainText("40 × 50 × 20 mm");
+
+      await page.getByTestId("werkzeug-stl_bereich").click();
+      await page.getByTestId("stl-bereich-abbrechen").click();
+      await expect(page.getByTestId("stl-bereich-panel")).toBeHidden();
+
+      await page.getByTestId("werkzeug-stl_bereich").click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("stl-bereich-panel")).toBeHidden();
+
+      await page.getByTestId("werkzeug-stl_bereich").click();
+      await page.getByTestId("werkzeug-verschieben").click();
+      await expect(page.getByTestId("stl-bereich-panel")).toBeHidden();
+      await expect(page.getByTestId("teil-mass")).toContainText("40 × 50 × 20 mm");
+
+      // Bereich bearbeiten: Erweiterte Einstellungen öffnen, Vorschau prüfen, Übernehmen & Beenden
+      await page.getByTestId("werkzeug-stl_bereich").click();
+      await page.locator('[data-testid="stl-bereich-erweitert"] > summary').click();
       await page.getByTestId("stl-bereich-x0").fill("30");
       await page.getByTestId("stl-bereich-x1").fill("40");
       await page.getByTestId("stl-bereich-y0").fill("10");
       await page.getByTestId("stl-bereich-y1").fill("50");
       await page.getByTestId("stl-bereich-delta").fill("6");
+      await expect(page.getByTestId("stl-bereich-vorschau")).toContainText("46 × 50 × 20 mm");
       await page.getByTestId("stl-bereich-anwenden").click();
+      await page.getByTestId("stl-bereich-beenden").click();
 
       await expect(page.getByTestId("teil-mass")).toContainText("46 × 50 × 20 mm");
 
