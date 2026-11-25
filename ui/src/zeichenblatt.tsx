@@ -1008,7 +1008,8 @@ export function Zeichnen({
               type="button"
               className={`toolbar-icon-btn${werkzeug === w.id ? " aktiv" : ""}`}
               data-testid={`werkzeug-${w.id}`}
-              title={w.hilfe}
+              disabled={Boolean(teil?.mesh_stl)}
+              title={teil?.mesh_stl ? "Bei importierten STL-Modellen nicht verfügbar – nutzen Sie Verschieben, Drehen, Skalieren oder Duplizieren." : w.hilfe}
               onClick={() => { setWerkzeug(w.id); abbrechen(); }}
             >
               {w.icon}
@@ -1075,6 +1076,8 @@ export function Zeichnen({
                     type="button"
                     className={`toolbar-icon-btn${werkzeug === w.id ? " aktiv" : ""}`}
                     data-testid={`werkzeug-${w.id}`}
+                    disabled={Boolean(teil?.mesh_stl)}
+                    title={teil?.mesh_stl ? "Bei importierten STL-Modellen nicht verfügbar – nutzen Sie Verschieben, Drehen, Skalieren oder Duplizieren." : undefined}
                     onClick={() => { setWerkzeug(w.id); abbrechen(); setMehrMenuOffen(false); }}
                   >
                     {w.icon}<span>{w.titel}</span>
@@ -1317,7 +1320,7 @@ export function Zeichnen({
           </div>
         )}
         <div className="baum-kopf-zeile">
-          <h2>Formen ({teil?.formen.length ?? 0})</h2>
+          <h2>{teil?.mesh_stl ? `STL-Modell (${teil.mesh_stl.dreiecke})` : `Formen (${teil?.formen.length ?? 0})`}</h2>
           {teil && teil.formen.length > 1 && (
             <div className="knopfzeile">
               <button
@@ -1342,7 +1345,17 @@ export function Zeichnen({
             </div>
           )}
         </div>
-        {teil && teil.formen.length === 0 && <p className="leise">Noch keine Formen.</p>}
+        {teil && teil.mesh_stl && (
+          <ol className="formliste" data-testid="stl-baum-eintrag">
+            <li className="aktiv">
+              <button type="button" className="aktiv" onClick={() => setAuswahl(null)}>
+                <span className="baum-icon">📦</span>
+                <span className="baum-text">{teil.mesh_stl.dateiname ?? teil.name}</span>
+              </button>
+            </li>
+          </ol>
+        )}
+        {teil && !teil.mesh_stl && teil.formen.length === 0 && <p className="leise">Noch keine Formen.</p>}
         {teil && (
           <ol className="formliste" data-testid="formliste">
             {teil.formen.map((f, i) => {
@@ -1990,39 +2003,45 @@ export function Zeichnen({
                   <Zahlfeld label="Drehung Z (°)" wert={teil.drehung ?? 0} testid="teil-drehung" onChange={(v) => aendereTeil((t) => ({ ...t, drehung: v }), "tippen")} />
                 </div>
                 {teil.mesh_stl && (
-                  <div className="prop-gruppe" data-testid="stl-skalierung">
-                    <p className="prop-titel">STL-Skalierung ({teil.mesh_stl.dreiecke} Dreiecke)</p>
-                    {(["X", "Y", "Z"] as const).map((achse, ai) => {
-                      const sk = teil.mesh_stl?.skala ?? [1, 1, 1];
-                      return (
-                        <Zahlfeld
-                          key={achse}
-                          label={`Faktor ${achse}`}
-                          wert={sk[ai]}
-                          testid={`stl-skala-${achse.toLowerCase()}`}
-                          onChange={(v) => {
-                            const f = Math.max(0.05, Math.min(50, v || 1));
-                            aendereTeil((t) => {
-                              if (!t.mesh_stl) return t;
-                              const neuSk = [...(t.mesh_stl.skala ?? [1, 1, 1])] as [number, number, number];
-                              neuSk[ai] = f;
-                              return { ...t, mesh_stl: { ...t.mesh_stl, skala: neuSk } };
-                            }, "tippen");
-                          }}
-                        />
-                      );
-                    })}
-                    <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
-                      <button
-                        type="button"
-                        data-testid="stl-skala-reset"
-                        onClick={() => aendereTeil((t) => (t.mesh_stl ? { ...t, mesh_stl: { ...t.mesh_stl, skala: [1, 1, 1] } } : t))}
-                      >
-                        100 % (Original)
-                      </button>
+                  <>
+                    <div className="prop-gruppe" data-testid="stl-skalierung">
+                      <p className="prop-titel">STL-Skalierung ({teil.mesh_stl.dreiecke} Dreiecke)</p>
+                      {(["X", "Y", "Z"] as const).map((achse, ai) => {
+                        const sk = teil.mesh_stl?.skala ?? [1, 1, 1];
+                        return (
+                          <Zahlfeld
+                            key={achse}
+                            label={`Faktor ${achse}`}
+                            wert={sk[ai]}
+                            testid={`stl-skala-${achse.toLowerCase()}`}
+                            onChange={(v) => {
+                              const f = Math.max(0.05, Math.min(50, v || 1));
+                              aendereTeil((t) => {
+                                if (!t.mesh_stl) return t;
+                                const neuSk = [...(t.mesh_stl.skala ?? [1, 1, 1])] as [number, number, number];
+                                neuSk[ai] = f;
+                                return { ...t, mesh_stl: { ...t.mesh_stl, skala: neuSk } };
+                              }, "tippen");
+                            }}
+                          />
+                        );
+                      })}
+                      <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                        <button
+                          type="button"
+                          data-testid="stl-skala-reset"
+                          onClick={() => aendereTeil((t) => (t.mesh_stl ? { ...t, mesh_stl: { ...t.mesh_stl, skala: [1, 1, 1] } } : t))}
+                        >
+                          100 % (Original)
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                    <p className="leise" data-testid="stl-hinweis">
+                      Importiertes STL-Dreiecksnetz: Auswählen, Verschieben, Drehen, Skalieren und Duplizieren sind verfügbar. 2D-Formen, Bohrungen und Kantenfasen gelten nur für selbst konstruierte Bauteile.
+                    </p>
+                  </>
                 )}
+                {!teil.mesh_stl && (
                 <details className="erweitert-box" open={erweitertOffen} onToggle={(e) => setErweitertOffen(e.currentTarget.open)}>
                   <summary>Erweiterte Bauteil-Einstellungen</summary>
                   <Zahlfeld label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
@@ -2048,6 +2067,7 @@ export function Zeichnen({
                   <SeitenlochPanel teil={teil} onChange={(liste) => aendereTeil((t) => ({ ...t, seitenloecher: liste }))} />
                   <ProfilPanel teil={teil} onChange={(patch) => aendereTeil((t) => ({ ...t, ...patch }))} />
                 </details>
+                )}
               </>
             )}
             {(gewaehlt || gruppeAktiv || auswahlTeile.length > 1 || fremdZiele.length > 1) && (

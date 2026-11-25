@@ -584,6 +584,7 @@ export function Ansicht3D({
         drehGruppe.position.set(cx, cy, 0);
         drehGruppe.rotation.z = ((t.drehung || 0) * Math.PI) / 180;
         const teilGruppe = new THREE.Group();
+        teilGruppe.userData.teilId = t.id;
         teilGruppe.add(drehGruppe);
         teilGruppe.position.set(t.x_mm, t.y_mm, t.z_mm ?? 0);
         s.stlGruppe.add(teilGruppe);
@@ -812,20 +813,23 @@ export function Ansicht3D({
   useEffect(() => {
     const s = szene.current;
     if (!s) return;
-    if (schnittAchse === "aus" || !netze.length) {
+    if (schnittAchse === "aus" || (!netze.length && !s.stlGruppe.children.length)) {
       s.ebene.set(new THREE.Vector3(0, -1, 0), 1e6);
       setSchnittMm(null);
       s.zeichnen();
       return;
     }
-    const box = new THREE.Box3().setFromObject(s.gruppe);
+    const box = new THREE.Box3();
+    if (s.gruppe.children.length) box.expandByObject(s.gruppe);
+    if (s.stlGruppe.children.length) box.expandByObject(s.stlGruppe);
+    if (box.isEmpty()) return;
     const bereich = bereichModell([box.min.x, box.min.y, box.min.z], [box.max.x, box.max.y, box.max.z], schnittAchse);
     const pos = schnittPosition(bereich, schnittAnteil);
     const e = schnittEbene(schnittAchse, pos, schnittUmkehr);
     s.ebene.set(new THREE.Vector3(...e.normal), e.konstante);
     setSchnittMm({ pos, von: bereich[0], bis: bereich[1] });
     s.zeichnen();
-  }, [schnittAchse, schnittAnteil, schnittUmkehr, netze, offen]);
+  }, [schnittAchse, schnittAnteil, schnittUmkehr, netze, teile, offen]);
 
   // Messpunkte zeichnen
   useEffect(() => {
@@ -836,7 +840,9 @@ export function Ansicht3D({
       s.zeichnen();
       return;
     }
-    const box = new THREE.Box3().setFromObject(s.gruppe);
+    const box = new THREE.Box3();
+    if (s.gruppe.children.length) box.expandByObject(s.gruppe);
+    if (s.stlGruppe.children.length) box.expandByObject(s.stlGruppe);
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 150, 0.4);
     const punktFarbe = new THREE.MeshBasicMaterial({ color: 0xd4572b, depthTest: false });
     for (const p of messPunkte) {
@@ -877,10 +883,12 @@ export function Ansicht3D({
       const strahl = new THREE.Raycaster();
       strahl.setFromCamera(mausPos, s.camera);
 
+      const sichtbareNetze = [...s.gruppe.children.filter((o) => o.visible), ...s.stlGruppe.children.filter((o) => o.visible)];
+
       // 1. Messmodus
       if (messModusRef.current) {
         const treffer = strahl
-          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .intersectObjects(sichtbareNetze, true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
           .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
         if (!treffer || !treffer.face) return;
@@ -901,7 +909,7 @@ export function Ansicht3D({
       // 2. Kantenwahl (nur wenn Kanten-Checkbox aktiv oder in Flächenmodus mit Shift)
       if ((kanteModusRef.current || (e.shiftKey && interaktionRef.current === "flaeche")) && onKanteRef.current) {
         const treffer = strahl
-          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .intersectObjects(sichtbareNetze, true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
           .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
         if (!treffer) return;
@@ -918,7 +926,7 @@ export function Ansicht3D({
       // 3. Flächenwahl für Bohrung (NUR bei ausdrücklich aktiviertem Bohrungswerkzeug)
       if (interaktionRef.current === "flaeche" && onFlaecheRef.current) {
         const treffer = strahl
-          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .intersectObjects(sichtbareNetze, true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
           .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
         if (!treffer || !treffer.face) return;
@@ -954,8 +962,25 @@ export function Ansicht3D({
           return;
         }
         const netzTreffer = strahl
-          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .intersectObjects(sichtbareNetze, true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)[0];
+        if (netzTreffer && onZielWaehlenRef.current) {
+          let cur: THREE.Object3D | null = netzTreffer.object;
+          let stlTeilId = "";
+          while (cur) {
+            if (cur.userData?.teilId) {
+              stlTeilId = String(cur.userData.teilId);
+              break;
+            }
+            cur = cur.parent;
+          }
+          if (stlTeilId) {
+            const tObj = teileRef.current?.find((t) => t.id === stlTeilId);
+            setAuswahlInfo(`${tObj ? `${tObj.name} › ` : ""}${tObj?.name ?? "STL-Modell"} ausgewählt`);
+            onZielWaehlenRef.current({ teilId: stlTeilId, formIndex: null }, multi);
+            return;
+          }
+        }
         if (!netzTreffer && !multi) {
           setAuswahlInfo("");
           if (onZielWaehlenRef.current) onZielWaehlenRef.current(null, false);
@@ -1123,8 +1148,13 @@ export function Ansicht3D({
   const einpassen3D = useCallback((nurAuswahl: boolean) => {
     const s = szene.current;
     if (!s) return;
-    const ziel = nurAuswahl && s.auswahlGruppe.children.length > 0 ? s.auswahlGruppe : s.gruppe;
-    const box = new THREE.Box3().setFromObject(ziel);
+    const box = new THREE.Box3();
+    if (nurAuswahl && s.auswahlGruppe.children.length > 0) {
+      box.expandByObject(s.auswahlGruppe);
+    } else {
+      if (s.gruppe.children.length > 0) box.expandByObject(s.gruppe);
+      if (s.stlGruppe.children.length > 0) box.expandByObject(s.stlGruppe);
+    }
     if (box.isEmpty()) return;
     const mitte = box.getCenter(new THREE.Vector3());
     const groesse = box.getSize(new THREE.Vector3());
@@ -1146,14 +1176,19 @@ export function Ansicht3D({
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
   const messung: Messung | null = messPunkte.length === 2 ? messen(messPunkte[0].modell, messPunkte[1].modell) : null;
 
+  const nurStlVorschauAktiv =
+    status === "fehler" &&
+    netze.length === 0 &&
+    (teile ?? []).some((t) => Boolean(t.mesh_stl) && t.sichtbar !== false);
+
   return (
     <div className="ansicht3d" data-testid="ansicht3d">
       <div className="buehne-wrap">
         {keinWebGL && <p className="hinweis">Diese Oberfläche kann kein WebGL darstellen. Die 3D-Ansicht ist nicht verfügbar.</p>}
         <div ref={host} className="buehne" style={{ opacity: status === "rechnet" ? 0.75 : 1 }} data-testid="ansicht3d-buehne" />
         <div className="overlay-oben-links">
-          <span className="overlay-badge">
-            {titel} · <span data-testid="ansicht3d-status">{status === "rechnet" ? "rechnet …" : status === "fertig" ? "aktuell" : status === "fehler" ? "nicht möglich" : "leer"}</span>
+          <span className="overlay-badge" title={nurStlVorschauAktiv ? "FreeCAD-Vorschau nicht aktiv – direkte 3D-STL-Ansicht wird verwendet" : undefined}>
+            {titel} · <span data-testid="ansicht3d-status">{status === "rechnet" ? "rechnet …" : status === "fertig" ? "aktuell" : nurStlVorschauAktiv ? "STL-Vorschau" : status === "fehler" ? "nicht möglich" : "leer"}</span>
           </span>
           {transformInfo && (
             <span className="overlay-badge overlay-akzent" data-testid="ansicht3d-transform">{transformInfo}</span>

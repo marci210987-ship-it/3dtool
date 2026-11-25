@@ -70,13 +70,22 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       await expect(page.getByTestId("import-stl-info")).toContainText("50 × 30 × 12 mm");
       await expect(page.getByTestId("teil-mass")).toContainText("50 × 30 × 12 mm");
       await expect(page.getByTestId("stl-skalierung")).toBeVisible();
+      await expect(page.getByTestId("stl-baum-eintrag")).toBeVisible();
+      await expect(page.getByTestId("stl-hinweis")).toBeVisible();
+      await expect(page.getByTestId("werkzeug-rechteck")).toBeDisabled();
+      await expect(page.getByTestId("werkzeug-verschieben")).toBeEnabled();
 
-      // Skalieren & verschieben
+      // Skalieren, verschieben, drehen & duplizieren
       await page.getByTestId("stl-skala-x").fill("1.5");
       await page.getByTestId("teil-x").fill("10");
       await page.getByTestId("teil-drehung").fill("90");
       await page.getByTestId("teil-drehung").press("Enter");
       await expect(page.getByTestId("teil-mass")).toContainText("75 × 30 × 12 mm");
+
+      await page.getByTestId("werkzeug-duplizieren").click();
+      await expect(page.locator(".teileliste > ul > li")).toHaveCount(2);
+      await page.getByTestId("rueckgaengig").click();
+      await expect(page.locator(".teileliste > ul > li")).toHaveCount(1);
 
       // Binäre STL als zweites Modell importieren
       await page.getByTestId("import-stl-datei").setInputFiles(binPfad);
@@ -134,10 +143,19 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       await page.getByTestId("import-stl-datei").setInputFiles(binPfad);
       await expect(page.getByTestId("import-stl-info")).toContainText(/41[.,]3 × 80 × 57 mm/);
 
-      await expect(page.getByTestId("ansicht3d-status")).toHaveText("nicht möglich", { timeout: 15000 });
+      await expect(page.getByTestId("ansicht3d-status")).toHaveText("STL-Vorschau", { timeout: 15000 });
       const buehne = page.getByTestId("ansicht3d-buehne");
       await expect(buehne).toHaveAttribute("data-stl-vorschau-anzahl", "1");
       await expect(buehne).toHaveAttribute("data-sichtbare-mesh-teile", "1");
+
+      // Verschieben, Drehen, Skalieren und Duplizieren auch im Three.js-Fallback prüfen
+      await page.getByTestId("teil-x").fill("15");
+      await page.getByTestId("teil-drehung").fill("45");
+      await page.getByTestId("stl-skala-x").fill("1.2");
+      await page.getByTestId("werkzeug-duplizieren").click();
+      await expect(page.locator(".teileliste > ul > li")).toHaveCount(2);
+      await expect(buehne).toHaveAttribute("data-stl-vorschau-anzahl", "2");
+      await expect(buehne).toHaveAttribute("data-sichtbare-mesh-teile", "2");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
