@@ -174,6 +174,7 @@ test.describe("CAD Studio 1.0 – 10-Objekte-Abnahme & UX-Screenshot-Prüfung", 
       const canvas = page.getByTestId("ansicht3d-buehne").locator("canvas");
       const box = await canvas.boundingBox();
       if (box) {
+        await page.getByTestId("werkzeug-bohrung").click();
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await expect(page.getByTestId("ansicht3d-auswahl")).toContainText("Fläche");
         await expect(page.getByTestId("bohrung-panel")).toBeVisible();

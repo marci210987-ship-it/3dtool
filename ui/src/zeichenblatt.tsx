@@ -8,8 +8,13 @@ import { BohrungPanel, LochkreisPanel, type LochkreisVorschau } from "./lochkrei
 import {
   IconAuswahl,
   IconBohrung,
+  IconDrehen,
+  IconDuplizieren,
   IconEinpassen,
+  IconEllipse,
   IconExport,
+  IconKegel,
+  IconKugel,
   IconLangloch,
   IconLochkreis,
   IconQuader,
@@ -17,6 +22,7 @@ import {
   IconSpeichern,
   IconText,
   IconUndo,
+  IconVerschieben,
   IconVieleck,
   IconVollbild,
   IconZylinder,
@@ -33,7 +39,12 @@ import {
   Eigenteil,
   abstandsvorschlag,
   fangpunkte,
+  formAnzeigename,
+  formDrehen,
+  formHatDrehachse,
   formMitte,
+  formOberkante,
+  formVerschieben3D,
   gitter,
   kopieren,
   kreismuster,
@@ -78,7 +89,7 @@ import {
   verschieben,
 } from "./zeichnen";
 
-type Werkzeug = "wahl" | "rechteck" | "kreis" | "bohrung" | "lochkreis" | "langloch" | "polygon" | "text";
+type Werkzeug = "wahl" | "verschieben" | "drehen" | "rechteck" | "kreis" | "bohrung" | "lochkreis" | "langloch" | "polygon" | "text";
 type AnsichtModus = "split" | "2d" | "3d";
 
 interface Entwurf {
@@ -148,7 +159,7 @@ export function Zeichnen({
   const maskenId = useId().replace(/[^a-zA-Z0-9]/g, "");
   const svgRef = useRef<SVGSVGElement>(null);
   const [aktivId, setAktivId] = useState<string>(teile[0]?.id ?? "");
-  const [werkzeug, setWerkzeug] = useState<Werkzeug>("rechteck");
+  const [werkzeug, setWerkzeug] = useState<Werkzeug>("wahl");
   const [loch, setLoch] = useState(false);
   const [raster, setRaster] = useState(1);
   const [entwurf, setEntwurf] = useState<Entwurf | null>(null);
@@ -162,6 +173,13 @@ export function Zeichnen({
   const [vorlagenMeldung, setVorlagenMeldung] = useState("");
   const [masseEdit, setMasseEdit] = useState<{ index: number; feld: MassFeld; text: string; x: number; y: number } | null>(null);
   const [fangAn, setFangAn] = useState(true);
+  const [relVersatz, setRelVersatz] = useState({ dx: "0", dy: "0", dz: "0" });
+  const [duplikatVersatz, setDuplikatVersatz] = useState({ dx: 10, dy: 0, dz: 0 });
+  const [ausrichtBezugIdx, setAusrichtBezugIdx] = useState<number>(0);
+  const [ausrichtAbstand, setAusrichtAbstand] = useState("0");
+  const [ausrichtDauerhaft, setAusrichtDauerhaft] = useState(false);
+  const [umbenennen, setUmbenennen] = useState<{ index: number; text: string } | null>(null);
+  const [kontext, setKontext] = useState<{ index: number; x: number; y: number } | null>(null);
   // Eckpunkt eines gewählten Vielecks: gewählter Punkt und laufender Zug
   const [punktAuswahl, setPunktAuswahl] = useState<number | null>(null);
   const [punktZug, setPunktZug] = useState<number | null>(null);
@@ -507,7 +525,7 @@ export function Zeichnen({
   }
 
   function formGedrueckt(e: React.PointerEvent, index: number) {
-    if (werkzeug !== "wahl" || !teil) return;
+    if ((werkzeug !== "wahl" && werkzeug !== "verschieben") || !teil) return;
     e.stopPropagation();
     if (e.shiftKey) {
       // Umschalt-Klick: Form zur Gruppe hinzufügen oder aus ihr nehmen
@@ -542,7 +560,88 @@ export function Zeichnen({
     setZiehen({ index, start: welt(e, false), original: teil.formen[index] });
   }
 
+  function dupliziereAuswahl(index: number | null = auswahl) {
+    if (!teil || index === null || !teil.formen[index]) return;
+    const orig = teil.formen[index];
+    const basisName = formAnzeigename(orig, index, teil.formen).replace(/\s+\d+$/, "");
+    let nr = 1;
+    const vergeben = new Set(teil.formen.map((f, i) => formAnzeigename(f, i, teil.formen)));
+    while (vergeben.has(`${basisName} ${nr}`)) nr += 1;
+    const verschoben = formVerschieben3D(orig, duplikatVersatz.dx, duplikatVersatz.dy, duplikatVersatz.dz);
+    const kopie: Form = { ...verschoben, fid: crypto.randomUUID(), name: `${basisName} ${nr}` };
+    const neu = [...teil.formen, kopie];
+    formen(neu);
+    setAuswahl(neu.length - 1);
+    setMehr([]);
+    setWerkzeug("verschieben");
+  }
+
+  function ausrichtenAnBezug(aktion: "mittig-xy" | "links" | "rechts" | "vorne" | "hinten" | "aufsetzen" | "daneben-rechts" | "daneben-hinten") {
+    if (!teil || auswahl === null) return;
+    const fMitId = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
+    const ziel = fMitId[auswahl];
+    const bezugIdx = ausrichtBezugIdx !== auswahl && fMitId[ausrichtBezugIdx] ? ausrichtBezugIdx : fMitId.findIndex((f, i) => i !== auswahl && !f.loch);
+    const bezug = bezugIdx >= 0 ? fMitId[bezugIdx] : undefined;
+    if (!ziel || !bezug) return;
+    const [bx0, by0, bx1, by1] = formBox(bezug);
+    const [zx0, zy0, zx1, zy1] = formBox(ziel);
+    const abstand = Number(ausrichtAbstand.replace(",", ".")) || 0;
+    const bezugHoch = formOberkante(bezug, teil.hoehe_mm);
+
+    // Dauerhafte parametrische Abhängigkeit speichern, sofern gewählt und unterstützt
+    if (ausrichtDauerhaft && (bezug.typ === "rechteck" || bezug.typ === "kreis") && (ziel.typ === "rechteck" || ziel.typ === "kreis") && bezug.fid && ziel.fid) {
+      const rest = (teil.bedingungen || []).filter((r) => !(r.ziel === ziel.fid && (r.art === "mittig" || r.art === "abstand" || r.art === "randabstand")));
+      let regel: Bedingung | null = null;
+      if (aktion === "mittig-xy") regel = { art: "mittig", quelle: bezug.fid, ziel: ziel.fid };
+      else if (aktion === "links") regel = { art: "randabstand", quelle: bezug.fid, ziel: ziel.fid, seite_x: "links", abstand_x: 0, seite_y: "frei", abstand_y: 0 };
+      else if (aktion === "rechts") regel = { art: "randabstand", quelle: bezug.fid, ziel: ziel.fid, seite_x: "rechts", abstand_x: 0, seite_y: "frei", abstand_y: 0 };
+      else if (aktion === "vorne") regel = { art: "randabstand", quelle: bezug.fid, ziel: ziel.fid, seite_x: "frei", abstand_x: 0, seite_y: "unten", abstand_y: 0 };
+      else if (aktion === "hinten") regel = { art: "randabstand", quelle: bezug.fid, ziel: ziel.fid, seite_x: "frei", abstand_x: 0, seite_y: "oben", abstand_y: 0 };
+      else if (aktion === "daneben-rechts") {
+        const zielBreite = zx1 - zx0;
+        regel = { art: "randabstand", quelle: bezug.fid, ziel: ziel.fid, seite_x: "rechts", abstand_x: -(abstand + zielBreite), seite_y: "frei", abstand_y: 0 };
+      } else if (aktion === "daneben-hinten") {
+        const zielTiefe = zy1 - zy0;
+        regel = { art: "randabstand", quelle: bezug.fid, ziel: ziel.fid, seite_x: "frei", abstand_x: 0, seite_y: "oben", abstand_y: -(abstand + zielTiefe) };
+      }
+      if (regel) {
+        aendereTeil((t) => ({ ...t, formen: fMitId, bedingungen: [...rest, regel!] }));
+        return;
+      }
+    }
+
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    if (aktion === "mittig-xy") {
+      dx = (bx0 + bx1) / 2 - (zx0 + zx1) / 2;
+      dy = (by0 + by1) / 2 - (zy0 + zy1) / 2;
+    } else if (aktion === "links") {
+      dx = bx0 - zx0;
+    } else if (aktion === "rechts") {
+      dx = bx1 - zx1;
+    } else if (aktion === "vorne") {
+      dy = by0 - zy0;
+    } else if (aktion === "hinten") {
+      dy = by1 - zy1;
+    } else if (aktion === "aufsetzen") {
+      dz = bezugHoch - (ziel.z_mm ?? 0);
+    } else if (aktion === "daneben-rechts") {
+      dx = bx1 + abstand - zx0;
+    } else if (aktion === "daneben-hinten") {
+      dy = by1 + abstand - zy0;
+    }
+    const neuForm = formVerschieben3D(ziel, dx, dy, dz);
+    formen(fMitId.map((f, i) => (i === auswahl ? neuForm : f)));
+  }
+
   function taste(e: React.KeyboardEvent) {
+    const imEingabefeld =
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      e.target instanceof HTMLSelectElement ||
+      (e.target as HTMLElement | null)?.isContentEditable;
+
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       if (e.shiftKey) wiederholen();
@@ -561,21 +660,48 @@ export function Zeichnen({
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && auswahl !== null && teil?.formen[auswahl]) {
       e.preventDefault();
-      const k = { ...teil.formen[auswahl], fid: crypto.randomUUID() } as Form;
-      if ("x" in k && typeof k.x === "number") k.x = bereinigen(k.x + 5);
-      if ("y" in k && typeof k.y === "number") k.y = bereinigen(k.y + 5);
-      const neu = [...teil.formen, k];
-      formen(neu);
-      setAuswahl(neu.length - 1);
+      dupliziereAuswahl(auswahl);
       return;
     }
-    if (e.key.toLowerCase() === "f" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
+    if (e.key === "Escape") {
+      setKontext(null);
+      setUmbenennen(null);
+      if (werkzeug !== "wahl") {
+        setWerkzeug("wahl");
+        abbrechen();
+      } else {
+        abbrechen();
+        setMehr([]);
+      }
+      return;
+    }
+    if (imEingabefeld) return;
+
+    const tasteKlein = e.key.toLowerCase();
+    if (tasteKlein === "v") {
+      e.preventDefault();
+      setWerkzeug("wahl");
+      abbrechen();
+      return;
+    }
+    if (tasteKlein === "g") {
+      e.preventDefault();
+      setWerkzeug("verschieben");
+      abbrechen();
+      return;
+    }
+    if (tasteKlein === "r") {
+      e.preventDefault();
+      setWerkzeug("drehen");
+      abbrechen();
+      return;
+    }
+    if (tasteKlein === "f") {
       e.preventDefault();
       einpassen();
       return;
     }
-    if (e.key === "Escape") { abbrechen(); setMehr([]); }
-    else if ((e.key === "Delete" || e.key === "Backspace") && gruppeAktiv && teil) {
+    if ((e.key === "Delete" || e.key === "Backspace") && gruppeAktiv && teil) {
       const weg = new Set(gruppe);
       formen(teil.formen.filter((_, i) => !weg.has(i)));
       setMehr([]);
@@ -627,16 +753,44 @@ export function Zeichnen({
           <button type="button" className={ansichtModus === "split" ? "aktiv" : ""} data-testid="ansicht-modus-split" onClick={() => setAnsichtModus("split")}>Geteilt</button>
           <button type="button" className={ansichtModus === "2d" ? "aktiv" : ""} data-testid="ansicht-modus-2d" onClick={() => setAnsichtModus("2d")}>2D</button>
         </div>
+        <div className="toolbar-gruppe" role="group" aria-label="Transformationswerkzeuge">
+          {[
+            { id: "wahl" as const, titel: "Auswählen", icon: <IconAuswahl size={17} />, hilfe: "Körper auswählen (V)" },
+            { id: "verschieben" as const, titel: "Verschieben", icon: <IconVerschieben size={17} />, hilfe: "Ausgewählten Körper in 3D/2D verschieben (G)" },
+            { id: "drehen" as const, titel: "Drehen", icon: <IconDrehen size={17} />, hilfe: "Ausgewählten Körper drehen (R)" },
+          ].map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              className={`toolbar-icon-btn${werkzeug === w.id ? " aktiv" : ""}`}
+              data-testid={`werkzeug-${w.id}`}
+              title={w.hilfe}
+              onClick={() => { setWerkzeug(w.id); abbrechen(); }}
+            >
+              {w.icon}
+              <span>{w.titel}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="toolbar-icon-btn"
+            data-testid="werkzeug-duplizieren"
+            disabled={auswahl === null || !gewaehlt}
+            title="Ausgewählten Körper duplizieren (Strg+D)"
+            onClick={() => dupliziereAuswahl(auswahl)}
+          >
+            <IconDuplizieren size={17} /><span>Duplizieren</span>
+          </button>
+        </div>
         <div className="toolbar-gruppe" role="group" aria-label="Konstruktionswerkzeuge">
           {[
-            { id: "wahl" as const, titel: "Auswahl", icon: <IconAuswahl size={15} />, hilfe: "Formen auswählen und verschieben" },
-            { id: "rechteck" as const, titel: "Quader", icon: <IconQuader size={15} />, hilfe: "Platte / Quader zeichnen" },
-            { id: "kreis" as const, titel: "Zylinder", icon: <IconZylinder size={15} />, hilfe: "Zylinder / Kreis zeichnen" },
-            { id: "bohrung" as const, titel: "Bohrung", icon: <IconBohrung size={15} />, hilfe: "Bohrung auf Fläche setzen" },
-            { id: "lochkreis" as const, titel: "Lochkreis", icon: <IconLochkreis size={15} />, hilfe: "Kreisförmiges Bohrmuster" },
-            { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={15} />, hilfe: "Langloch / Nut" },
-            { id: "polygon" as const, titel: "Vieleck", icon: <IconVieleck size={15} />, hilfe: "Freies Vieleck" },
-            { id: "text" as const, titel: "Text", icon: <IconText size={15} />, hilfe: "Beschriftung" },
+            { id: "rechteck" as const, titel: "Quader", icon: <IconQuader size={17} />, hilfe: "Platte / Quader zeichnen" },
+            { id: "kreis" as const, titel: "Zylinder", icon: <IconZylinder size={17} />, hilfe: "Zylinder / Kreis zeichnen" },
+            { id: "bohrung" as const, titel: "Bohrung", icon: <IconBohrung size={17} />, hilfe: "Bohrung auf Fläche setzen" },
+            { id: "lochkreis" as const, titel: "Lochkreis", icon: <IconLochkreis size={17} />, hilfe: "Kreisförmiges Bohrmuster" },
+            { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={17} />, hilfe: "Langloch / Nut" },
+            { id: "polygon" as const, titel: "Vieleck", icon: <IconVieleck size={17} />, hilfe: "Freies Vieleck" },
+            { id: "text" as const, titel: "Text", icon: <IconText size={17} />, hilfe: "Beschriftung" },
           ].map((w) => (
             <button
               key={w.id}
@@ -724,87 +878,7 @@ export function Zeichnen({
             </li>
           ))}
         </ul>
-        <label>
-          Aus Vorlage
-          <select
-            data-testid="vorlage"
-            value=""
-            onChange={(e) => {
-              const eigene = e.target.value.startsWith("v:") ? meineVorlagen.find((m) => "v:" + m.id === e.target.value) : undefined;
-              const vorlage = eigene ? undefined : VORLAGEN.find((v) => v.id === e.target.value);
-              if (!vorlage && !eigene) return;
-              einsetzen(
-                eigene
-                  ? { ...teilVonServer({ ...eigene.teil, id: "E" }), platziert: false, x_mm: 0, y_mm: 0, drehung: 0 }
-                  : vorlage!.erzeuge(),
-              );
-            }}
-          >
-            <option value="">Vorlage wählen …</option>
-            <optgroup label="Mitgelieferte Vorlagen">
-              {VORLAGEN.map((v) => (
-                <option key={v.id} value={v.id} title={v.text}>
-                  {v.name}
-                </option>
-              ))}
-            </optgroup>
-            {meineVorlagen.length > 0 && (
-              <optgroup label="Meine Vorlagen">
-                {meineVorlagen.map((m) => (
-                  <option key={m.id} value={"v:" + m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-        </label>
-        <ImportPanel
-          onEinfuegen={einsetzen}
-        />
-        {onVorlageSpeichern && teil && (
-          <div className="vorlage-speichern" data-testid="vorlage-speichern">
-            <label>
-              Dieses Teil als Vorlage speichern
-              <input
-                data-testid="vorlage-name"
-                value={vorlagenName}
-                placeholder="Name der Vorlage"
-                maxLength={60}
-                onChange={(e) => setVorlagenName(e.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              data-testid="vorlage-sichern"
-              disabled={!vorlagenName.trim()}
-              onClick={async () => {
-                const fehlerText = await onVorlageSpeichern(vorlagenName, teil);
-                setVorlagenMeldung(fehlerText ?? `„${vorlagenName.trim()}“ gespeichert.`);
-                if (!fehlerText) setVorlagenName("");
-              }}
-            >
-              Als Vorlage speichern
-            </button>
-            {vorlagenMeldung && <p className="leise" data-testid="vorlage-meldung">{vorlagenMeldung}</p>}
-          </div>
-        )}
-        {meineVorlagen.length > 0 && onVorlageLoeschen && (
-          <details className="meine-vorlagen">
-            <summary>Meine Vorlagen verwalten</summary>
-            <ul>
-              {meineVorlagen.map((m) => (
-                <li key={m.id}>
-                  <span>{m.name}</span>
-                  <button type="button" aria-label={`Vorlage ${m.name} löschen`} data-testid={`vorlage-loeschen-${m.id}`} onClick={() => onVorlageLoeschen(m.id)}>
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        <div className="knopfzeile">
+        <div className="knopfzeile" style={{ marginBottom: "0.5rem" }}>
           <button
             type="button"
             data-testid="teil-neu"
@@ -847,26 +921,60 @@ export function Zeichnen({
         <h2>Formen ({teil?.formen.length ?? 0})</h2>
         {teil && teil.formen.length === 0 && <p className="leise">Noch keine Formen.</p>}
         {teil && (
-          <ol className="formliste">
+          <ol className="formliste" data-testid="formliste">
             {teil.formen.map((f, i) => (
-              <li key={i} className={i === auswahl || (gruppeAktiv && gruppe.includes(i)) ? "aktiv" : ""}>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    setWerkzeug("wahl");
-                    if (e.shiftKey) {
-                      const basis = auswahl !== null ? [auswahl] : gruppe;
-                      const neu = basis.includes(i) ? basis.filter((k) => k !== i) : [...basis, i];
-                      if (neu.length === 1) { setMehr([]); setAuswahl(neu[0]); } else { setAuswahl(null); setMehr(neu); }
-                    } else {
-                      setMehr([]);
-                      setAuswahl(i);
-                    }
-                  }}
-                >
-                  {f.name || (f.typ === "rechteck" ? (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6 ? "Langloch" : "Rechteck") : f.typ === "kreis" ? (f.loch ? "Bohrung (Kreis)" : "Zylinder (Kreis)") : f.typ === "kugel" ? "Kugel" : f.typ === "kegel" ? "Kegel" : f.typ === "ellipse" ? "Ellipse" : f.typ === "text" ? `Text „${f.text}“` : "Vieleck")} {f.loch && f.typ !== "kreis" && !f.name ? "(Loch)" : ""}
-                  {(teil.bedingungen ?? []).some((b) => b.ziel === f.fid) ? " 🔗" : ""}
-                </button>
+              <li
+                key={i}
+                className={i === auswahl || (gruppeAktiv && gruppe.includes(i)) ? "aktiv" : ""}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setAuswahl(i);
+                  setMehr([]);
+                  setKontext({ index: i, x: e.clientX, y: e.clientY });
+                }}
+              >
+                {umbenennen?.index === i ? (
+                  <input
+                    className="baum-umbenennen"
+                    data-testid={`form-umbenennen-${i}`}
+                    autoFocus
+                    value={umbenennen.text}
+                    onChange={(e) => setUmbenennen({ index: i, text: e.target.value })}
+                    onBlur={() => {
+                      setzeFeld(i, { name: umbenennen.text.trim() || undefined });
+                      setUmbenennen(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        setzeFeld(i, { name: umbenennen.text.trim() || undefined });
+                        setUmbenennen(null);
+                      } else if (e.key === "Escape") {
+                        setUmbenennen(null);
+                      }
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onDoubleClick={() => setUmbenennen({ index: i, text: formAnzeigename(f, i, teil.formen) })}
+                    onClick={(e) => {
+                      setKontext(null);
+                      if (werkzeug !== "verschieben" && werkzeug !== "drehen") setWerkzeug("wahl");
+                      if (e.shiftKey) {
+                        const basis = auswahl !== null ? [auswahl] : gruppe;
+                        const neu = basis.includes(i) ? basis.filter((k) => k !== i) : [...basis, i];
+                        if (neu.length === 1) { setMehr([]); setAuswahl(neu[0]); } else { setAuswahl(null); setMehr(neu); }
+                      } else {
+                        setMehr([]);
+                        setAuswahl(i);
+                      }
+                    }}
+                  >
+                    <span className="baum-icon">{formSymbol(f)}</span>
+                    <span className="baum-text">{formAnzeigename(f, i, teil.formen)}</span>
+                    {(teil.bedingungen ?? []).some((b) => b.ziel === f.fid) ? " 🔗" : ""}
+                  </button>
+                )}
                 {i > 0 && (
                   <button
                     type="button"
@@ -906,6 +1014,100 @@ export function Zeichnen({
             ))}
           </ol>
         )}
+        {kontext && teil.formen[kontext.index] && (
+          <div
+            className="baum-kontext"
+            data-testid="baum-kontext"
+            style={{ top: kontext.y, left: kontext.x }}
+            onMouseLeave={() => setKontext(null)}
+          >
+            <button type="button" onClick={() => { setAuswahl(kontext.index); setWerkzeug("wahl"); setKontext(null); }}>Bearbeiten</button>
+            <button type="button" onClick={() => { setAuswahl(kontext.index); setWerkzeug("verschieben"); setKontext(null); }}>Verschieben</button>
+            <button type="button" onClick={() => { dupliziereAuswahl(kontext.index); setKontext(null); }}>Duplizieren</button>
+            <button type="button" onClick={() => { setUmbenennen({ index: kontext.index, text: formAnzeigename(teil.formen[kontext.index], kontext.index, teil.formen) }); setKontext(null); }}>Umbenennen</button>
+            <button type="button" onClick={() => { formen(teil.formen.filter((_, j) => j !== kontext.index)); setAuswahl(null); setKontext(null); }}>Löschen</button>
+          </div>
+        )}
+        <label style={{ marginTop: "0.5rem" }}>
+          Aus Vorlage
+          <select
+            data-testid="vorlage"
+            value=""
+            onChange={(e) => {
+              const eigene = e.target.value.startsWith("v:") ? meineVorlagen.find((m) => "v:" + m.id === e.target.value) : undefined;
+              const vorlage = eigene ? undefined : VORLAGEN.find((v) => v.id === e.target.value);
+              if (!vorlage && !eigene) return;
+              einsetzen(
+                eigene
+                  ? { ...teilVonServer({ ...eigene.teil, id: "E" }), platziert: false, x_mm: 0, y_mm: 0, drehung: 0 }
+                  : vorlage!.erzeuge(),
+              );
+            }}
+          >
+            <option value="">Vorlage wählen …</option>
+            <optgroup label="Mitgelieferte Vorlagen">
+              {VORLAGEN.map((v) => (
+                <option key={v.id} value={v.id} title={v.text}>
+                  {v.name}
+                </option>
+              ))}
+            </optgroup>
+            {meineVorlagen.length > 0 && (
+              <optgroup label="Meine Vorlagen">
+                {meineVorlagen.map((m) => (
+                  <option key={m.id} value={"v:" + m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        <details className="erweitert-box" style={{ marginTop: "0.5rem" }}>
+          <summary>Import &amp; eigene Vorlagen</summary>
+          <ImportPanel onEinfuegen={einsetzen} />
+          {onVorlageSpeichern && teil && (
+            <div className="vorlage-speichern" data-testid="vorlage-speichern">
+              <label>
+                Dieses Teil als Vorlage speichern
+                <input
+                  data-testid="vorlage-name"
+                  value={vorlagenName}
+                  placeholder="Name der Vorlage"
+                  maxLength={60}
+                  onChange={(e) => setVorlagenName(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                data-testid="vorlage-sichern"
+                disabled={!vorlagenName.trim()}
+                onClick={async () => {
+                  const fehlerText = await onVorlageSpeichern(vorlagenName, teil);
+                  setVorlagenMeldung(fehlerText ?? `„${vorlagenName.trim()}“ gespeichert.`);
+                  if (!fehlerText) setVorlagenName("");
+                }}
+              >
+                Als Vorlage speichern
+              </button>
+              {vorlagenMeldung && <p className="leise" data-testid="vorlage-meldung">{vorlagenMeldung}</p>}
+            </div>
+          )}
+          {meineVorlagen.length > 0 && onVorlageLoeschen && (
+            <div className="meine-vorlagen">
+              <ul>
+                {meineVorlagen.map((m) => (
+                  <li key={m.id}>
+                    <span>{m.name}</span>
+                    <button type="button" aria-label={`Vorlage ${m.name} löschen`} data-testid={`vorlage-loeschen-${m.id}`} onClick={() => onVorlageLoeschen(m.id)}>
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </details>
           </>
         )}
       </aside>
@@ -1171,10 +1373,33 @@ export function Zeichnen({
                   teilIds={[teil.id]}
                   freecadPfad={freecadPfad}
                   titel="3D-Ansicht"
+                  formen={teil.formen}
+                  teilHoehe={teil.hoehe_mm}
+                  auswahl={auswahl}
+                  interaktionModus={
+                    werkzeug === "bohrung"
+                      ? "flaeche"
+                      : werkzeug === "verschieben"
+                        ? "verschieben"
+                        : werkzeug === "drehen"
+                          ? "drehen"
+                          : "auswahl"
+                  }
+                  raster={raster}
+                  fangAn={fangAn}
                   onStatusInfo={setStatus3d}
+                  onFormWaehlen={(idx) => {
+                    setMehr([]);
+                    setAuswahl(idx);
+                  }}
+                  onFormVerschieben={(idx, dx, dy, dz) => {
+                    formen(teil.formen.map((f, i) => (i === idx ? formVerschieben3D(f, dx, dy, dz) : f)));
+                  }}
+                  onFormDrehen={(idx, dGrad) => {
+                    formen(teil.formen.map((f, i) => (i === idx ? formDrehen(f, dGrad) : f)));
+                  }}
                   onFlaecheKlick={(flaeche, punkt) => {
-                    if (flaeche === "unten") return;
-                    setWerkzeug("bohrung");
+                    if (werkzeug !== "bohrung" || flaeche === "unten") return;
                     setBohrVorgabe({ flaeche, x: punkt[0], y: punkt[1], z: punkt[2], key: Date.now() });
                   }}
                   onKanteKlick={() => {
@@ -1315,14 +1540,14 @@ export function Zeichnen({
                 <p className="leise">Umschalt-Klick fügt Formen hinzu oder nimmt sie heraus.</p>
               </div>
             )}
-            {gewaehlt && auswahl !== null && (
+            {gewaehlt && auswahl !== null && werkzeug !== "bohrung" && werkzeug !== "lochkreis" && (
               <div className="formular">
                 <div className="prop-gruppe">
-                  <p className="prop-titel">Abmessungen</p>
+                  <p className="prop-titel">Abmessungen (mm)</p>
                   {gewaehlt.typ === "rechteck" && (
                     <>
-                      <Zahlfeld label="Breite" wert={gewaehlt.b} onChange={(v) => setzeFeld(auswahl, { b: v })} />
-                      <Zahlfeld label="Tiefe" wert={gewaehlt.t} onChange={(v) => setzeFeld(auswahl, { t: v })} />
+                      <Zahlfeld label="Breite (mm)" wert={gewaehlt.b} onChange={(v) => setzeFeld(auswahl, { b: v })} />
+                      <Zahlfeld label="Tiefe (mm)" wert={gewaehlt.t} onChange={(v) => setzeFeld(auswahl, { t: v })} />
                     </>
                   )}
                   {gewaehlt.typ === "kreis" && (
@@ -1344,7 +1569,7 @@ export function Zeichnen({
                     </>
                   )}
                   <OptZahlfeld
-                    label={gewaehlt.loch ? "Lochtiefe (mm, leer = bis oben)" : "Höhe (mm, leer = Teilhöhe)"}
+                    label={gewaehlt.loch ? "Lochtiefe (mm)" : "Höhe (mm)"}
                     wert={gewaehlt.h_mm}
                     testid="form-h"
                     onChange={(v) => setzeFeld(auswahl, { h_mm: v })}
@@ -1352,26 +1577,126 @@ export function Zeichnen({
                 </div>
 
                 <div className="prop-gruppe">
-                  <p className="prop-titel">Position</p>
+                  <p className="prop-titel">Position (mm)</p>
                   {gewaehlt.typ === "rechteck" && (
                     <>
-                      <Zahlfeld label="Links x" wert={gewaehlt.x} onChange={(v) => setzeFeld(auswahl, { x: v })} />
-                      <Zahlfeld label="Unten y" wert={gewaehlt.y} onChange={(v) => setzeFeld(auswahl, { y: v })} />
+                      <Zahlfeld label="X (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
+                      <Zahlfeld label="Y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
                     </>
                   )}
                   {(gewaehlt.typ === "kreis" || gewaehlt.typ === "kugel" || gewaehlt.typ === "kegel" || gewaehlt.typ === "ellipse") && (
                     <>
-                      <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
-                      <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
+                      <Zahlfeld label="X (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
+                      <Zahlfeld label="Y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
                     </>
                   )}
                   <OptZahlfeld
-                    label={gewaehlt.loch ? "Start-Z (mm, leer = Boden)" : "Start-Z (mm, leer = 0)"}
+                    label="Z (mm)"
                     wert={gewaehlt.z_mm}
                     testid="form-z"
                     onChange={(v) => setzeFeld(auswahl, { z_mm: v })}
                   />
                 </div>
+
+                {werkzeug === "verschieben" && (
+                  <div className="prop-gruppe" data-testid="verschieben-panel">
+                    <p className="prop-titel">Relativ verschieben (mm)</p>
+                    <label>
+                      ΔX (mm)
+                      <input data-testid="rel-dx" inputMode="decimal" value={relVersatz.dx} onChange={(e) => setRelVersatz({ ...relVersatz, dx: e.target.value })} />
+                    </label>
+                    <label>
+                      ΔY (mm)
+                      <input data-testid="rel-dy" inputMode="decimal" value={relVersatz.dy} onChange={(e) => setRelVersatz({ ...relVersatz, dy: e.target.value })} />
+                    </label>
+                    <label>
+                      ΔZ (mm)
+                      <input data-testid="rel-dz" inputMode="decimal" value={relVersatz.dz} onChange={(e) => setRelVersatz({ ...relVersatz, dz: e.target.value })} />
+                    </label>
+                    <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                      <button
+                        type="button"
+                        className="primaer"
+                        data-testid="rel-anwenden"
+                        onClick={() => {
+                          const dx = Number(relVersatz.dx.replace(",", ".")) || 0;
+                          const dy = Number(relVersatz.dy.replace(",", ".")) || 0;
+                          const dz = Number(relVersatz.dz.replace(",", ".")) || 0;
+                          if (dx === 0 && dy === 0 && dz === 0) return;
+                          formen(teil.formen.map((f, i) => (i === auswahl ? formVerschieben3D(f, dx, dy, dz) : f)));
+                        }}
+                      >
+                        Verschieben anwenden
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {werkzeug === "drehen" && (
+                  <div className="prop-gruppe" data-testid="drehen-panel">
+                    <p className="prop-titel">Drehen (Z-Achse)</p>
+                    {formHatDrehachse(gewaehlt) ? (
+                      <>
+                        {(gewaehlt.typ === "rechteck" || gewaehlt.typ === "ellipse") && (
+                          <OptZahlfeld
+                            label="Winkel (°)"
+                            wert={gewaehlt.winkel}
+                            testid="drehen-winkel"
+                            onChange={(v) => setzeFeld(auswahl, { winkel: v })}
+                          />
+                        )}
+                        <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                          <button type="button" data-testid="drehen-minus90" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? formDrehen(f, -90) : f)))}>−90°</button>
+                          <button type="button" data-testid="drehen-plus90" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? formDrehen(f, 90) : f)))}>+90°</button>
+                          <button type="button" data-testid="drehen-plus45" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? formDrehen(f, 45) : f)))}>+45°</button>
+                          <button type="button" data-testid="drehen-plus15" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? formDrehen(f, 15) : f)))}>+15°</button>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="leise" style={{ gridColumn: "1 / -1", margin: 0 }}>
+                        Dieser Körpertyp ist um die Z-Achse rotationssymmetrisch oder fest ausgerichtet; Kippungen um X/Y werden vom parametrischen Modell nicht unterstützt.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {teil.formen.filter((f, i) => i !== auswahl && !f.loch).length > 0 && (
+                  <div className="prop-gruppe" data-testid="koerper-ausrichten">
+                    <p className="prop-titel">Ausrichten &amp; Stapeln</p>
+                    <label style={{ gridColumn: "1 / -1" }}>
+                      Bezugskörper
+                      <select
+                        data-testid="ausricht-bezug"
+                        value={ausrichtBezugIdx !== auswahl && teil.formen[ausrichtBezugIdx] && !teil.formen[ausrichtBezugIdx].loch ? ausrichtBezugIdx : teil.formen.findIndex((f, i) => i !== auswahl && !f.loch)}
+                        onChange={(e) => setAusrichtBezugIdx(Number(e.target.value))}
+                      >
+                        {teil.formen.map((f, i) =>
+                          i !== auswahl && !f.loch ? (
+                            <option key={i} value={i}>{formAnzeigename(f, i, teil.formen)}</option>
+                          ) : null,
+                        )}
+                      </select>
+                    </label>
+                    <label>
+                      Abstand (mm)
+                      <input data-testid="ausricht-abstand" inputMode="decimal" value={ausrichtAbstand} onChange={(e) => setAusrichtAbstand(e.target.value)} />
+                    </label>
+                    <label className="check" style={{ alignSelf: "end" }}>
+                      <input type="checkbox" data-testid="ausricht-dauerhaft" checked={ausrichtDauerhaft} onChange={(e) => setAusrichtDauerhaft(e.target.checked)} />
+                      Parametrisch verknüpfen
+                    </label>
+                    <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                      <button type="button" data-testid="ausricht-mittig" onClick={() => ausrichtenAnBezug("mittig-xy")}>Mittig X/Y</button>
+                      <button type="button" data-testid="ausricht-aufsetzen" onClick={() => ausrichtenAnBezug("aufsetzen")}>Aufsetzen (Z)</button>
+                      <button type="button" data-testid="ausricht-links" onClick={() => ausrichtenAnBezug("links")}>Links</button>
+                      <button type="button" data-testid="ausricht-rechts" onClick={() => ausrichtenAnBezug("rechts")}>Rechts</button>
+                      <button type="button" data-testid="ausricht-vorne" onClick={() => ausrichtenAnBezug("vorne")}>Vorne</button>
+                      <button type="button" data-testid="ausricht-hinten" onClick={() => ausrichtenAnBezug("hinten")}>Hinten</button>
+                      <button type="button" data-testid="ausricht-daneben-rechts" onClick={() => ausrichtenAnBezug("daneben-rechts")}>Rechts daneben</button>
+                      <button type="button" data-testid="ausricht-daneben-hinten" onClick={() => ausrichtenAnBezug("daneben-hinten")}>Dahinter</button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="prop-gruppe">
                   <p className="prop-titel">Körperoperation</p>
@@ -2000,4 +2325,20 @@ function ImportPanel({ onEinfuegen }: { onEinfuegen: (neu: Partial<Eigenteil>) =
       )}
     </div>
   );
+}
+
+function formSymbol(f: Form) {
+  if (f.typ === "rechteck") {
+    if (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6) return <IconLangloch size={14} />;
+    return <IconQuader size={14} />;
+  }
+  if (f.typ === "kreis") {
+    if (f.lochkreis_id) return <IconLochkreis size={14} />;
+    return f.loch ? <IconBohrung size={14} /> : <IconZylinder size={14} />;
+  }
+  if (f.typ === "kugel") return <IconKugel size={14} />;
+  if (f.typ === "kegel") return <IconKegel size={14} />;
+  if (f.typ === "ellipse") return <IconEllipse size={14} />;
+  if (f.typ === "text") return <IconText size={14} />;
+  return <IconVieleck size={14} />;
 }

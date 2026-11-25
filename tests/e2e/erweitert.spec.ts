@@ -29,6 +29,7 @@ async function oeffnen(page: Page) {
 }
 
 async function platte(page: Page) {
+  await page.getByTestId("werkzeug-rechteck").click();
   const blatt = page.getByTestId("zeichenblatt");
   const mm = await blattKoordinaten(blatt);
   await ziehen(page, mm(10, 10), mm(70, 50));
@@ -86,6 +87,7 @@ test("Langloch, Text und Senkung zeichnen", async ({ page }) => {
 
 test("Gruppe wählen, gemeinsam verschieben, kopieren und spiegeln", async ({ page }) => {
   await oeffnen(page);
+  await page.getByTestId("werkzeug-rechteck").click();
   const blatt = page.getByTestId("zeichenblatt");
   let mm = await blattKoordinaten(blatt);
   await ziehen(page, mm(10, 10), mm(30, 30));

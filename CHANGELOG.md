@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 1.3.0 – CAD Studio 1.3 (`feature/cad-studio-1.3-interaction`)
+
+- **Saubere Trennung von Auswahl & Werkzeugmodi:** Standardwerkzeug `Auswählen` (`V`), Klicks auf 3D-Körper wählen über parametrische Form-Proxies direkt einzelne Grundkörper und aktivieren nicht mehr unerwünscht das Bohrungswerkzeug; `Escape` kehrt in den Auswahlmodus zurück, Klick auf freie Fläche hebt die Auswahl auf.
+- **3D-Transformationswerkzeuge (`TransformControls`):** Grafisches 3D-Verschiebewerkzeug (`G`) mit X (Rot), Y (Grün), Z (Blau), XY/XZ/YZ-Ebenengriffen, Rasterfang, Live-Positionsanzeige und Einzel-Undo-Schritt; Z-Drehen (`R`) für unterstützte Körper sowie `Duplizieren` (`Strg+D`) mit automatischer Auswahl und Verschiebemodus.
+- **Intuitive Körperausrichtung & Stapeln:** Ein-Klick-Ausrichten (`Mittig X/Y`, `Aufsetzen (Z)`, `Links`, `Rechts`, `Vorne`, `Hinten`, `Rechts daneben`, `Dahinter`) mit Abstandsfeld und optionaler parametrischer Verknüpfung.
+- **Objektstruktur, Inspector & Feinschliff:** Typ-Symbole, automatische Namen (`Quader 1`, `Quader 2`, `Bohrung (Kreis) 1`), Doppelklick-Umbenennen, Rechtsklick-Kontextmenü, kompaktes `Import & eigene Vorlagen`-Menü, größerer Ansichtenwürfel (`104px`), `15px`-Schrift und einheitliche Auswahlfarben ohne großflächige grüne Hintergründe.
+- **Gesamtabnahme:** `19` Vitest-Dateien (`117` Tests), `150/151` Python/FreeCAD-Tests (`1` übersprungen), Produktionsbuild und `36/36` Playwright-E2E-Tests (`tests/e2e/cad_studio_1_3_abnahme.spec.ts`) bestanden.
+
 ## 1.2.0 – CAD Studio 1.2 (`feature/cad-studio-1.2-ui`)
 
 - **3D-Standardansicht & vollflächiger 3D-Canvas:** `ansicht3d.tsx` mit `ResizeObserver` bis zum Canvas, `100%`-Höhenkette (≥ 90 % Canvas-Anteil im 3D-Bereich), interaktivem grafischem SVG-Ansichtenwürfel (`AnsichtenWuerfel.tsx`), schwebender Overlay-Steuerung und neutraler metallisch-grauer Bauteilfarbe (`#64748b`).

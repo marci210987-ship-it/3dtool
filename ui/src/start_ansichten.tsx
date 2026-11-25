@@ -59,14 +59,18 @@ export function Start({
         <h2>Zuletzt geöffnete Projekte</h2>
         {recent.length === 0 && <p className="leise">Noch keine Projekte auf diesem Rechner.</p>}
         <ul className="recent" data-testid="recent-liste">
-          {recent.map((eintrag) => (
-            <li key={eintrag.pfad}>
-              <button type="button" onClick={() => onOeffnen(eintrag.pfad)}>
-                <strong>{eintrag.name}</strong>
-                <small>{eintrag.pfad}</small>
-              </button>
-            </li>
-          ))}
+          {recent.map((eintrag) => {
+            const dateiName = eintrag.pfad.split(/[/\\]/).pop() || eintrag.pfad;
+            const titel = eintrag.name?.trim() || dateiName.replace(/\.(cadstudio\.)?json$/i, "");
+            return (
+              <li key={eintrag.pfad}>
+                <button type="button" title={eintrag.pfad} onClick={() => onOeffnen(eintrag.pfad)}>
+                  <strong>{titel}</strong>
+                  <small>{dateiName}</small>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </section>
 

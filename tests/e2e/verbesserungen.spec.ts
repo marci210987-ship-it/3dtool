@@ -21,8 +21,8 @@ test("Kalibrierprojekt: Bedingungen, Wiederherstellung und Druckprofil", async (
   await expect(bedingungen).toContainText("Form 2 → Form 1: mittig");
   // Eine Größenänderung der Platte verschiebt den Lochmittelpunkt automatisch.
   await page.locator(".formliste li button").first().click();
-  await page.getByLabel("Breite", { exact: true }).fill("30");
-  await page.getByLabel("Breite", { exact: true }).press("Tab");
+  await page.getByLabel("Breite (mm)", { exact: true }).fill("30");
+  await page.getByLabel("Breite (mm)", { exact: true }).press("Tab");
   await page.locator(".formliste li").nth(1).getByRole("button").first().click();
   await expect(page.getByTestId("form-x")).toHaveValue("15");
   await expect(page.getByRole("status").filter({ hasText: "Wiederherstellungskopie gesichert." })).toBeVisible();

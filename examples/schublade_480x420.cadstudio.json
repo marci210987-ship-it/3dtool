@@ -95,5 +95,13 @@
       "notiz": ""
     }
   ],
+  "eigene": [],
+  "nur_eigene": false,
+  "ersatzteile": [],
+  "nur_ersatz": false,
+  "kabel": [],
+  "nur_kabel": false,
+  "gehaeuse": {},
+  "nur_gehaeuse": false,
   "notiz": ""
 }

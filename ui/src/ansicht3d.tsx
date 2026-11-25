@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
+import { bereinigen, formAnzeigename, formBox, formHatDrehachse, type Form } from "./zeichnen";
 
 export interface Netz {
   teil: string;
@@ -59,12 +61,68 @@ export interface BohrVorschau3D {
   tiefe: number;
 }
 
+export type InteraktionModus3D = "auswahl" | "verschieben" | "drehen" | "flaeche" | "kante";
+
+function formGeometrie(f: Form, teilHoehe: number): { geo: THREE.BufferGeometry; mitte: [number, number, number]; rotZ: number } {
+  const z = f.z_mm ?? 0;
+  const h = Math.max(0.4, f.h_mm ?? (f.typ === "kugel" ? f.r * 2 : Math.max(0.4, teilHoehe - z)));
+  if (f.typ === "rechteck") {
+    const geo = new THREE.BoxGeometry(Math.max(0.4, f.b), Math.max(0.4, f.t), h);
+    return { geo, mitte: [f.x + f.b / 2, f.y + f.t / 2, z + h / 2], rotZ: ((f.winkel ?? 0) * Math.PI) / 180 };
+  }
+  if (f.typ === "kreis") {
+    const geo = new THREE.CylinderGeometry(f.r, f.r, h, 24);
+    geo.rotateX(Math.PI / 2);
+    return { geo, mitte: [f.x, f.y, z + h / 2], rotZ: 0 };
+  }
+  if (f.typ === "kegel") {
+    const geo = new THREE.CylinderGeometry(f.r2 ?? 0, f.r, h, 24);
+    geo.rotateX(Math.PI / 2);
+    return { geo, mitte: [f.x, f.y, z + h / 2], rotZ: 0 };
+  }
+  if (f.typ === "kugel") {
+    const geo = new THREE.SphereGeometry(f.r, 20, 14);
+    return { geo, mitte: [f.x, f.y, z + f.r], rotZ: 0 };
+  }
+  if (f.typ === "ellipse") {
+    const geo = new THREE.CylinderGeometry(1, 1, h, 24);
+    geo.rotateX(Math.PI / 2);
+    geo.scale(Math.max(0.2, f.rx), Math.max(0.2, f.ry), 1);
+    return { geo, mitte: [f.x, f.y, z + h / 2], rotZ: ((f.winkel ?? 0) * Math.PI) / 180 };
+  }
+  const [x0, y0, x1, y1] = formBox(f);
+  const geo = new THREE.BoxGeometry(Math.max(0.4, x1 - x0), Math.max(0.4, y1 - y0), h);
+  return { geo, mitte: [(x0 + x1) / 2, (y0 + y1) / 2, z + h / 2], rotZ: 0 };
+}
+
+function disposeGroup(g: THREE.Group) {
+  for (const kind of [...g.children]) {
+    g.remove(kind);
+    kind.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else mat?.dispose();
+    });
+  }
+}
+
 export function Ansicht3D({
   projekt,
   teilIds,
   freecadPfad,
   modus,
   titel = "3D-Ansicht",
+  formen,
+  teilHoehe = 10,
+  auswahl = null,
+  interaktionModus = "auswahl",
+  raster = 1,
+  fangAn = true,
+  onFormWaehlen,
+  onFormVerschieben,
+  onFormDrehen,
   onFlaecheKlick,
   onKanteKlick,
   bohrVorschau,
@@ -76,6 +134,15 @@ export function Ansicht3D({
   modus?: "ersatz" | "kabel" | "gehaeuse";
   freecadPfad?: string;
   titel?: string;
+  formen?: Form[];
+  teilHoehe?: number;
+  auswahl?: number | null;
+  interaktionModus?: InteraktionModus3D;
+  raster?: number;
+  fangAn?: boolean;
+  onFormWaehlen?: (index: number | null) => void;
+  onFormVerschieben?: (index: number, dx: number, dy: number, dz: number) => void;
+  onFormDrehen?: (index: number, deltaGrad: number) => void;
   onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
@@ -87,7 +154,11 @@ export function Ansicht3D({
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
+    transformControls: TransformControls;
+    transformAnker: THREE.Group;
     gruppe: THREE.Group;
+    formGruppe: THREE.Group;
+    auswahlGruppe: THREE.Group;
     messGruppe: THREE.Group;
     hoverGruppe: THREE.Group;
     vorschauGruppe: THREE.Group;
@@ -109,15 +180,32 @@ export function Ansicht3D({
   const [messModus, setMessModus] = useState(false);
   const [kanteModus, setKanteModus] = useState(false);
   const [auswahlInfo, setAuswahlInfo] = useState("");
+  const [transformInfo, setTransformInfo] = useState("");
   const [messPunkte, setMessPunkte] = useState<Array<{ szene: Vek; modell: Vek; teil: number }>>([]);
   const messModusRef = useRef(false);
   messModusRef.current = messModus;
   const kanteModusRef = useRef(false);
   kanteModusRef.current = kanteModus;
+  const interaktionRef = useRef<InteraktionModus3D>(interaktionModus);
+  interaktionRef.current = interaktionModus;
+  const auswahlRef = useRef<number | null>(auswahl);
+  auswahlRef.current = auswahl;
+  const formenRef = useRef<Form[] | undefined>(formen);
+  formenRef.current = formen;
+  const teilHoeheRef = useRef<number>(teilHoehe);
+  teilHoeheRef.current = teilHoehe;
+  const onFormWaehlenRef = useRef(onFormWaehlen);
+  onFormWaehlenRef.current = onFormWaehlen;
+  const onFormVerschiebenRef = useRef(onFormVerschieben);
+  onFormVerschiebenRef.current = onFormVerschieben;
+  const onFormDrehenRef = useRef(onFormDrehen);
+  onFormDrehenRef.current = onFormDrehen;
   const onFlaecheRef = useRef(onFlaecheKlick);
   onFlaecheRef.current = onFlaecheKlick;
   const onKanteRef = useRef(onKanteKlick);
   onKanteRef.current = onKanteKlick;
+  const transformZiehenRef = useRef(false);
+  const letzteKameraAuto = useRef(0);
   const zaehler = useRef(0);
   const kanal = useRef(crypto.randomUUID());
   const [versteckt, setVersteckt] = useState<string[]>([]);
@@ -176,6 +264,12 @@ export function Ansicht3D({
     const gruppe = new THREE.Group();
     gruppe.rotation.x = -Math.PI / 2; // Modell: z nach oben, y nach hinten
     scene.add(gruppe);
+    const formGruppe = new THREE.Group();
+    formGruppe.rotation.x = -Math.PI / 2;
+    scene.add(formGruppe);
+    const auswahlGruppe = new THREE.Group();
+    auswahlGruppe.rotation.x = -Math.PI / 2;
+    scene.add(auswahlGruppe);
     const messGruppe = new THREE.Group();
     scene.add(messGruppe);
     const hoverGruppe = new THREE.Group();
@@ -183,13 +277,78 @@ export function Ansicht3D({
     const vorschauGruppe = new THREE.Group();
     vorschauGruppe.rotation.x = -Math.PI / 2;
     scene.add(vorschauGruppe);
+    const transformAnker = new THREE.Group();
+    transformAnker.rotation.x = -Math.PI / 2;
+    scene.add(transformAnker);
     const ebene = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6); // ohne Schnitt: alles bleibt sichtbar
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.target.set(60, 10, -40);
+    const transformControls = new TransformControls(camera, renderer.domElement);
+    transformControls.setSpace("local");
+    const transformHelper = transformControls.getHelper();
+    transformHelper.visible = false;
+    transformControls.enabled = false;
+    scene.add(transformHelper);
     const zeichnen = () => renderer.render(scene, camera);
     controls.addEventListener("change", zeichnen);
-    szene.current = { renderer, scene, camera, controls, gruppe, messGruppe, hoverGruppe, vorschauGruppe, ebene, zeichnen };
+    transformControls.addEventListener("change", zeichnen);
+
+    let dragStartPos = new THREE.Vector3();
+    let dragStartRotZ = 0;
+    let dragBaseAnker = new THREE.Vector3();
+    transformControls.addEventListener("dragging-changed", (ev) => {
+      const aktiv = Boolean(ev.value);
+      transformZiehenRef.current = aktiv;
+      controls.enabled = !aktiv;
+      if (aktiv) {
+        dragStartPos.copy(transformAnker.position);
+        dragStartRotZ = transformAnker.rotation.z;
+        dragBaseAnker.copy(transformAnker.position);
+      } else {
+        setTransformInfo("");
+        const idx = auswahlRef.current;
+        if (idx === null) return;
+        const modusAktuell = interaktionRef.current;
+        if (modusAktuell === "verschieben") {
+          const dx = bereinigen(transformAnker.position.x - dragStartPos.x);
+          const dy = bereinigen(-(transformAnker.position.z - dragStartPos.z));
+          const dz = bereinigen(transformAnker.position.y - dragStartPos.y);
+          if (dx !== 0 || dy !== 0 || dz !== 0) {
+            onFormVerschiebenRef.current?.(idx, dx, dy, dz);
+          }
+        } else if (modusAktuell === "drehen") {
+          const dGrad = bereinigen(THREE.MathUtils.radToDeg(transformAnker.rotation.z - dragStartRotZ));
+          if (Math.abs(dGrad) > 0.05) {
+            onFormDrehenRef.current?.(idx, dGrad);
+          }
+        }
+      }
+    });
+    transformControls.addEventListener("objectChange", () => {
+      if (!transformZiehenRef.current) return;
+      const dx = bereinigen(transformAnker.position.x - dragBaseAnker.x);
+      const dy = bereinigen(-(transformAnker.position.z - dragBaseAnker.z));
+      const dz = bereinigen(transformAnker.position.y - dragBaseAnker.y);
+      const idx = auswahlRef.current;
+      const f = idx !== null ? formenRef.current?.[idx] : undefined;
+      if (interaktionRef.current === "verschieben") {
+        auswahlGruppe.position.set(dx, dz, -dy);
+        if (f && "x" in f && typeof f.x === "number" && typeof f.y === "number") {
+          const nx = bereinigen(f.x + dx);
+          const ny = bereinigen(f.y + dy);
+          const nz = bereinigen(Math.max(0, (f.z_mm ?? 0) + dz));
+          setTransformInfo(`X ${nx} · Y ${ny} · Z ${nz} mm (Δ ${dx >= 0 ? "+" : ""}${dx}, ${dy >= 0 ? "+" : ""}${dy}, ${dz >= 0 ? "+" : ""}${dz})`);
+        } else {
+          setTransformInfo(`ΔX ${dx} · ΔY ${dy} · ΔZ ${dz} mm`);
+        }
+      } else if (interaktionRef.current === "drehen") {
+        const dGrad = bereinigen(THREE.MathUtils.radToDeg(transformAnker.rotation.z - dragStartRotZ));
+        setTransformInfo(`Drehung: ${dGrad >= 0 ? "+" : ""}${dGrad}°`);
+      }
+    });
+
+    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, ebene, zeichnen };
     const beobachter = new ResizeObserver(() => {
       const b = el.clientWidth || 600;
       const aktHoehe = Math.max(120, el.clientHeight || hoehe);
@@ -203,6 +362,15 @@ export function Ansicht3D({
     return () => {
       themeObs?.disconnect();
       beobachter.disconnect();
+      transformControls.detach();
+      transformControls.disconnect();
+      transformHelper.traverse((child) => {
+        const m = child as THREE.Mesh;
+        m.geometry?.dispose();
+        const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+        else mat?.dispose();
+      });
       controls.dispose();
       renderer.dispose();
       szene.current = null;
@@ -242,7 +410,8 @@ export function Ansicht3D({
       teilGruppe.position.x = dx[i];
       s.gruppe.add(teilGruppe);
     });
-    if (netze.length) {
+    if (netze.length && letzteKameraAuto.current === 0) {
+      letzteKameraAuto.current = 1;
       const box = new THREE.Box3().setFromObject(s.gruppe);
       const mitte = box.getCenter(new THREE.Vector3());
       const groesse = box.getSize(new THREE.Vector3());
@@ -255,11 +424,98 @@ export function Ansicht3D({
       s.camera.far = abstand * 40;
       s.camera.updateProjectionMatrix();
       s.controls.update();
+    } else if (!netze.length) {
+      letzteKameraAuto.current = 0;
     }
     s.messGruppe.clear();
     setMessPunkte([]);
     s.zeichnen();
   }, [netze, offen]);
+
+  // Parametrische Form-Proxies, Auswahl-Hervorhebung und TransformControls synchronisieren
+  useEffect(() => {
+    const s = szene.current;
+    if (!s) return;
+    disposeGroup(s.formGruppe);
+    disposeGroup(s.auswahlGruppe);
+    s.auswahlGruppe.position.set(0, 0, 0);
+
+    const liste = formen ?? [];
+    liste.forEach((f, i) => {
+      if (f.loch || f.typ === "text") return;
+      const { geo, mitte, rotZ } = formGeometrie(f, teilHoehe);
+      const proxy = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
+      );
+      proxy.position.set(mitte[0], mitte[1], mitte[2]);
+      proxy.rotation.z = rotZ;
+      proxy.userData.formIndex = i;
+      s.formGruppe.add(proxy);
+    });
+
+    const gewaehlt = auswahl !== null && liste[auswahl] ? liste[auswahl] : null;
+    if (gewaehlt && auswahl !== null) {
+      const { geo, mitte, rotZ } = formGeometrie(gewaehlt, teilHoehe);
+      const huelle = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({
+          color: gewaehlt.loch ? 0xe11d48 : 0x0ea5e9,
+          transparent: true,
+          opacity: 0.16,
+          depthTest: false,
+        }),
+      );
+      huelle.position.set(mitte[0], mitte[1], mitte[2]);
+      huelle.rotation.z = rotZ;
+      huelle.renderOrder = 7;
+
+      const rahmen = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo, 15),
+        new THREE.LineBasicMaterial({ color: gewaehlt.loch ? 0xf43f5e : 0x38bdf8, depthTest: false }),
+      );
+      rahmen.position.copy(huelle.position);
+      rahmen.rotation.z = rotZ;
+      rahmen.renderOrder = 8;
+      s.auswahlGruppe.add(huelle, rahmen);
+
+      const zeigeGizmo =
+        !messModus &&
+        !kanteModus &&
+        ((interaktionModus === "verschieben") || (interaktionModus === "drehen" && formHatDrehachse(gewaehlt)));
+
+      if (zeigeGizmo) {
+        // Modell (x, y, z) -> Szene (x, z, -y)
+        s.transformAnker.position.set(mitte[0], mitte[2], -mitte[1]);
+        s.transformAnker.rotation.set(-Math.PI / 2, 0, rotZ);
+        s.transformControls.attach(s.transformAnker);
+        if (interaktionModus === "verschieben") {
+          s.transformControls.setMode("translate");
+          s.transformControls.showX = true;
+          s.transformControls.showY = true;
+          s.transformControls.showZ = true;
+          s.transformControls.setTranslationSnap(fangAn ? raster : null);
+        } else {
+          s.transformControls.setMode("rotate");
+          s.transformControls.showX = false;
+          s.transformControls.showY = false;
+          s.transformControls.showZ = true;
+          s.transformControls.setRotationSnap(fangAn ? THREE.MathUtils.degToRad(15) : null);
+        }
+        s.transformControls.getHelper().visible = true;
+        s.transformControls.enabled = true;
+      } else {
+        s.transformControls.detach();
+        s.transformControls.getHelper().visible = false;
+        s.transformControls.enabled = false;
+      }
+    } else {
+      s.transformControls.detach();
+      s.transformControls.getHelper().visible = false;
+      s.transformControls.enabled = false;
+    }
+    s.zeichnen();
+  }, [formen, teilHoehe, auswahl, interaktionModus, raster, fangAn, messModus, kanteModus, offen]);
 
   // Schnittebene setzen
   useEffect(() => {
@@ -307,96 +563,151 @@ export function Ansicht3D({
     s.zeichnen();
   }, [messPunkte, offen]);
 
-  // Klick zum Messen: Treffer auf dem Modell, bei Nähe an die Ecke des Dreiecks gefangen
+  // Klick zum Auswählen, Messen, Flächen-/Kantenwahl
   useEffect(() => {
     const el = host.current;
     if (!el || !offen) return;
     let start: { x: number; y: number } | null = null;
     const runter = (e: PointerEvent) => {
+      const s = szene.current;
+      if (!s || e.target !== s.renderer.domElement) {
+        start = null;
+        return;
+      }
       start = { x: e.clientX, y: e.clientY };
     };
     const hoch = (e: PointerEvent) => {
       const s = szene.current;
-      if (!s || !start) return;
-      if (!messModusRef.current && !onFlaecheRef.current && !onKanteRef.current) return;
+      if (!s || !start || e.target !== s.renderer.domElement) return;
+      if (transformZiehenRef.current) return;
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return; // gezogen = gedreht, nicht geklickt
       const rect = s.renderer.domElement.getBoundingClientRect();
       const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       const strahl = new THREE.Raycaster();
       strahl.setFromCamera(mausPos, s.camera);
-      const treffer = strahl
-        .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
-        .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
-        .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
-      if (!treffer || !treffer.face) return;
-      const teilIndex = Number((treffer.object.parent as THREE.Object3D).userData.teil ?? 0);
-      const versatz = (treffer.object.parent as THREE.Object3D).position.x;
 
-      if (!messModusRef.current) {
-        const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], versatz);
-        if ((kanteModusRef.current || e.shiftKey) && onKanteRef.current) {
-          const box = new THREE.Box3().setFromObject(treffer.object);
-          const zMitte = (box.min.y + box.max.y) / 2; // Szenen-Y entspricht Modell-Z
-          const lage: "oben" | "unten" = treffer.point.y >= zMitte ? "oben" : "unten";
-          setAuswahlInfo(`Kante „${lage}“ gewählt (z ${modellPunkt[2]} mm).`);
-          onKanteRef.current(lage);
-          return;
-        }
-        if (onFlaecheRef.current) {
-          const nm = new THREE.Matrix3().getNormalMatrix(treffer.object.matrixWorld);
-          const n = treffer.face.normal.clone().applyMatrix3(nm).normalize();
-          const [nx, ny, nz] = [n.x, -n.z, n.y];
-          const ax = Math.abs(nx);
-          const ay = Math.abs(ny);
-          const az = Math.abs(nz);
-          const flaeche: Flaeche3D =
-            az >= ax && az >= ay ? (nz >= 0 ? "oben" : "unten") : ay >= ax ? (ny >= 0 ? "hinten" : "vorne") : nx >= 0 ? "rechts" : "links";
-          setAuswahlInfo(`Fläche „${flaeche}“ gewählt (${modellPunkt[0]} / ${modellPunkt[1]} / ${modellPunkt[2]} mm).`);
-          onFlaecheRef.current(flaeche, modellPunkt);
-        }
+      // 1. Messmodus
+      if (messModusRef.current) {
+        const treffer = strahl
+          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        if (!treffer || !treffer.face) return;
+        const teilIndex = Number((treffer.object.parent as THREE.Object3D).userData.teil ?? 0);
+        const versatz = (treffer.object.parent as THREE.Object3D).position.x;
+        const geo = (treffer.object as THREE.Mesh).geometry;
+        const pos = geo.getAttribute("position");
+        const ecken: Vek[] = [treffer.face.a, treffer.face.b, treffer.face.c].map((k) => {
+          const v = new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(treffer.object.matrixWorld);
+          return [v.x, v.y, v.z] as Vek;
+        });
+        const gefangen = fangen([treffer.point.x, treffer.point.y, treffer.point.z], ecken, 2);
+        const neu = { szene: gefangen.punkt, modell: szeneZuModell(gefangen.punkt, versatz), teil: teilIndex };
+        setMessPunkte((alt) => (alt.length === 1 && alt[0].teil === teilIndex ? [...alt, neu] : [neu]));
         return;
       }
 
-      const geo = (treffer.object as THREE.Mesh).geometry;
-      const pos = geo.getAttribute("position");
-      const ecken: Vek[] = [treffer.face.a, treffer.face.b, treffer.face.c].map((k) => {
-        const v = new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(treffer.object.matrixWorld);
-        return [v.x, v.y, v.z] as Vek;
-      });
-      const gefangen = fangen([treffer.point.x, treffer.point.y, treffer.point.z], ecken, 2);
-      const neu = { szene: gefangen.punkt, modell: szeneZuModell(gefangen.punkt, versatz), teil: teilIndex };
-      setMessPunkte((alt) => (alt.length === 1 && alt[0].teil === teilIndex ? [...alt, neu] : [neu]));
+      // 2. Kantenwahl (nur wenn Kanten-Checkbox aktiv oder in Flächenmodus mit Shift)
+      if ((kanteModusRef.current || (e.shiftKey && interaktionRef.current === "flaeche")) && onKanteRef.current) {
+        const treffer = strahl
+          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        if (!treffer) return;
+        const versatz = (treffer.object.parent as THREE.Object3D).position.x;
+        const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], versatz);
+        const box = new THREE.Box3().setFromObject(treffer.object);
+        const zMitte = (box.min.y + box.max.y) / 2;
+        const lage: "oben" | "unten" = treffer.point.y >= zMitte ? "oben" : "unten";
+        setAuswahlInfo(`Kante „${lage}“ gewählt (z ${modellPunkt[2]} mm).`);
+        onKanteRef.current(lage);
+        return;
+      }
+
+      // 3. Flächenwahl für Bohrung (NUR bei ausdrücklich aktiviertem Bohrungswerkzeug)
+      if (interaktionRef.current === "flaeche" && onFlaecheRef.current) {
+        const treffer = strahl
+          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        if (!treffer || !treffer.face) return;
+        const versatz = (treffer.object.parent as THREE.Object3D).position.x;
+        const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], versatz);
+        const nm = new THREE.Matrix3().getNormalMatrix(treffer.object.matrixWorld);
+        const n = treffer.face.normal.clone().applyMatrix3(nm).normalize();
+        const [nx, ny, nz] = [n.x, -n.z, n.y];
+        const ax = Math.abs(nx);
+        const ay = Math.abs(ny);
+        const az = Math.abs(nz);
+        const flaeche: Flaeche3D =
+          az >= ax && az >= ay ? (nz >= 0 ? "oben" : "unten") : ay >= ax ? (ny >= 0 ? "hinten" : "vorne") : nx >= 0 ? "rechts" : "links";
+        setAuswahlInfo(`Fläche „${flaeche}“ gewählt (${modellPunkt[0]} / ${modellPunkt[1]} / ${modellPunkt[2]} mm).`);
+        onFlaecheRef.current(flaeche, modellPunkt);
+        return;
+      }
+
+      // 4. Auswahl / Verschieben / Drehen: einzelnen Grundkörper wählen oder Auswahl aufheben
+      if (onFormWaehlenRef.current) {
+        const formTreffer = strahl.intersectObjects(s.formGruppe.children, false);
+        if (formTreffer.length > 0) {
+          const idx = Number(formTreffer[0].object.userData.formIndex);
+          const liste = formenRef.current ?? [];
+          const name = liste[idx] ? formAnzeigename(liste[idx], idx, liste) : `Körper ${idx + 1}`;
+          setAuswahlInfo(`${name} ausgewählt`);
+          onFormWaehlenRef.current(idx);
+          return;
+        }
+        const netzTreffer = strahl
+          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)[0];
+        if (!netzTreffer) {
+          setAuswahlInfo("");
+          onFormWaehlenRef.current(null);
+        }
+      }
     };
     const bewegen = (e: PointerEvent) => {
       const s = szene.current;
-      if (!s || messModusRef.current || (!onFlaecheRef.current && !onKanteRef.current)) return;
-      if (e.buttons !== 0) return;
+      if (!s) return;
+      if (e.buttons !== 0 || transformZiehenRef.current) return;
+      s.hoverGruppe.clear();
+      if (messModusRef.current) {
+        s.renderer.domElement.style.cursor = "crosshair";
+        s.zeichnen();
+        return;
+      }
       const rect = s.renderer.domElement.getBoundingClientRect();
       const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       const strahl = new THREE.Raycaster();
       strahl.setFromCamera(mausPos, s.camera);
-      const treffer = strahl
-        .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
-        .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
-        .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
-      s.hoverGruppe.clear();
-      if (!treffer || !treffer.face) {
-        s.renderer.domElement.style.cursor = "grab";
+
+      if (kanteModusRef.current || interaktionRef.current === "flaeche") {
+        const treffer = strahl
+          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        if (!treffer || !treffer.face) {
+          s.renderer.domElement.style.cursor = "grab";
+          s.zeichnen();
+          return;
+        }
+        s.renderer.domElement.style.cursor = "crosshair";
+        const nm = new THREE.Matrix3().getNormalMatrix(treffer.object.matrixWorld);
+        const n = treffer.face.normal.clone().applyMatrix3(nm).normalize();
+        const scheibe = new THREE.Mesh(
+          new THREE.CircleGeometry(3.2, 20),
+          new THREE.MeshBasicMaterial({ color: kanteModusRef.current ? 0xf59e0b : 0x00b7ed, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthTest: false }),
+        );
+        scheibe.position.copy(treffer.point).addScaledVector(n, 0.15);
+        scheibe.lookAt(treffer.point.clone().add(n));
+        scheibe.renderOrder = 8;
+        s.hoverGruppe.add(scheibe);
         s.zeichnen();
         return;
       }
-      s.renderer.domElement.style.cursor = "crosshair";
-      const nm = new THREE.Matrix3().getNormalMatrix(treffer.object.matrixWorld);
-      const n = treffer.face.normal.clone().applyMatrix3(nm).normalize();
-      const scheibe = new THREE.Mesh(
-        new THREE.CircleGeometry(3.2, 20),
-        new THREE.MeshBasicMaterial({ color: kanteModusRef.current ? 0xf59e0b : 0x00b7ed, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthTest: false }),
-      );
-      scheibe.position.copy(treffer.point).addScaledVector(n, 0.15);
-      scheibe.lookAt(treffer.point.clone().add(n));
-      scheibe.renderOrder = 8;
-      s.hoverGruppe.add(scheibe);
-      s.zeichnen();
+
+      const formTreffer = strahl.intersectObjects(s.formGruppe.children, false);
+      s.renderer.domElement.style.cursor = formTreffer.length > 0 ? "pointer" : "grab";
     };
     el.addEventListener("pointerdown", runter);
     el.addEventListener("pointermove", bewegen);
@@ -527,7 +838,10 @@ export function Ansicht3D({
           <span className="overlay-badge">
             {titel} · <span data-testid="ansicht3d-status">{status === "rechnet" ? "rechnet …" : status === "fertig" ? "aktuell" : status === "fehler" ? "nicht möglich" : "leer"}</span>
           </span>
-          {auswahlInfo && !messModus && (
+          {transformInfo && (
+            <span className="overlay-badge overlay-akzent" data-testid="ansicht3d-transform">{transformInfo}</span>
+          )}
+          {!transformInfo && auswahlInfo && !messModus && (
             <span className="overlay-badge overlay-akzent" data-testid="ansicht3d-auswahl">{auswahlInfo}</span>
           )}
           {status === "leer" && (

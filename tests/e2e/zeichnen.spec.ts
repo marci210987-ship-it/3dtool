@@ -38,6 +38,7 @@ test("Zeichnen: Rechteck und Loch ziehen, Maß per Eingabe ändern, Rückgängig
   const blatt = page.getByTestId("zeichenblatt");
 
   // Rechteck 60 × 40 mm (Raster 1 mm, Einrasten rastet am Ursprung nicht, weil noch keine Form existiert)
+  await page.getByTestId("werkzeug-rechteck").click();
   let mm = await blattKoordinaten(blatt);
   await ziehen(page, mm(10, 10), mm(70, 50));
   await expect(page.getByTestId("teil-mass")).toContainText("Außenmaß 60 × 40 × 10 mm");
@@ -49,8 +50,8 @@ test("Zeichnen: Rechteck und Loch ziehen, Maß per Eingabe ändern, Rückgängig
   await ziehen(page, mm(40.4, 30.4), mm(44, 30.4));
   await expect(page.locator(".formliste li")).toHaveCount(2);
   await page.locator(".formliste li button", { hasText: "Kreis" }).first().click();
-  await expect(page.getByLabel("Mitte x", { exact: false }).first()).toHaveValue("40");
-  await expect(page.getByLabel("Mitte y", { exact: false }).first()).toHaveValue("30");
+  await expect(page.getByTestId("form-x")).toHaveValue("40");
+  await expect(page.getByTestId("form-y")).toHaveValue("30");
 
   // Maß der Platte per Eingabe ändern
   await page.getByTestId("masse-b").click();
@@ -71,6 +72,7 @@ test("Zeichnen: Vorlage, eigene Vorlage speichern und wiederfinden, SVG-Import",
   await expect(page.getByTestId("teil-mass")).toContainText("Außenmaß 60 × 40 × 12 mm");
 
   const name = "E2E Stufenblock " + Date.now();
+  await page.getByText("Import & eigene Vorlagen").click();
   await page.getByTestId("vorlage-name").fill(name);
   await page.getByTestId("vorlage-sichern").click();
   await expect(page.getByTestId("vorlage-meldung")).toContainText("gespeichert");
@@ -85,7 +87,7 @@ test("Zeichnen: Vorlage, eigene Vorlage speichern und wiederfinden, SVG-Import",
   await expect(page.getByTestId("teil-name")).toHaveValue(name);
 
   // aufräumen
-  await page.locator(".meine-vorlagen summary").click();
+  await page.getByText("Import & eigene Vorlagen").click();
   await page.locator(".meine-vorlagen li", { hasText: name }).locator('[data-testid^="vorlage-loeschen-"]').click();
   await expect(page.getByTestId("vorlage").locator("option", { hasText: name })).toHaveCount(0);
 

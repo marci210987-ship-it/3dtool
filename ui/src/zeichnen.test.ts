@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abstandsvorschlag, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formMitte, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilVonServer, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
+import { abstandsvorschlag, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilVonServer, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
   it("rastet auf das Raster ein", () => {
@@ -374,5 +374,19 @@ describe("Tragende Fläche genau bestimmen", () => {
     const rund = { ...(rechteckAus([0, 0], [20, 20], false) as Form), radius: 8 } as Form;
     expect(formEnthaelt(rund, [0.5, 0.5])).toBe(false); // Ecke abgerundet
     expect(formEnthaelt(rund, [10, 10])).toBe(true);
+  });
+
+  it("liefert automatische Baumnamen, 3D-Verschiebung und Z-Drehung", () => {
+    const q1: Form = { typ: "rechteck", x: 0, y: 0, b: 80, t: 60, h_mm: 10, loch: false };
+    const q2: Form = { typ: "rechteck", x: 0, y: 0, b: 80, t: 60, h_mm: 10, loch: false };
+    const b1: Form = { typ: "kreis", x: 40, y: 30, r: 5, loch: true };
+    const alle = [q1, q2, b1];
+    expect(formAnzeigename(q1, 0, alle)).toBe("Quader 1");
+    expect(formAnzeigename(q2, 1, alle)).toBe("Quader 2");
+    expect(formAnzeigename(b1, 2, alle)).toBe("Bohrung (Kreis) 1");
+    expect(formVerschieben3D(q2, 80, 0, 10)).toMatchObject({ x: 80, y: 0, z_mm: 10 });
+    expect(formHatDrehachse(q1)).toBe(true);
+    expect(formHatDrehachse(b1)).toBe(false);
+    expect(formDrehen(q1, 90)).toMatchObject({ winkel: 90 });
   });
 });

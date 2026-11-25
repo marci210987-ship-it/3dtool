@@ -172,7 +172,7 @@ describe("Zeichnen: Muster und Spiegeln", () => {
   it("bietet das Kreismuster auch für Rechtecke an, ausgenommen mit Keil", async () => {
     const benutzer = userEvent.setup();
     const { unmount } = render(<Huelle start={[teilMitLoch()]} />);
-    await waehle(benutzer, /Rechteck/);
+    await waehle(benutzer, /Quader/);
     expect(screen.queryByTestId("muster-kreis")).not.toBeNull();
     // Kreismuster mit der Platte als Rechteck: Kopien drehen mit
     await benutzer.click(screen.getByTestId("muster-kreis"));
@@ -181,7 +181,7 @@ describe("Zeichnen: Muster und Spiegeln", () => {
 
     const keilTeil: Eigenteil = { ...neuesTeil([]), formen: [{ typ: "rechteck", x: 0, y: 0, b: 40, t: 20, loch: false, keil_mm: 5 }] };
     render(<Huelle start={[keilTeil]} />);
-    await waehle(benutzer, /Rechteck/);
+    await waehle(benutzer, /Quader/);
     expect(screen.queryByTestId("muster-kreis")).toBeNull();
     expect(screen.getByText(/Ein Rechteck mit Keil lässt sich nicht drehen/)).toBeTruthy();
   });
@@ -189,7 +189,7 @@ describe("Zeichnen: Muster und Spiegeln", () => {
   it("dreht ein Rechteck per Feld und per Knopf", async () => {
     const benutzer = userEvent.setup();
     render(<Huelle start={[teilMitLoch()]} />);
-    await waehle(benutzer, /Rechteck/);
+    await waehle(benutzer, /Quader/);
     await benutzer.click(screen.getByTestId("winkel-plus90"));
     expect((screen.getByTestId("form-winkel") as HTMLInputElement).value).toBe("90");
     await benutzer.click(screen.getByTestId("winkel-plus90"));
@@ -221,7 +221,7 @@ describe("Zeichnen: Maße per Eingabe ändern", () => {
     await benutzer.clear(eingabe);
     await benutzer.type(eingabe, "120,5{Enter}");
     expect(screen.queryByTestId("masse-eingabe")).toBeNull();
-    expect((screen.getByText("Breite").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("120.5");
+    expect((screen.getByText("Breite (mm)").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("120.5");
     // ungültige Eingabe: Feld bleibt offen, Wert ändert sich nicht
     await benutzer.click(screen.getByTestId("masse-t"));
     await benutzer.clear(screen.getByTestId("masse-eingabe"));
@@ -229,7 +229,7 @@ describe("Zeichnen: Maße per Eingabe ändern", () => {
     expect(screen.queryByTestId("masse-eingabe")).not.toBeNull();
     await benutzer.keyboard("{Escape}");
     expect(screen.queryByTestId("masse-eingabe")).toBeNull();
-    expect((screen.getByText("Tiefe").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("60");
+    expect((screen.getByText("Tiefe (mm)").closest("label")!.querySelector("input") as HTMLInputElement).value).toBe("60");
     // Durchmesser des Lochs
     await benutzer.click(screen.getAllByRole("button", { name: /Kreis/ }).find((b) => b.closest(".formliste"))!);
     await benutzer.click(screen.getByTestId("masse-d"));

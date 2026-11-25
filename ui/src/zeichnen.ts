@@ -679,10 +679,65 @@ function drehePunkt(p: Punkt, mitte: Punkt, grad: number): Punkt {
   return [bereinigen(mitte[0] + dx * Math.cos(w) - dy * Math.sin(w)), bereinigen(mitte[1] + dx * Math.sin(w) + dy * Math.cos(w))];
 }
 
-/** Ob sich die Form drehen lässt: Rechtecke bleiben achsparallel und sind ausgenommen. */
+/** Ob sich die Form drehen lässt: Rechtecke (ohne Keil), Ellipsen und Vielecke um Z. */
 export function laesstSichDrehen(form: Form): boolean {
   if (form.typ === "text") return false;
   return !(form.typ === "rechteck" && form.keil_mm);
+}
+
+/** Ob eine interaktive Z-Drehung der Form sichtbar Wirkung hat (nicht rotationssymmetrisch). */
+export function formHatDrehachse(form: Form): boolean {
+  return form.typ === "rechteck" && !form.keil_mm || form.typ === "ellipse" || form.typ === "polygon";
+}
+
+/** Dreht eine Form um ihren Mittelpunkt um deltaGrad um die Z-Achse. */
+export function formDrehen(form: Form, deltaGrad: number): Form {
+  if (!formHatDrehachse(form) || !Number.isFinite(deltaGrad) || deltaGrad === 0) return form;
+  if (form.typ === "rechteck" || form.typ === "ellipse") {
+    const neu = bereinigen((((form.winkel ?? 0) + deltaGrad) % 360 + 360) % 360);
+    return { ...form, winkel: neu === 0 ? undefined : neu };
+  }
+  if (form.typ === "polygon") {
+    const [mx, my] = formMitte(form);
+    return { ...form, punkte: form.punkte.map((p) => drehePunkt(p, [mx, my], deltaGrad)) };
+  }
+  return form;
+}
+
+/** Verschiebt eine Form in 3D (X, Y, Z) um (dx, dy, dz). */
+export function formVerschieben3D(form: Form, dx: number, dy: number, dz: number): Form {
+  const verschoben = dx !== 0 || dy !== 0 ? verschieben(form, bereinigen(dx), bereinigen(dy)) : form;
+  if (dz === 0) return verschoben;
+  const neuZ = bereinigen(Math.max(0, (verschoben.z_mm ?? 0) + dz));
+  return { ...verschoben, z_mm: neuZ === 0 ? undefined : neuZ };
+}
+
+/** Aussagekräftiger automatischer Name für den Objektbaum (z. B. „Quader 1“, „Bohrung 1“). */
+export function formAnzeigename(form: Form, index: number, alle: Form[]): string {
+  if (form.name?.trim()) return form.name.trim();
+  if (form.typ === "text") return `Text „${form.text}“`;
+  const klasse = (f: Form): string => {
+    if (f.typ === "rechteck") {
+      if (f.radius && f.radius >= Math.min(f.b, f.t) / 2 - 1e-6) return f.loch ? "Langloch (Loch)" : "Langloch";
+      if (f.loch) return "Ausschnitt";
+      return "Quader";
+    }
+    if (f.typ === "kreis") {
+      if (f.lochkreis_id) return "Lochkreis-Bohrung";
+      return f.loch ? "Bohrung (Kreis)" : "Zylinder (Kreis)";
+    }
+    if (f.typ === "kugel") return f.loch ? "Kugel (Loch)" : "Kugel";
+    if (f.typ === "kegel") return f.loch ? "Kegel (Loch)" : "Kegel";
+    if (f.typ === "ellipse") return f.loch ? "Ellipse (Loch)" : "Ellipse";
+    if (f.typ === "polygon") return f.loch ? "Vieleck (Loch)" : "Vieleck";
+    return "Form";
+  };
+  const meinTyp = klasse(form);
+  let nr = 0;
+  for (let i = 0; i <= index; i++) {
+    if (!alle[i]?.name?.trim() && klasse(alle[i]) === meinTyp) nr += 1;
+  }
+  return `${meinTyp} ${nr}`;
 }
 
 /**
