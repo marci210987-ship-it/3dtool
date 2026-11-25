@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.2.0 – CAD Studio 1.2 (`feature/cad-studio-1.2-ui`)
+
+- **3D-Standardansicht & vollflächiger 3D-Canvas:** `ansicht3d.tsx` mit `ResizeObserver` bis zum Canvas, `100%`-Höhenkette (≥ 90 % Canvas-Anteil im 3D-Bereich), interaktivem grafischem SVG-Ansichtenwürfel (`AnsichtenWuerfel.tsx`), schwebender Overlay-Steuerung und neutraler metallisch-grauer Bauteilfarbe (`#64748b`).
+- **Durchgängiger Dark Mode (inkl. 2D & 3D):** Dynamischer `MutationObserver` für `scene.background` (`#0d1219`) und `GridHelper` in Three.js sowie CSS-Variablen (`--canvas-bg`, `--grid-minor`, `--grid-major`) auf dem 2D-SVG-Zeichenblatt.
+- **Horizontale Konstruktionsleiste & Statusleiste:** Einheitliche SVG-Icons (`ui/src/icons.tsx`) statt Text-/Emoji-Knöpfen, linke Seitenleiste fokussiert auf Objektstruktur, kompakte untere Statusleiste (`workbench-statusleiste`).
+- **Rechte Eigenschaftenleiste neu gruppiert:** **Abmessungen** (`Breite`, `Tiefe`, `Höhe`) und **Position** (`X`, `Y`, `Z`) direkt am Anfang ohne Scrollen, **Körperoperation** darunter, **Erweiterte Einstellungen** eingeklappt.
+- **Startseite, Wiederherstellung & leeres Projekt:** Startseite mit direktem **„Projekt öffnen“** (`start-oeffnen`) neben **„Neues Bauteil“**, ohne redundanten Einzel-Button „Neue Schublade“; Wiederherstellung als kompaktes Modal (`rettung-modal`); leeres Projekt erzeugt keine roten Fehlermeldungen mehr.
+- **Verbindliche DOM-Layout- & E2E-Abnahme (`tests/e2e/cad_studio_1_2_abnahme.spec.ts`):** `19` Vitest-Dateien (`116` Tests), `150/151` Python/FreeCAD-Tests (`1` übersprungen), Produktionsbuild und `33/33` Playwright-Tests bestanden.
+
 ## 1.1.0 – CAD Studio 1.1 (`feature/cad-studio-1.1-ux`)
 
 - **AP1 Höhen-Fix & Stabilität:** Individuelle Körperhöhe (`h_mm`) und Starthöhe (`z_mm`) werden beim Schnell-Einfügen für alle Grundkörper (`Platte/Quader`, `Zylinder`, `Rohr/Ring`, `Kugel`, `Kegel`, `Ellipse`) direkt gesetzt und nicht mehr durch `teil.hoehe_mm` überschrieben (Regressionstests: `ui/src/ap1_hoehe.test.tsx`, `tests/test_ap1_stabilitaet.py`).

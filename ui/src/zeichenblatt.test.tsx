@@ -213,6 +213,7 @@ describe("Zeichnen: Maße per Eingabe ändern", () => {
       ],
     };
     render(<Huelle start={[teil]} />);
+    await benutzer.click(screen.getByTestId("ansicht-modus-split"));
     // Maß der Platte ändern
     await benutzer.click(screen.getByTestId("masse-b"));
     const eingabe = screen.getByTestId("masse-eingabe") as HTMLInputElement;

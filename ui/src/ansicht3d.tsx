@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { api } from "./api";
+import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
 
@@ -26,7 +27,11 @@ interface VorschauAntwort {
 
 type Blick = "iso" | "vorne" | "hinten" | "oben" | "links" | "rechts";
 
-const FARBEN = ["#00ae42", "#3b82c4", "#d98a1f", "#8a5fc7"];
+const FARBEN = ["#64748b", "#4c82a8", "#8b7355", "#6d6896"];
+
+function istDunkel(): boolean {
+  return typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
+}
 
 /** Teile nebeneinander legen (nur bei mehreren Körpern, z. B. Gehäuse und Deckel). Liefert den x-Versatz je Netz. */
 export function versaetze(netze: Pick<Netz, "bbox_mm">[], abstand = 10): number[] {
@@ -63,6 +68,7 @@ export function Ansicht3D({
   onFlaecheKlick,
   onKanteKlick,
   bohrVorschau,
+  onStatusInfo,
 }: {
   projekt: unknown;
   teilIds?: string[];
@@ -73,6 +79,7 @@ export function Ansicht3D({
   onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
+  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number }) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const szene = useRef<{
@@ -129,27 +136,43 @@ export function Ansicht3D({
       return;
     }
     setKeinWebGL(false);
-    const hoehe = Math.max(320, el.clientHeight || 380);
+    const breite = Math.max(240, el.clientWidth || 600);
+    const hoehe = Math.max(220, el.clientHeight || 420);
     renderer.localClippingEnabled = true;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(el.clientWidth || 600, hoehe);
+    renderer.setSize(breite, hoehe);
     el.innerHTML = "";
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#eef0f3");
-    const camera = new THREE.PerspectiveCamera(35, (el.clientWidth || 600) / hoehe, 0.5, 5000);
+    const dunkel = istDunkel();
+    scene.background = new THREE.Color(dunkel ? "#0d1219" : "#eef2f6");
+    const camera = new THREE.PerspectiveCamera(35, breite / hoehe, 0.5, 5000);
     camera.position.set(160, 140, 220);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-    const licht = new THREE.DirectionalLight(0xffffff, 1.1);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+    const licht = new THREE.DirectionalLight(0xffffff, 1.05);
     licht.position.set(150, 300, 200);
     scene.add(licht);
     const gegenlicht = new THREE.DirectionalLight(0xffffff, 0.35);
     gegenlicht.position.set(-200, 100, -150);
     scene.add(gegenlicht);
     // Druckbett 256 × 256 mm: x nach rechts, y (hinten) nach hinten
-    const bett = new THREE.GridHelper(256, 25.6, 0xb8bec8, 0xdde1e7);
+    let bett = new THREE.GridHelper(256, 25.6, dunkel ? 0x2b3a4f : 0xcbd5e1, dunkel ? 0x17202e : 0xe2e8f0);
     bett.position.set(128, 0, -128);
     scene.add(bett);
+    const themeObs = typeof MutationObserver !== "undefined"
+      ? new MutationObserver(() => {
+          const d = istDunkel();
+          scene.background = new THREE.Color(d ? "#0d1219" : "#eef2f6");
+          scene.remove(bett);
+          bett.geometry.dispose();
+          (bett.material as THREE.Material).dispose();
+          bett = new THREE.GridHelper(256, 25.6, d ? 0x2b3a4f : 0xcbd5e1, d ? 0x17202e : 0xe2e8f0);
+          bett.position.set(128, 0, -128);
+          scene.add(bett);
+          renderer.render(scene, camera);
+        })
+      : null;
+    themeObs?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const gruppe = new THREE.Group();
     gruppe.rotation.x = -Math.PI / 2; // Modell: z nach oben, y nach hinten
     scene.add(gruppe);
@@ -168,16 +191,17 @@ export function Ansicht3D({
     controls.addEventListener("change", zeichnen);
     szene.current = { renderer, scene, camera, controls, gruppe, messGruppe, hoverGruppe, vorschauGruppe, ebene, zeichnen };
     const beobachter = new ResizeObserver(() => {
-      const breite = el.clientWidth || 600;
-      const aktHoehe = Math.max(320, el.clientHeight || hoehe);
-      renderer.setSize(breite, aktHoehe);
-      camera.aspect = breite / aktHoehe;
+      const b = el.clientWidth || 600;
+      const aktHoehe = Math.max(120, el.clientHeight || hoehe);
+      renderer.setSize(b, aktHoehe);
+      camera.aspect = b / aktHoehe;
       camera.updateProjectionMatrix();
       zeichnen();
     });
     beobachter.observe(el);
     zeichnen();
     return () => {
+      themeObs?.disconnect();
       beobachter.disconnect();
       controls.dispose();
       renderer.dispose();
@@ -387,6 +411,17 @@ export function Ansicht3D({
   // Berechnen nach kurzer Pause
   useEffect(() => {
     if (!offen) return;
+    const p = projekt as { eigene?: Array<{ formen?: Array<{ loch?: boolean }>; profil?: unknown[] }> };
+    if (!modus && Array.isArray(p?.eigene)) {
+      const hatInhalt = p.eigene.some((t) => (t.formen ?? []).some((f) => !f.loch) || (t.profil ?? []).length > 0);
+      if (!hatInhalt) {
+        setNetze([]);
+        setFehler([]);
+        setHinweise([]);
+        setStatus("leer");
+        return;
+      }
+    }
     const nr = ++zaehler.current;
     const controller = new AbortController();
     setStatus("rechnet");
@@ -476,134 +511,115 @@ export function Ansicht3D({
   }, [versteckt, netze, offen]);
 
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
+  useEffect(() => {
+    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10 });
+  }, [status, gesamt, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
   const messung: Messung | null = messPunkte.length === 2 ? messen(messPunkte[0].modell, messPunkte[1].modell) : null;
 
   return (
-    <details className="ansicht3d" open={offen} onToggle={(e) => setOffen((e.currentTarget as HTMLDetailsElement).open)} data-testid="ansicht3d">
-      <summary>
-        {titel} <span className="leise" data-testid="ansicht3d-status">{status === "rechnet" ? "rechnet …" : status === "fertig" ? "aktuell" : status === "fehler" ? "nicht möglich" : ""}</span>
-      </summary>
-      {keinWebGL && <p className="hinweis">Diese Oberfläche kann kein WebGL darstellen. Die 3D-Ansicht ist nicht verfügbar.</p>}
-      <div ref={host} className="buehne" style={{ width: "100%", minHeight: 380, opacity: status === "rechnet" ? 0.7 : 1 }} data-testid="ansicht3d-buehne" />
-      <div className="knopfzeile" aria-label="Ansichtenwürfel">
-        {(["iso", "oben", "vorne", "hinten", "links", "rechts"] as Blick[]).map((b) => (
-          <button key={b} type="button" onClick={() => blick(b)}>
-            {b === "iso" ? "Schräg" : b === "oben" ? "Oben" : b === "vorne" ? "Vorne" : b === "hinten" ? "Hinten" : b === "links" ? "Links" : "Rechts"}
-          </button>
-        ))}
-      </div>
-      <div className="knopfzeile" data-testid="ansicht3d-werkzeuge" style={{ alignItems: "end" }}>
-        <label>
-          Schnitt
-          <select data-testid="schnitt-achse" value={schnittAchse} onChange={(e) => setSchnittAchse(e.target.value as Achse | "aus")}>
-            <option value="aus">aus</option>
-            <option value="z">waagerecht (Höhe)</option>
-            <option value="x">senkrecht quer (x)</option>
-            <option value="y">senkrecht längs (y)</option>
-          </select>
-        </label>
-        {schnittAchse !== "aus" && (
-          <>
-            <label>
-              Position
-              <input data-testid="schnitt-pos" type="range" min={0} max={1000} value={Math.round(schnittAnteil * 1000)} onChange={(e) => setSchnittAnteil(Number(e.target.value) / 1000)} />
-            </label>
-            <span className="leise" data-testid="schnitt-mm">{schnittMm ? `${schnittMm.pos} mm (von ${Math.round(schnittMm.von * 10) / 10} bis ${Math.round(schnittMm.bis * 10) / 10})` : ""}</span>
-            <button type="button" data-testid="schnitt-umkehren" onClick={() => setSchnittUmkehr(!schnittUmkehr)}>
-              Seite wechseln
-            </button>
-          </>
-        )}
-        <label className="check">
-          <input type="checkbox" data-testid="messen-an" checked={messModus} onChange={(e) => { setMessModus(e.target.checked); if (e.target.checked) setKanteModus(false); setMessPunkte([]); }} />
-          Messen
-        </label>
-        {onKanteKlick && (
-          <label className="check">
-            <input type="checkbox" data-testid="kante-waehlen-3d" checked={kanteModus} onChange={(e) => { setKanteModus(e.target.checked); if (e.target.checked) setMessModus(false); }} />
-            Kante wählen
+    <div className="ansicht3d" data-testid="ansicht3d">
+      <div className="buehne-wrap">
+        {keinWebGL && <p className="hinweis">Diese Oberfläche kann kein WebGL darstellen. Die 3D-Ansicht ist nicht verfügbar.</p>}
+        <div ref={host} className="buehne" style={{ opacity: status === "rechnet" ? 0.75 : 1 }} data-testid="ansicht3d-buehne" />
+        <div className="overlay-oben-links">
+          <span className="overlay-badge">
+            {titel} · <span data-testid="ansicht3d-status">{status === "rechnet" ? "rechnet …" : status === "fertig" ? "aktuell" : status === "fehler" ? "nicht möglich" : "leer"}</span>
+          </span>
+          {auswahlInfo && !messModus && (
+            <span className="overlay-badge overlay-akzent" data-testid="ansicht3d-auswahl">{auswahlInfo}</span>
+          )}
+          {status === "leer" && (
+            <span className="overlay-badge" data-testid="ansicht3d-leer">Leeres Bauteil – Grundkörper hinzufügen</span>
+          )}
+        </div>
+        <AnsichtenWuerfel onBlick={blick} />
+        <div className="overlay-unten-links" data-testid="ansicht3d-werkzeuge">
+          <label className="overlay-feld">
+            Schnitt
+            <select data-testid="schnitt-achse" value={schnittAchse} onChange={(e) => setSchnittAchse(e.target.value as Achse | "aus")}>
+              <option value="aus">aus</option>
+              <option value="z">Z (Höhe)</option>
+              <option value="x">X (quer)</option>
+              <option value="y">Y (längs)</option>
+            </select>
           </label>
-        )}
-        {messPunkte.length > 0 && (
-          <button type="button" data-testid="messen-loeschen" onClick={() => setMessPunkte([])}>
-            Messpunkte löschen
-          </button>
-        )}
+          {schnittAchse !== "aus" && (
+            <>
+              <input data-testid="schnitt-pos" type="range" min={0} max={1000} value={Math.round(schnittAnteil * 1000)} onChange={(e) => setSchnittAnteil(Number(e.target.value) / 1000)} aria-label="Schnittposition" />
+              <span className="leise" data-testid="schnitt-mm">{schnittMm ? `${schnittMm.pos} mm` : ""}</span>
+              <button type="button" data-testid="schnitt-umkehren" onClick={() => setSchnittUmkehr(!schnittUmkehr)}>
+                Seite wechseln
+              </button>
+            </>
+          )}
+          <label className="check">
+            <input type="checkbox" data-testid="messen-an" checked={messModus} onChange={(e) => { setMessModus(e.target.checked); if (e.target.checked) setKanteModus(false); setMessPunkte([]); }} />
+            Messen
+          </label>
+          {onKanteKlick && (
+            <label className="check">
+              <input type="checkbox" data-testid="kante-waehlen-3d" checked={kanteModus} onChange={(e) => { setKanteModus(e.target.checked); if (e.target.checked) setMessModus(false); }} />
+              Kante
+            </label>
+          )}
+          {messPunkte.length > 0 && (
+            <button type="button" data-testid="messen-loeschen" onClick={() => setMessPunkte([])}>
+              Löschen
+            </button>
+          )}
+        </div>
       </div>
-      {auswahlInfo && !messModus && (
-        <p className="leise" data-testid="ansicht3d-auswahl">{auswahlInfo}</p>
-      )}
-      {messModus && (
-        <p className="leise" data-testid="messen-info">
-          {messung
-            ? `Abstand ${messung.abstand} mm · Δx ${messung.dx} · Δy ${messung.dy} · Δz ${messung.dz} mm · Neigung ${messung.steigung}°`
-            : messPunkte.length === 1
-              ? `Punkt 1: x ${messPunkte[0].modell[0]}, y ${messPunkte[0].modell[1]}, z ${messPunkte[0].modell[2]} mm. Zweiten Punkt anklicken (beide am selben Teil).`
-              : "Zwei Punkte am Modell anklicken. Ecken werden gefangen, wenn sie nahe sind."}
-        </p>
-      )}
-      {netze.length > 0 && <fieldset><legend>Teile einblenden · {umfang}</legend>
-        {netze.map((n, i) => <label key={i} className="check"><input type="checkbox" checked={!versteckt.includes(`${n.teil}:${n.name}`)} onChange={(e) => setVersteckt((alt) => e.target.checked ? alt.filter((x) => x !== `${n.teil}:${n.name}`) : [...alt, `${n.teil}:${n.name}`])} />{n.name}</label>)}
-      </fieldset>}
-      {fehler.length > 0 && (
-        <ul className="fehlerliste" data-testid="ansicht3d-fehler" style={{ color: "#b3434b" }}>
-          {fehler.map((f, i) => (
-            <li key={i}>{f}</li>
+      {(messModus || fehler.length > 0 || (netze.length > 0 && status !== "fehler") || hinweise.length > 0) && (
+        <div className="ansicht3d-fuss">
+          {messModus && (
+            <p className="leise" data-testid="messen-info">
+              {messung
+                ? `Abstand ${messung.abstand} mm · Δx ${messung.dx} · Δy ${messung.dy} · Δz ${messung.dz} mm · Neigung ${messung.steigung}°`
+                : messPunkte.length === 1
+                  ? `Punkt 1: x ${messPunkte[0].modell[0]}, y ${messPunkte[0].modell[1]}, z ${messPunkte[0].modell[2]} mm. Zweiten Punkt anklicken.`
+                  : "Zwei Punkte am Modell anklicken."}
+            </p>
+          )}
+          {fehler.length > 0 && (
+            <ul className="fehlerliste" data-testid="ansicht3d-fehler">
+              {fehler.map((f, i) => (
+                <li key={i}>{f}</li>
+              ))}
+            </ul>
+          )}
+          {netze.length > 0 && status !== "fehler" && (
+            <p className="leise" data-testid="ansicht3d-info">
+              {netze.map((n) => `${n.name}: ${Math.round((n.bbox_mm[3] - n.bbox_mm[0]) * 10) / 10} × ${Math.round((n.bbox_mm[4] - n.bbox_mm[1]) * 10) / 10} × ${Math.round((n.bbox_mm[5] - n.bbox_mm[2]) * 10) / 10} mm`).join(" · ")}
+              {" · "}Volumen {Math.round(gesamt / 100) / 10} cm³
+            </p>
+          )}
+          {netze.length > 1 && <fieldset><legend>Teile · {umfang}</legend>
+            {netze.map((n, i) => <label key={i} className="check"><input type="checkbox" checked={!versteckt.includes(`${n.teil}:${n.name}`)} onChange={(e) => setVersteckt((alt) => e.target.checked ? alt.filter((x) => x !== `${n.teil}:${n.name}`) : [...alt, `${n.teil}:${n.name}`])} />{n.name}</label>)}
+          </fieldset>}
+          {ausrichtungen.length > 0 && status !== "fehler" && (
+            <details className="ausrichtung" data-testid="ausrichtung">
+              <summary>
+                Druckausrichtung:{" "}
+                <span className="leise" data-testid="ausrichtung-kurz">
+                  {ausrichtungen.every((e) => e.bereitsBeste) ? "gezeichnete Lage ist gut" : "andere Lage wäre besser"}
+                </span>
+              </summary>
+              {ausrichtungen.map((e, i) => (
+                <div key={i} data-testid={`ausrichtung-${i}`}>
+                  <p className="leise">
+                    <strong>{netze[i].name}:</strong> {e.text}
+                  </p>
+                </div>
+              ))}
+            </details>
+          )}
+          {hinweise.map((h, i) => (
+            <p key={i} className="hinweis" data-testid="ansicht3d-hinweis">{h}</p>
           ))}
-        </ul>
+        </div>
       )}
-      {netze.length > 0 && status !== "fehler" && (
-        <p className="leise" data-testid="ansicht3d-info">
-          {netze.map((n) => `${n.name}: ${Math.round((n.bbox_mm[3] - n.bbox_mm[0]) * 10) / 10} × ${Math.round((n.bbox_mm[4] - n.bbox_mm[1]) * 10) / 10} × ${Math.round((n.bbox_mm[5] - n.bbox_mm[2]) * 10) / 10} mm`).join(" · ")}
-          {" · "}Volumen {Math.round(gesamt / 100) / 10} cm³. Echte Geometrie wie beim Export; ziehen dreht, Rad zoomt, rechte Maustaste verschiebt.
-        </p>
-      )}
-      {ausrichtungen.length > 0 && status !== "fehler" && (
-        <details className="ausrichtung" data-testid="ausrichtung">
-          <summary>
-            Druckausrichtung{" "}
-            <span className="leise" data-testid="ausrichtung-kurz">
-              {ausrichtungen.every((e) => e.bereitsBeste) ? "gezeichnete Lage ist gut" : "andere Lage wäre besser"}
-            </span>
-          </summary>
-          {ausrichtungen.map((e, i) => (
-            <div key={i} data-testid={`ausrichtung-${i}`}>
-              <p className="leise">
-                <strong>{netze[i].name}:</strong> {e.text}
-                {!e.bereitsBeste && " Im Slicer (Bambu Studio) die Fläche mit „Auf Fläche legen“ nach unten legen."}
-              </p>
-              <table className="lagentabelle" style={{ fontSize: 13 }}>
-                <thead>
-                  <tr>
-                    <th align="left">Lage</th>
-                    <th align="right">Überhang mm²</th>
-                    <th align="right">Auflage mm²</th>
-                    <th align="right">Höhe mm</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {e.lagen.map((l) => (
-                    <tr key={l.id} style={l.id === e.beste.id ? { fontWeight: 600 } : undefined}>
-                      <td>{l.name}{l.id === e.beste.id ? " ✓" : ""}</td>
-                      <td align="right">{l.ueberhang_mm2}</td>
-                      <td align="right">{l.auflage_mm2}</td>
-                      <td align="right">{l.hoehe_mm}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ))}
-          <p className="leise">Faustregel: Flächen, die steiler als 45° von der Senkrechten nach unten zeigen, brauchen Stützen. Das ist keine Slicer-Simulation.</p>
-        </details>
-      )}
-      {hinweise.map((h, i) => (
-        <p key={i} className="hinweis" data-testid="ansicht3d-hinweis">
-          {h}
-        </p>
-      ))}
-    </details>
+    </div>
   );
 }

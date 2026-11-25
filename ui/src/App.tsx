@@ -474,18 +474,24 @@ export function App() {
         </button>
       </header>
       {sicherung.rettung && (
-        <section className="rettung-banner" aria-label="Projekt wiederherstellen">
-          <strong>Ungespeichertes Projekt gefunden: {String(sicherung.rettung.projekt.name)}</strong>
-          <span className="leise">({new Date(sicherung.rettung.zeit).toLocaleString("de-DE")})</span>
-          <button type="button" onClick={async () => {
-            const r = sicherung.rettung!;
-            try {
-              await uebernehmen(r.projekt, r.pfad, true);
-              sicherung.verwerfen();
-            } catch { setMeldung("Die Sicherung konnte nicht gelesen werden. Die Kopie wurde aufbewahrt."); }
-          }}>Wiederherstellen</button>
-          <button type="button" onClick={sicherung.verwerfen}>Sicherung verwerfen</button>
-        </section>
+        <div className="rettung-overlay" role="dialog" aria-modal="true" aria-label="Projekt wiederherstellen">
+          <div className="rettung-modal">
+            <h2>Ungespeichertes Projekt gefunden</h2>
+            <p>
+              <strong>{String(sicherung.rettung.projekt.name)}</strong> · gesichert am {new Date(sicherung.rettung.zeit).toLocaleString("de-DE")}.
+            </p>
+            <div className="knopfzeile">
+              <button type="button" className="primaer" onClick={async () => {
+                const r = sicherung.rettung!;
+                try {
+                  await uebernehmen(r.projekt, r.pfad, true);
+                  sicherung.verwerfen();
+                } catch { setMeldung("Die Sicherung konnte nicht gelesen werden. Die Kopie wurde aufbewahrt."); }
+              }}>Wiederherstellen</button>
+              <button type="button" onClick={sicherung.verwerfen}>Sicherung verwerfen</button>
+            </div>
+          </div>
+        </div>
       )}
       {meldung && ansicht !== "arbeit" && <p role="status" className="meldung">{meldung}</p>}
       {jobId && <div role="status" className="hinweis">
@@ -526,6 +532,14 @@ export function App() {
             setAnsicht("arbeit");
           }}
           onOeffnen={oeffnen}
+          onDateiOeffnen={async (file) => {
+            try {
+              const roh = JSON.parse(await file.text()) as Record<string, unknown>;
+              await uebernehmen(roh, file.name);
+            } catch {
+              setMeldung("Die Projektdatei konnte nicht gelesen werden.");
+            }
+          }}
           onBereich={async (id) => {
             if (!sicherung.wechseln()) return;
             projektBegonnen.current = true;
@@ -918,7 +932,13 @@ export function App() {
                 freecadPfad={String(einstellungen.freecad_pfad || "")}
                 onSpeichern={speichern}
                 onWeiter={() => setSchritt(5)}
-                fehler={plan && !plan.ok ? plan.fehler : []}
+                fehler={
+                  plan &&
+                  !plan.ok &&
+                  eigene.some((t) => t.formen.some((f) => !f.loch) || (t.profil?.length ?? 0) > 0)
+                    ? plan.fehler
+                    : []
+                }
                 lageplan={
                   nurEigene || !plan
                     ? null

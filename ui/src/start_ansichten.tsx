@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api, dateiUrl, type Schublade } from "./api";
 import { ExportFehler } from "./exportfehler";
+import { IconOeffnen, IconQuader } from "./icons";
 import type { Box } from "./layout";
 import { Vorschau } from "./preview";
 import { BEREICHE, type Ergebnis, type Plan } from "./projekt_mapper";
@@ -9,28 +10,47 @@ export function Start({
   recent,
   onNeu,
   onOeffnen,
+  onDateiOeffnen,
   onBereich,
 }: {
   recent: Array<{ pfad: string; name: string }>;
   onNeu: () => void;
   onOeffnen: (pfad: string) => void;
+  onDateiOeffnen?: (file: File) => void;
   onBereich: (id: string) => void;
 }) {
   const haupt = BEREICHE.find((b) => b.id === "zeichnen");
   const spezial = BEREICHE.filter((b) => b.id !== "zeichnen");
   return (
-    <main>
-      <h1>Was möchtest du konstruieren?</h1>
+    <main className="startseite">
+      <h1>CAD Studio</h1>
+      <p className="leise start-sub">Parametrische Bauteile für den 3D-Druck konstruieren · Maße in Millimeter</p>
       {haupt && (
         <div className="start-hero">
           <div>
-            <h2>{haupt.titel} (CAD-Editor)</h2>
-            <p className="leise">Grundkörper per Maß anlegen, Bohrungen und Lochkreise ohne Rechnen platzieren, live in 2D & 3D prüfen und als 3MF / STL / STEP exportieren.</p>
+            <h2>{haupt.titel} (CAD-Workbench)</h2>
+            <p className="leise">Grundkörper per Maß anlegen, direkt in 3D &amp; 2D konstruieren, Bohrungen und Lochkreise platzieren und als 3MF / STL / STEP exportieren.</p>
           </div>
           <div className="knopfzeile">
             <button type="button" className="primaer" data-testid="neues-bauteil" onClick={() => onBereich("zeichnen")}>
-              Neues Bauteil konstruieren
+              <IconQuader size={16} /> Neues Bauteil
             </button>
+            {onDateiOeffnen && (
+              <label className="knopf-datei" data-testid="start-oeffnen-label">
+                <IconOeffnen size={16} /> Projekt öffnen
+                <input
+                  type="file"
+                  data-testid="start-oeffnen"
+                  accept="application/json,.json,.cadstudio.json"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onDateiOeffnen(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
           </div>
         </div>
       )}
@@ -38,7 +58,7 @@ export function Start({
       <section aria-label="Projektverwaltung">
         <h2>Zuletzt geöffnete Projekte</h2>
         {recent.length === 0 && <p className="leise">Noch keine Projekte auf diesem Rechner.</p>}
-        <ul className="recent">
+        <ul className="recent" data-testid="recent-liste">
           {recent.map((eintrag) => (
             <li key={eintrag.pfad}>
               <button type="button" onClick={() => onOeffnen(eintrag.pfad)}>
@@ -54,16 +74,20 @@ export function Start({
         <h2>Spezialgeneratoren</h2>
         <div className="kacheln">
           {spezial.map((bereich) => (
-            <button key={bereich.id} type="button" className={bereich.bereit ? "kachel" : "kachel vorbereitung"} disabled={!bereich.bereit} onClick={() => onBereich(bereich.id)}>
+            <button
+              key={bereich.id}
+              type="button"
+              data-testid={bereich.id === "schublade" ? "neue-schublade" : `bereich-${bereich.id}`}
+              className={bereich.bereit ? "kachel" : "kachel vorbereitung"}
+              disabled={!bereich.bereit}
+              onClick={() => (bereich.id === "schublade" ? onNeu() : onBereich(bereich.id))}
+            >
               <strong>{bereich.titel}</strong>
               <span>{bereich.text}</span>
               {!bereich.bereit && <em>in Vorbereitung</em>}
             </button>
           ))}
         </div>
-        <button type="button" data-testid="neue-schublade" onClick={onNeu}>
-          Neue Schublade
-        </button>
       </section>
     </main>
   );

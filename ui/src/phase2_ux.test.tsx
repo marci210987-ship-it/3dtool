@@ -14,6 +14,7 @@ describe("Phase 2 UX: Grundkörper per Maß, Randabstände und Vollbild", () => 
   it("erstellt Platte, zentrierte Bohrung und Randabstands-Bohrung ohne Koordinatenrechnen und behält sie bei Maßänderung", async () => {
     const benutzer = userEvent.setup();
     render(<Host />);
+    await benutzer.click(screen.getByTestId("ansicht-modus-split"));
 
     // 1. Platte 100 x 60 mm über Grundkörper-Leiste erstellen
     await benutzer.clear(screen.getByTestId("gk-b"));

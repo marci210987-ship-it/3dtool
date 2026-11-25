@@ -14,7 +14,7 @@ test("Kalibrierprojekt: Bedingungen, Wiederherstellung und Druckprofil", async (
   await expect(panel.getByRole("status")).toHaveText("Druckprofil gespeichert.");
   await panel.getByRole("button", { name: "Kalibrierprojekt mit fünf Spielmaßen erstellen" }).click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
-  await expect(page.locator(".teileliste ul li")).toHaveCount(10);
+  await expect(page.locator(".teileliste > ul > li")).toHaveCount(10);
   await page.getByText("Erweiterte Bauteil-Einstellungen").click();
   const bedingungen = page.getByTestId("bedingungen");
   await bedingungen.getByRole("button", { name: "Bedingung hinzufügen" }).click();
@@ -29,7 +29,7 @@ test("Kalibrierprojekt: Bedingungen, Wiederherstellung und Druckprofil", async (
   await page.reload();
   await page.getByRole("button", { name: "Wiederherstellen", exact: true }).click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
-  await expect(page.locator(".teileliste ul li")).toHaveCount(10);
+  await expect(page.locator(".teileliste > ul > li")).toHaveCount(10);
   await page.getByText("Erweiterte Bauteil-Einstellungen").click();
   await expect(page.getByTestId("bedingungen")).toContainText("mittig");
   await expect(page.locator("vite-error-overlay")).toHaveCount(0);
@@ -65,7 +65,7 @@ test("Abgelehnter Projektwechsel erhält die ungespeicherte Zeichnung", async ({
   await page.locator("header .marke").click();
   page.once("dialog", (d) => d.dismiss());
   await page.getByTestId("neue-schublade").click();
-  await expect(page.getByRole("heading", { name: "Was möchtest du konstruieren?" })).toBeVisible();
+  await expect(page.getByTestId("neues-bauteil")).toBeVisible();
   await expect(page.locator(".app")).toHaveAttribute("data-modus", "zeichnen");
   await page.getByRole("button", { name: "Aktuelles Projekt fortsetzen", exact: true }).click();
   await expect(page.getByTestId("teil-name")).toHaveValue("Nicht verlieren");

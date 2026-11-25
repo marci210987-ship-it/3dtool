@@ -26,6 +26,7 @@ test.describe("CAD Studio 1.1 – AP9 Abnahme, Layout- & Theme-Prüfung", () => 
     await expect(page.getByTestId("teil-mass")).toContainText("60 × 40 × 40 mm");
 
     // AP5: Lochkreis Live-Vorschau + Erzeugen + nachträgliche Bearbeitung + Warnung
+    await page.getByTestId("ansicht-modus-split").click();
     await page.getByTestId("werkzeug-lochkreis").click();
     await expect(page.getByTestId("lochkreis-vorschau")).toBeVisible();
     await page.getByTestId("lk-anzahl").fill("6");

@@ -7,6 +7,7 @@ test("Phase 2: Einsteiger-Konstruktionsablauf im Eigenteil-Editor mit Randabstä
   // Eigene Teile zeichnen direkt öffnen
   await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
+  await page.getByTestId("ansicht-modus-split").click();
 
   // Vollbild aktivieren und prüfen
   await page.getByTestId("vollbild-an").click();

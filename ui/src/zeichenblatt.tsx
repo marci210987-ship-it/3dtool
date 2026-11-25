@@ -5,6 +5,22 @@ import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, Text
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type LochkreisVorschau } from "./lochkreis_panel";
+import {
+  IconAuswahl,
+  IconBohrung,
+  IconEinpassen,
+  IconExport,
+  IconLangloch,
+  IconLochkreis,
+  IconQuader,
+  IconRedo,
+  IconSpeichern,
+  IconText,
+  IconUndo,
+  IconVieleck,
+  IconVollbild,
+  IconZylinder,
+} from "./icons";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
 import {
   aussenmass,
@@ -159,7 +175,8 @@ export function Zeichnen({
   const [textTiefe, setTextTiefe] = useState(0.6);
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
   const [vollbild, setVollbild] = useState(false);
-  const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("split");
+  const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
+  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number }>({ status: "leer", volumenCm3: 0 });
   const [cam, setCam] = useState<{ x0: number; y0: number; w: number; h: number }>({ x0: -10, y0: -10, w: 140, h: 120 });
   const [panZug, setPanZug] = useState<{ clientX: number; clientY: number; x0: number; y0: number } | null>(null);
   const [randSeiteX, setRandSeiteX] = useState<RandSeiteX>("links");
@@ -606,18 +623,42 @@ export function Zeichnen({
     >
       <div className="workbench-toolbar" role="toolbar" aria-label="Arbeitsbereich">
         <div className="ansicht-schalter" role="group" aria-label="Ansichtsmodus">
-          <button type="button" className={ansichtModus === "2d" ? "aktiv" : ""} data-testid="ansicht-modus-2d" onClick={() => setAnsichtModus("2d")}>2D</button>
-          <button type="button" className={ansichtModus === "split" ? "aktiv" : ""} data-testid="ansicht-modus-split" onClick={() => setAnsichtModus("split")}>Geteilt (2D + 3D)</button>
           <button type="button" className={ansichtModus === "3d" ? "aktiv" : ""} data-testid="ansicht-modus-3d" onClick={() => setAnsichtModus("3d")}>3D</button>
+          <button type="button" className={ansichtModus === "split" ? "aktiv" : ""} data-testid="ansicht-modus-split" onClick={() => setAnsichtModus("split")}>Geteilt</button>
+          <button type="button" className={ansichtModus === "2d" ? "aktiv" : ""} data-testid="ansicht-modus-2d" onClick={() => setAnsichtModus("2d")}>2D</button>
         </div>
-        <button type="button" data-testid="ansicht-einpassen" onClick={() => einpassen()} title="Gesamtes Bauteil einpassen">
-          ⊡ Einpassen
+        <div className="toolbar-gruppe" role="group" aria-label="Konstruktionswerkzeuge">
+          {[
+            { id: "wahl" as const, titel: "Auswahl", icon: <IconAuswahl size={15} />, hilfe: "Formen auswählen und verschieben" },
+            { id: "rechteck" as const, titel: "Quader", icon: <IconQuader size={15} />, hilfe: "Platte / Quader zeichnen" },
+            { id: "kreis" as const, titel: "Zylinder", icon: <IconZylinder size={15} />, hilfe: "Zylinder / Kreis zeichnen" },
+            { id: "bohrung" as const, titel: "Bohrung", icon: <IconBohrung size={15} />, hilfe: "Bohrung auf Fläche setzen" },
+            { id: "lochkreis" as const, titel: "Lochkreis", icon: <IconLochkreis size={15} />, hilfe: "Kreisförmiges Bohrmuster" },
+            { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={15} />, hilfe: "Langloch / Nut" },
+            { id: "polygon" as const, titel: "Vieleck", icon: <IconVieleck size={15} />, hilfe: "Freies Vieleck" },
+            { id: "text" as const, titel: "Text", icon: <IconText size={15} />, hilfe: "Beschriftung" },
+          ].map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              className={`toolbar-icon-btn${werkzeug === w.id ? " aktiv" : ""}`}
+              data-testid={`werkzeug-${w.id}`}
+              title={w.hilfe}
+              onClick={() => { setWerkzeug(w.id); abbrechen(); }}
+            >
+              {w.icon}
+              <span>{w.titel}</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="toolbar-icon-btn" data-testid="ansicht-einpassen" onClick={() => einpassen()} title="Gesamtes Bauteil einpassen (F)">
+          <IconEinpassen size={15} /><span>Einpassen</span>
         </button>
-        <button type="button" data-testid="rueckgaengig" disabled={vergangen.current.length === 0} onClick={rueckgaengig} title="Strg+Z">
-          ↶ Rückgängig
+        <button type="button" className="toolbar-icon-btn" data-testid="rueckgaengig" disabled={vergangen.current.length === 0} onClick={rueckgaengig} title="Rückgängig (Strg+Z)">
+          <IconUndo size={15} /><span>Rückgängig</span>
         </button>
-        <button type="button" data-testid="wiederholen" disabled={zukunft.current.length === 0} onClick={wiederholen} title="Strg+Y">
-          ↷ Wiederholen
+        <button type="button" className="toolbar-icon-btn" data-testid="wiederholen" disabled={zukunft.current.length === 0} onClick={wiederholen} title="Wiederholen (Strg+Y)">
+          <IconRedo size={15} /><span>Wiederholen</span>
         </button>
         <label className="check">
           <input type="checkbox" data-testid="loch-modus" checked={loch} onChange={(e) => setLoch(e.target.checked)} />
@@ -639,17 +680,17 @@ export function Zeichnen({
             ))}
           </select>
         </label>
-        <button type="button" data-testid="vollbild-an" onClick={() => setVollbild((v) => !v)}>
-          {vollbild ? "Normalansicht" : "Vollbild"}
+        <button type="button" className="toolbar-icon-btn" data-testid="vollbild-an" onClick={() => setVollbild((v) => !v)} title="Vollbild umschalten">
+          <IconVollbild size={15} /><span>{vollbild ? "Normal" : "Vollbild"}</span>
         </button>
         {onSpeichern && (
-          <button type="button" data-testid="workbench-speichern" onClick={onSpeichern} title="Strg+S">
-            💾 Speichern
+          <button type="button" className="toolbar-icon-btn" data-testid="workbench-speichern" onClick={onSpeichern} title="Speichern (Strg+S)">
+            <IconSpeichern size={15} /><span>Speichern</span>
           </button>
         )}
         {onWeiter && (
-          <button type="button" className="primaer" data-testid="weiter-export" style={{ marginLeft: "auto" }} onClick={onWeiter}>
-            Exportieren →
+          <button type="button" className="primaer toolbar-icon-btn" data-testid="weiter-export" style={{ marginLeft: "auto" }} onClick={onWeiter}>
+            <IconExport size={15} /><span>Exportieren</span>
           </button>
         )}
       </div>
@@ -657,12 +698,12 @@ export function Zeichnen({
       <div className="workbench-koerper">
       <aside className={`teileliste workbench-links${linksZu ? " eingeklappt" : ""}`}>
         <div className="panel-kopf">
-          {!linksZu && <h2>Werkzeuge</h2>}
+          {!linksZu && <h2>Objektstruktur</h2>}
           <button
             type="button"
             className="klapp-knopf"
             data-testid="links-klappen"
-            title={linksZu ? "Werkzeugleiste einblenden" : "Werkzeugleiste einklappen"}
+            title={linksZu ? "Objektstruktur einblenden" : "Objektstruktur einklappen"}
             onClick={() => setLinksZu((z) => !z)}
           >
             {linksZu ? "▶" : "◀"}
@@ -670,24 +711,8 @@ export function Zeichnen({
         </div>
         {!linksZu && (
           <>
-        {[
-          { titel: "Auswahl", ids: ["wahl"] },
-          { titel: "Grundkörper & Zeichnen", ids: ["rechteck", "kreis", "langloch", "polygon", "text"] },
-          { titel: "Bohrungen & Muster", ids: ["bohrung", "lochkreis"] },
-        ].map((gruppe) => (
-          <div key={gruppe.titel} className="werkzeug-gruppe">
-            <p className="werkzeug-gruppe-titel">{gruppe.titel}</p>
-            <div className="werkzeug-gitter" role="toolbar" aria-label={gruppe.titel}>
-              {WERKZEUGE.filter((w) => gruppe.ids.includes(w.id)).map((w) => (
-                <button key={w.id} type="button" className={werkzeug === w.id ? "aktiv" : ""} data-testid={`werkzeug-${w.id}`} title={w.hilfe} onClick={() => { setWerkzeug(w.id); abbrechen(); }}>
-                  <span aria-hidden="true">{w.symbol}</span> {w.titel}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
         {werkzeug === "polygon" && polyPunkte.length >= 3 && (
-          <button type="button" className="primaer" onClick={polygonFertig}>Vieleck fertig</button>
+          <button type="button" className="primaer" style={{ marginBottom: "0.5rem", width: "100%" }} onClick={polygonFertig}>Vieleck fertig</button>
         )}
         <h2>Bauteile &amp; Objekte</h2>
         <ul>
@@ -890,18 +915,19 @@ export function Zeichnen({
 
       {teil && (
         <>
+          <div className="workbench-mitte-wrap">
+            <GrundkoerperLeiste
+              teil={teil}
+              onAnwenden={(neu, idx) => {
+                onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
+                setWerkzeug("wahl");
+                setAuswahl(idx);
+                einpassen(neu);
+              }}
+            />
           <div className={`zeichenflaeche workbench-mitte modus-${ansichtModus}`}>
             {ansichtModus !== "3d" && (
               <div className="flaeche-2d">
-                <GrundkoerperLeiste
-                  teil={teil}
-                  onAnwenden={(neu, idx) => {
-                    onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
-                    setWerkzeug("wahl");
-                    setAuswahl(idx);
-                    einpassen(neu);
-                  }}
-                />
                 {werkzeug === "langloch" && (
                   <label className="check">
                     Langloch-Breite (mm)
@@ -957,7 +983,7 @@ export function Zeichnen({
                     onPointerUp={hoch}
                     onWheel={radZoom}
                     onKeyDown={taste}
-                    style={{ touchAction: "none", width: "100%", height: "100%", background: "#fff", border: "1px solid #e4ddd0", borderRadius: 12 }}
+                    style={{ touchAction: "none", width: "100%", height: "100%", background: "var(--canvas-bg)", border: "1px solid var(--linie)", borderRadius: 8 }}
                   >
                     <defs>
                       <mask id={`m${maskenId}`} maskUnits="userSpaceOnUse" x={cam.x0} y={cam.y0} width={cam.w} height={cam.h}>
@@ -967,19 +993,19 @@ export function Zeichnen({
                     </defs>
                     {Array.from({ length: Math.max(0, Math.round((gridMaxX - gridMinX) / 10) + 1) }, (_, idx) => {
                       const gx = gridMinX + idx * 10;
-                      return <line key={`v${gx}`} x1={gx} y1={-(cam.y0 + cam.h)} x2={gx} y2={-cam.y0} stroke={gx % 50 === 0 ? "#cfc7b6" : "#eee8dc"} strokeWidth={gx % 50 === 0 ? cam.w / 320 : cam.w / 500} />;
+                      return <line key={`v${gx}`} x1={gx} y1={-(cam.y0 + cam.h)} x2={gx} y2={-cam.y0} stroke={gx % 50 === 0 ? "var(--grid-major)" : "var(--grid-minor)"} strokeWidth={gx % 50 === 0 ? cam.w / 320 : cam.w / 500} />;
                     })}
                     {Array.from({ length: Math.max(0, Math.round((gridMaxY - gridMinY) / 10) + 1) }, (_, idx) => {
                       const gy = gridMinY + idx * 10;
-                      return <line key={`h${gy}`} x1={cam.x0} y1={-gy} x2={cam.x0 + cam.w} y2={-gy} stroke={gy % 50 === 0 ? "#cfc7b6" : "#eee8dc"} strokeWidth={gy % 50 === 0 ? cam.w / 320 : cam.w / 500} />;
+                      return <line key={`h${gy}`} x1={cam.x0} y1={-gy} x2={cam.x0 + cam.w} y2={-gy} stroke={gy % 50 === 0 ? "var(--grid-major)" : "var(--grid-minor)"} strokeWidth={gy % 50 === 0 ? cam.w / 320 : cam.w / 500} />;
                     })}
                     <g transform="scale(1 -1)">
                       {(teil.profil?.length ?? 0) > 0 && (
-                        <circle cx={teil.dreh_x_mm ?? 0} cy={teil.dreh_y_mm ?? 0} r={Math.max(...(teil.profil ?? []).map((p) => p[0]))} fill="rgba(0,174,66,0.15)" stroke="#00AE42" strokeWidth={0.5} strokeDasharray="3 1.5" pointerEvents="none" data-testid="profil-umriss" />
+                        <circle cx={teil.dreh_x_mm ?? 0} cy={teil.dreh_y_mm ?? 0} r={Math.max(...(teil.profil ?? []).map((p) => p[0]))} fill="rgba(76, 130, 168, 0.18)" stroke="#4c82a8" strokeWidth={0.5} strokeDasharray="3 1.5" pointerEvents="none" data-testid="profil-umriss" />
                       )}
-                      <g mask={`url(#m${maskenId})`} stroke="#00AE42" strokeWidth={0.5}>
+                      <g mask={`url(#m${maskenId})`} stroke="#1e293b" strokeWidth={0.5}>
                         {material.map(({ f, i }) => (
-                          <g key={i} fill={hoehenFarbe(hoehenanteil(f, teil))} onPointerDown={(e) => formGedrueckt(e, i)} style={{ cursor: werkzeug === "wahl" ? "move" : "crosshair" }} data-testid={`form-${i}`}>
+                          <g key={i} fill={i === auswahl ? "#0ea5e9" : "#64748b"} fillOpacity={0.82} onPointerDown={(e) => formGedrueckt(e, i)} style={{ cursor: werkzeug === "wahl" ? "move" : "crosshair" }} data-testid={`form-${i}`}>
                             {formElement(f)}
                           </g>
                         ))}
@@ -1144,7 +1170,8 @@ export function Zeichnen({
                   projekt={{ eigene: [teil] }}
                   teilIds={[teil.id]}
                   freecadPfad={freecadPfad}
-                  titel="3D-Ansicht dieses Teils"
+                  titel="3D-Ansicht"
+                  onStatusInfo={setStatus3d}
                   onFlaecheKlick={(flaeche, punkt) => {
                     if (flaeche === "unten") return;
                     setWerkzeug("bohrung");
@@ -1160,6 +1187,7 @@ export function Zeichnen({
               </div>
             )}
           </div>
+        </div>
 
           {!rechtsZu && <div className="resizer-v" data-testid="resizer-rechts" title="Breite der Eigenschaftenleiste anpassen" onPointerDown={(e) => starteTeiler("rechts", e)} />}
           <div className={`eigenschaften workbench-rechts${rechtsZu ? " eingeklappt" : ""}`}>
@@ -1289,140 +1317,86 @@ export function Zeichnen({
             )}
             {gewaehlt && auswahl !== null && (
               <div className="formular">
-                <label>
-                  Bezeichnung
-                  <input data-testid="form-name" value={gewaehlt.name ?? ""} placeholder="Automatischer Name" onChange={(e) => setzeFeld(auswahl, { name: e.target.value })} />
-                </label>
-                <label className="check">
-                  <input type="checkbox" checked={gewaehlt.loch} onChange={(e) => setzeFeld(auswahl, { loch: e.target.checked, operation: e.target.checked ? "abziehen" : "vereinigen" })} />
-                  Loch (schneidet Material weg)
-                </label>
-                <label>
-                  Körper-Operation
-                  <select
-                    data-testid="form-operation"
-                    value={gewaehlt.operation ?? (gewaehlt.loch ? "abziehen" : "vereinigen")}
-                    onChange={(e) => {
-                      const op = e.target.value as "vereinigen" | "abziehen" | "schnittmenge";
-                      setzeFeld(auswahl, { operation: op, loch: op === "abziehen" });
-                    }}
-                  >
-                    <option value="vereinigen">+ Material hinzufügen</option>
-                    <option value="abziehen">− Material abziehen (Loch)</option>
-                    <option value="schnittmenge">∩ Schnittmenge</option>
-                  </select>
-                </label>
-                {gewaehlt.typ === "rechteck" && (
-                  <>
-                    <Zahlfeld label="Links x" wert={gewaehlt.x} onChange={(v) => setzeFeld(auswahl, { x: v })} />
-                    <Zahlfeld label="Unten y" wert={gewaehlt.y} onChange={(v) => setzeFeld(auswahl, { y: v })} />
-                    <Zahlfeld label="Breite" wert={gewaehlt.b} onChange={(v) => setzeFeld(auswahl, { b: v })} />
-                    <Zahlfeld label="Tiefe" wert={gewaehlt.t} onChange={(v) => setzeFeld(auswahl, { t: v })} />
-                    <Zahlfeld label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="form-radius" onChange={(v) => setzeFeld(auswahl, { radius: Math.max(0, v) })} />
-                  </>
-                )}
-                {gewaehlt.typ === "kreis" && (
-                  <>
+                <div className="prop-gruppe">
+                  <p className="prop-titel">Abmessungen</p>
+                  {gewaehlt.typ === "rechteck" && (
+                    <>
+                      <Zahlfeld label="Breite" wert={gewaehlt.b} onChange={(v) => setzeFeld(auswahl, { b: v })} />
+                      <Zahlfeld label="Tiefe" wert={gewaehlt.t} onChange={(v) => setzeFeld(auswahl, { t: v })} />
+                    </>
+                  )}
+                  {gewaehlt.typ === "kreis" && (
                     <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
-                    <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
-                    <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
-                  </>
-                )}
-                {gewaehlt.typ === "kugel" && (
-                  <>
+                  )}
+                  {gewaehlt.typ === "kugel" && (
                     <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
-                    <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
-                    <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
-                  </>
-                )}
-                {gewaehlt.typ === "kegel" && (
-                  <>
-                    <Zahlfeld label="Unten-Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
-                    <Zahlfeld label="Oben-Ø (mm, 0 = spitz)" wert={bereinigen((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
-                    <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
-                    <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
-                  </>
-                )}
-                {gewaehlt.typ === "ellipse" && (
-                  <>
-                    <Zahlfeld label="Breite Øx (mm)" wert={bereinigen(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigen(Math.max(0.2, v / 2)) })} />
-                    <Zahlfeld label="Tiefe Øy (mm)" wert={bereinigen(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigen(Math.max(0.2, v / 2)) })} />
-                    <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
-                    <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
-                    <OptZahlfeld label="Drehwinkel (°)" wert={gewaehlt.winkel} testid="form-winkel" onChange={(v) => setzeFeld(auswahl, { winkel: v })} />
-                  </>
-                )}
-                <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
-                  <button type="button" data-testid="skalieren-150" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 1.5) : f)))}>×1,5 skalieren</button>
-                  <button type="button" data-testid="skalieren-050" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 0.5) : f)))}>×0,5 skalieren</button>
+                  )}
+                  {gewaehlt.typ === "kegel" && (
+                    <>
+                      <Zahlfeld label="Unten-Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                      <Zahlfeld label="Oben-Ø (mm, 0 = spitz)" wert={bereinigen((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
+                    </>
+                  )}
+                  {gewaehlt.typ === "ellipse" && (
+                    <>
+                      <Zahlfeld label="Breite Øx (mm)" wert={bereinigen(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigen(Math.max(0.2, v / 2)) })} />
+                      <Zahlfeld label="Tiefe Øy (mm)" wert={bereinigen(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigen(Math.max(0.2, v / 2)) })} />
+                    </>
+                  )}
+                  <OptZahlfeld
+                    label={gewaehlt.loch ? "Lochtiefe (mm, leer = bis oben)" : "Höhe (mm, leer = Teilhöhe)"}
+                    wert={gewaehlt.h_mm}
+                    testid="form-h"
+                    onChange={(v) => setzeFeld(auswahl, { h_mm: v })}
+                  />
                 </div>
-                {(gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis") && (
-                  <div className="schnell-ausrichten" data-testid="schnell-ausrichten">
-                    <span className="leise">Dauerhaft an Bezugsform binden (folgt bei Maßänderung):</span>
-                    <div className="knopfzeile">
-                      <button
-                        type="button"
-                        data-testid="dauerhaft-mittig"
-                        disabled={!teil.formen.some((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"))}
-                        onClick={() => {
-                          const fMitId = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
-                          const ref = fMitId.find((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
-                          const ziel = fMitId[auswahl];
-                          if (!ref?.fid || !ziel?.fid) return;
-                          const rest = (teil.bedingungen || []).filter((r) => !(r.ziel === ziel.fid && (r.art === "mittig" || r.art === "abstand" || r.art === "randabstand")));
-                          aendereTeil((t) => ({ ...t, formen: fMitId, bedingungen: [...rest, { art: "mittig", quelle: ref.fid!, ziel: ziel.fid! }] }));
-                        }}
-                      >
-                        Dauerhaft mittig
-                      </button>
-                    </div>
-                    <div className="knopfzeile">
-                      <select data-testid="rand-seite-x" value={randSeiteX} onChange={(e) => setRandSeiteX(e.target.value as RandSeiteX)}>
-                        <option value="links">von links</option>
-                        <option value="rechts">von rechts</option>
-                        <option value="mitte">Mitte X</option>
-                        <option value="frei">X frei</option>
-                      </select>
-                      {randSeiteX !== "mitte" && randSeiteX !== "frei" && (
-                        <input data-testid="rand-x" size={4} inputMode="decimal" value={String(randX)} onChange={(e) => setRandX(Number(e.target.value.replace(",", ".")) || 0)} />
-                      )}
-                      <select data-testid="rand-seite-y" value={randSeiteY} onChange={(e) => setRandSeiteY(e.target.value as RandSeiteY)}>
-                        <option value="unten">von unten</option>
-                        <option value="oben">von oben</option>
-                        <option value="mitte">Mitte Y</option>
-                        <option value="frei">Y frei</option>
-                      </select>
-                      {randSeiteY !== "mitte" && randSeiteY !== "frei" && (
-                        <input data-testid="rand-y" size={4} inputMode="decimal" value={String(randY)} onChange={(e) => setRandY(Number(e.target.value.replace(",", ".")) || 0)} />
-                      )}
-                      <button
-                        type="button"
-                        data-testid="randabstand-anwenden"
-                        disabled={!teil.formen.some((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"))}
-                        onClick={() => {
-                          const fMitId = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
-                          const ref = fMitId.find((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
-                          const ziel = fMitId[auswahl];
-                          if (!ref?.fid || !ziel?.fid) return;
-                          const rest = (teil.bedingungen || []).filter((r) => !(r.ziel === ziel.fid && (r.art === "mittig" || r.art === "abstand" || r.art === "randabstand")));
-                          const regel: Bedingung = { art: "randabstand", quelle: ref.fid!, ziel: ziel.fid!, seite_x: randSeiteX, abstand_x: randX, seite_y: randSeiteY, abstand_y: randY };
-                          aendereTeil((t) => ({ ...t, formen: fMitId, bedingungen: [...rest, regel] }));
-                        }}
-                      >
-                        Randabstand setzen
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {gewaehlt.typ === "kreis" && gewaehlt.loch && <SchraubenPanel form={gewaehlt} onChange={(patch) => setzeFeld(auswahl, patch)} />}
-                {gewaehlt.typ === "kreis" && gewaehlt.loch && <SenkPanel form={gewaehlt} onChange={(patch) => setzeFeld(auswahl, patch)} />}
+
+                <div className="prop-gruppe">
+                  <p className="prop-titel">Position</p>
+                  {gewaehlt.typ === "rechteck" && (
+                    <>
+                      <Zahlfeld label="Links x" wert={gewaehlt.x} onChange={(v) => setzeFeld(auswahl, { x: v })} />
+                      <Zahlfeld label="Unten y" wert={gewaehlt.y} onChange={(v) => setzeFeld(auswahl, { y: v })} />
+                    </>
+                  )}
+                  {(gewaehlt.typ === "kreis" || gewaehlt.typ === "kugel" || gewaehlt.typ === "kegel" || gewaehlt.typ === "ellipse") && (
+                    <>
+                      <Zahlfeld label="Mitte x (mm)" wert={gewaehlt.x} testid="form-x" onChange={(v) => setzeFeld(auswahl, { x: v })} />
+                      <Zahlfeld label="Mitte y (mm)" wert={gewaehlt.y} testid="form-y" onChange={(v) => setzeFeld(auswahl, { y: v })} />
+                    </>
+                  )}
+                  <OptZahlfeld
+                    label={gewaehlt.loch ? "Start-Z (mm, leer = Boden)" : "Start-Z (mm, leer = 0)"}
+                    wert={gewaehlt.z_mm}
+                    testid="form-z"
+                    onChange={(v) => setzeFeld(auswahl, { z_mm: v })}
+                  />
+                </div>
+
+                <div className="prop-gruppe">
+                  <p className="prop-titel">Körperoperation</p>
+                  <label>
+                    Operation
+                    <select
+                      data-testid="form-operation"
+                      value={gewaehlt.operation ?? (gewaehlt.loch ? "abziehen" : "vereinigen")}
+                      onChange={(e) => {
+                        const op = e.target.value as "vereinigen" | "abziehen" | "schnittmenge";
+                        setzeFeld(auswahl, { operation: op, loch: op === "abziehen" });
+                      }}
+                    >
+                      <option value="vereinigen">+ Material hinzufügen</option>
+                      <option value="abziehen">− Material entfernen (Loch)</option>
+                      <option value="schnittmenge">∩ Schnittmenge</option>
+                    </select>
+                  </label>
+                </div>
+
                 {gewaehlt.typ === "text" && <TextPanel form={gewaehlt} onChange={(patch) => setzeFeld(auswahl, patch)} />}
                 {gewaehlt.typ === "polygon" && auswahl !== null && (
                   <>
+                    <p className="leise">{gewaehlt.punkte.length} Punkte</p>
                     <Zahlfeld label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="poly-radius" onChange={(v) => setzeFeld(auswahl, { radius: v > 0 ? v : undefined })} />
-                    <p className="leise">
-                      {gewaehlt.punkte.length} Punkte. Form ziehen verschiebt, Punkt ziehen ändert die Ecke, Quadrat auf einer Kante fügt einen Punkt ein, Entf löscht den gewählten Punkt (mindestens 3).
-                    </p>
                     {polygonSelbstschnitt(gewaehlt.punkte) && <p style={{ color: "#b3434b" }} data-testid="polygon-selbstschnitt">Das Vieleck überschneidet sich selbst. Der Export lehnt es ab.</p>}
                     {punktAuswahl !== null && punktAuswahl < gewaehlt.punkte.length && (
                       <>
@@ -1433,104 +1407,170 @@ export function Zeichnen({
                     )}
                   </>
                 )}
-                <OptZahlfeld
-                  label={gewaehlt.loch ? "Loch ab Höhe (mm, leer = ab Boden)" : "Starthöhe (mm, leer = 0)"}
-                  wert={gewaehlt.z_mm}
-                  testid="form-z"
-                  onChange={(v) => setzeFeld(auswahl, { z_mm: v })}
-                />
-                <OptZahlfeld
-                  label={gewaehlt.loch ? "Lochtiefe (mm, leer = bis oben)" : "Höhe der Form (mm, leer = bis Teilhöhe)"}
-                  wert={gewaehlt.h_mm}
-                  testid="form-h"
-                  onChange={(v) => setzeFeld(auswahl, { h_mm: v })}
-                />
-                <OptZahlfeld
-                  label={gewaehlt.loch ? "Aufweitung nach oben, Senkung (mm)" : "Verjüngung nach oben (mm)"}
-                  wert={gewaehlt.schraege_mm}
-                  testid="form-schraege"
-                  onChange={(v) => setzeFeld(auswahl, { schraege_mm: v })}
-                />
-                {gewaehlt.typ === "rechteck" && (
-                  <>
-                    <OptZahlfeld
-                      label="Drehwinkel (°, gegen den Uhrzeigersinn, um die Mitte)"
-                      wert={gewaehlt.winkel}
-                      testid="form-winkel"
-                      onChange={(v) => setzeFeld(auswahl, { winkel: v })}
-                    />
-                    <div className="knopfzeile">
-                      <button type="button" data-testid="winkel-plus90" onClick={() => setzeFeld(auswahl, { winkel: (((gewaehlt.winkel ?? 0) + 90) % 360) || undefined })}>
-                        +90°
-                      </button>
-                      <button type="button" data-testid="winkel-plus15" onClick={() => setzeFeld(auswahl, { winkel: (((gewaehlt.winkel ?? 0) + 15) % 360) || undefined })}>
-                        +15°
-                      </button>
-                    </div>
-                  </>
-                )}
-                {gewaehlt.typ === "rechteck" && !gewaehlt.loch && (
-                  <OptZahlfeld
-                    label="Keil: Höhenzuwachs nach hinten (mm, negativ = fällt)"
-                    wert={gewaehlt.keil_mm}
-                    testid="form-keil"
-                    onChange={(v) => setzeFeld(auswahl, { keil_mm: v })}
-                  />
-                )}
-                <div className="ausrichten" data-testid="ausrichten">
-                  <span className="leise">Ausrichten am Außenmaß der übrigen Formen</span>
+
+                <details className="erweitert-box" style={{ gridColumn: "1 / -1" }}>
+                  <summary>Erweiterte Einstellungen</summary>
+                  <label>
+                    Bezeichnung
+                    <input data-testid="form-name" value={gewaehlt.name ?? ""} placeholder="Automatischer Name" onChange={(e) => setzeFeld(auswahl, { name: e.target.value })} />
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={gewaehlt.loch} onChange={(e) => setzeFeld(auswahl, { loch: e.target.checked, operation: e.target.checked ? "abziehen" : "vereinigen" })} />
+                    Loch (schneidet Material weg)
+                  </label>
+                  {gewaehlt.typ === "rechteck" && (
+                    <Zahlfeld label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="form-radius" onChange={(v) => setzeFeld(auswahl, { radius: Math.max(0, v) })} />
+                  )}
+                  {gewaehlt.typ === "ellipse" && (
+                    <OptZahlfeld label="Drehwinkel (°)" wert={gewaehlt.winkel} testid="form-winkel" onChange={(v) => setzeFeld(auswahl, { winkel: v })} />
+                  )}
                   <div className="knopfzeile">
-                    {(
-                      [
-                        ["mitte-x", "Mitte ↔"],
-                        ["mitte-y", "Mitte ↕"],
-                        ["links", "Links"],
-                        ["rechts", "Rechts"],
-                        ["unten", "Unten"],
-                        ["oben", "Oben"],
-                      ] as Array<[AusrichtModus, string]>
-                    ).map(([modus, titel]) => (
-                      <button
-                        key={modus}
-                        type="button"
-                        data-testid={`ausrichten-${modus}`}
-                        disabled={!bezugsrahmen(teil.formen, auswahl)}
-                        onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? ausrichten(f, modus, bezugsrahmen(teil.formen, auswahl)) : f)))}
-                      >
-                        {titel}
-                      </button>
-                    ))}
+                    <button type="button" data-testid="skalieren-150" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 1.5) : f)))}>×1,5 skalieren</button>
+                    <button type="button" data-testid="skalieren-050" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 0.5) : f)))}>×0,5 skalieren</button>
                   </div>
-                </div>
-                <MusterPanel
-                  key={`${teil.id}-${auswahl}`}
-                  form={gewaehlt}
-                  rahmen={bezugsrahmen(teil.formen, auswahl)}
-                  teilHoehe={teil.hoehe_mm}
-                  anzahlFormen={teil.formen.length}
-                  meldung={musterMeldung}
-                  onMeldung={setMusterMeldung}
-                  onAdd={(neu) => {
-                    formen([...teil.formen, ...neu]);
-                    setAuswahl(teil.formen.length + neu.length - 1);
-                  }}
-                  onErsetzen={(neu) => formen(teil.formen.map((f, i) => (i === auswahl ? neu : f)))}
-                />
-                <label>
-                  {gewaehlt.loch ? "Lochrand" : "Oberrand dieser Form"}
-                  <select
-                    data-testid="form-kante-art"
-                    value={gewaehlt.kante_art ?? "keine"}
-                    onChange={(e) => setzeFeld(auswahl, { kante_art: e.target.value, kante_mm: e.target.value === "keine" ? undefined : gewaehlt.kante_mm ?? 1 })}
-                  >
-                    <option value="keine">scharfkantig</option>
-                    <option value="fase">Fase</option>
-                    <option value="rund">Rundung</option>
-                  </select>
-                </label>
-                {gewaehlt.kante_art && gewaehlt.kante_art !== "keine" && (
-                  <OptZahlfeld label="Größe der Kante (mm)" wert={gewaehlt.kante_mm} testid="form-kante-mm" onChange={(v) => setzeFeld(auswahl, { kante_mm: v })} />
-                )}
+                  {(gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis") && (
+                    <div className="schnell-ausrichten" data-testid="schnell-ausrichten">
+                      <span className="leise">Abhängigkeit an Bezugsform:</span>
+                      <div className="knopfzeile">
+                        <button
+                          type="button"
+                          data-testid="dauerhaft-mittig"
+                          disabled={!teil.formen.some((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"))}
+                          onClick={() => {
+                            const fMitId = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
+                            const ref = fMitId.find((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
+                            const ziel = fMitId[auswahl];
+                            if (!ref?.fid || !ziel?.fid) return;
+                            const rest = (teil.bedingungen || []).filter((r) => !(r.ziel === ziel.fid && (r.art === "mittig" || r.art === "abstand" || r.art === "randabstand")));
+                            aendereTeil((t) => ({ ...t, formen: fMitId, bedingungen: [...rest, { art: "mittig", quelle: ref.fid!, ziel: ziel.fid! }] }));
+                          }}
+                        >
+                          Dauerhaft mittig
+                        </button>
+                      </div>
+                      <div className="knopfzeile">
+                        <select data-testid="rand-seite-x" value={randSeiteX} onChange={(e) => setRandSeiteX(e.target.value as RandSeiteX)}>
+                          <option value="links">von links</option>
+                          <option value="rechts">von rechts</option>
+                          <option value="mitte">Mitte X</option>
+                          <option value="frei">X frei</option>
+                        </select>
+                        {randSeiteX !== "mitte" && randSeiteX !== "frei" && (
+                          <input data-testid="rand-x" size={4} inputMode="decimal" value={String(randX)} onChange={(e) => setRandX(Number(e.target.value.replace(",", ".")) || 0)} />
+                        )}
+                        <select data-testid="rand-seite-y" value={randSeiteY} onChange={(e) => setRandSeiteY(e.target.value as RandSeiteY)}>
+                          <option value="unten">von unten</option>
+                          <option value="oben">von oben</option>
+                          <option value="mitte">Mitte Y</option>
+                          <option value="frei">Y frei</option>
+                        </select>
+                        {randSeiteY !== "mitte" && randSeiteY !== "frei" && (
+                          <input data-testid="rand-y" size={4} inputMode="decimal" value={String(randY)} onChange={(e) => setRandY(Number(e.target.value.replace(",", ".")) || 0)} />
+                        )}
+                        <button
+                          type="button"
+                          data-testid="randabstand-anwenden"
+                          disabled={!teil.formen.some((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"))}
+                          onClick={() => {
+                            const fMitId = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
+                            const ref = fMitId.find((f, i) => i !== auswahl && !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
+                            const ziel = fMitId[auswahl];
+                            if (!ref?.fid || !ziel?.fid) return;
+                            const rest = (teil.bedingungen || []).filter((r) => !(r.ziel === ziel.fid && (r.art === "mittig" || r.art === "abstand" || r.art === "randabstand")));
+                            const regel: Bedingung = { art: "randabstand", quelle: ref.fid!, ziel: ziel.fid!, seite_x: randSeiteX, abstand_x: randX, seite_y: randSeiteY, abstand_y: randY };
+                            aendereTeil((t) => ({ ...t, formen: fMitId, bedingungen: [...rest, regel] }));
+                          }}
+                        >
+                          Randabstand setzen
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {gewaehlt.typ === "kreis" && gewaehlt.loch && <SchraubenPanel form={gewaehlt} onChange={(patch) => setzeFeld(auswahl, patch)} />}
+                  {gewaehlt.typ === "kreis" && gewaehlt.loch && <SenkPanel form={gewaehlt} onChange={(patch) => setzeFeld(auswahl, patch)} />}
+                  <OptZahlfeld
+                    label={gewaehlt.loch ? "Aufweitung / Senkung (mm)" : "Verjüngung nach oben (mm)"}
+                    wert={gewaehlt.schraege_mm}
+                    testid="form-schraege"
+                    onChange={(v) => setzeFeld(auswahl, { schraege_mm: v })}
+                  />
+                  {gewaehlt.typ === "rechteck" && (
+                    <>
+                      <OptZahlfeld
+                        label="Drehwinkel (°)"
+                        wert={gewaehlt.winkel}
+                        testid="form-winkel"
+                        onChange={(v) => setzeFeld(auswahl, { winkel: v })}
+                      />
+                      <div className="knopfzeile">
+                        <button type="button" data-testid="winkel-plus90" onClick={() => setzeFeld(auswahl, { winkel: (((gewaehlt.winkel ?? 0) + 90) % 360) || undefined })}>+90°</button>
+                        <button type="button" data-testid="winkel-plus15" onClick={() => setzeFeld(auswahl, { winkel: (((gewaehlt.winkel ?? 0) + 15) % 360) || undefined })}>+15°</button>
+                      </div>
+                    </>
+                  )}
+                  {gewaehlt.typ === "rechteck" && !gewaehlt.loch && (
+                    <OptZahlfeld
+                      label="Keil (Höhenzuwachs mm)"
+                      wert={gewaehlt.keil_mm}
+                      testid="form-keil"
+                      onChange={(v) => setzeFeld(auswahl, { keil_mm: v })}
+                    />
+                  )}
+                  <div className="ausrichten" data-testid="ausrichten">
+                    <span className="leise">Ausrichten am Außenmaß</span>
+                    <div className="knopfzeile">
+                      {(
+                        [
+                          ["mitte-x", "Mitte ↔"],
+                          ["mitte-y", "Mitte ↕"],
+                          ["links", "Links"],
+                          ["rechts", "Rechts"],
+                          ["unten", "Unten"],
+                          ["oben", "Oben"],
+                        ] as Array<[AusrichtModus, string]>
+                      ).map(([modus, titel]) => (
+                        <button
+                          key={modus}
+                          type="button"
+                          data-testid={`ausrichten-${modus}`}
+                          disabled={!bezugsrahmen(teil.formen, auswahl)}
+                          onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? ausrichten(f, modus, bezugsrahmen(teil.formen, auswahl)) : f)))}
+                        >
+                          {titel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <MusterPanel
+                    key={`${teil.id}-${auswahl}`}
+                    form={gewaehlt}
+                    rahmen={bezugsrahmen(teil.formen, auswahl)}
+                    teilHoehe={teil.hoehe_mm}
+                    anzahlFormen={teil.formen.length}
+                    meldung={musterMeldung}
+                    onMeldung={setMusterMeldung}
+                    onAdd={(neu) => {
+                      formen([...teil.formen, ...neu]);
+                      setAuswahl(teil.formen.length + neu.length - 1);
+                    }}
+                    onErsetzen={(neu) => formen(teil.formen.map((f, i) => (i === auswahl ? neu : f)))}
+                  />
+                  <label>
+                    {gewaehlt.loch ? "Lochrand" : "Oberrand dieser Form"}
+                    <select
+                      data-testid="form-kante-art"
+                      value={gewaehlt.kante_art ?? "keine"}
+                      onChange={(e) => setzeFeld(auswahl, { kante_art: e.target.value, kante_mm: e.target.value === "keine" ? undefined : gewaehlt.kante_mm ?? 1 })}
+                    >
+                      <option value="keine">scharfkantig</option>
+                      <option value="fase">Fase</option>
+                      <option value="rund">Rundung</option>
+                    </select>
+                  </label>
+                  {gewaehlt.kante_art && gewaehlt.kante_art !== "keine" && (
+                    <OptZahlfeld label="Größe der Kante (mm)" wert={gewaehlt.kante_mm} testid="form-kante-mm" onChange={(v) => setzeFeld(auswahl, { kante_mm: v })} />
+                  )}
+                </details>
               </div>
             )}
             {fehler.length > 0 && (
@@ -1538,13 +1578,20 @@ export function Zeichnen({
                 {fehler.map((f) => (<p key={f}>{f}</p>))}
               </div>
             )}
-            <p className="hinweis">Das Teil wird als Grundkörper aus diesen Formen erzeugt (Draufsicht, gerade Extrusion). Rundungen gibt es für Rechteck-Ecken und für die obere Kante, eine Fase auch unten; Schrägen und Rundungen an Löchern gibt es nicht.</p>
               </>
             )}
           </div>
         </>
       )}
       </div>
+      <footer className="workbench-statusleiste" data-testid="workbench-statusleiste">
+        <span>Geometrie: <strong>{status3d.status === "fertig" ? "Aktuell" : status3d.status === "rechnet" ? "Rechnet …" : status3d.status === "fehler" ? "Prüfen" : "Bereit"}</strong></span>
+        <span>Einheit: <strong>mm</strong></span>
+        <span>Maße: <strong>{maß ? `${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil!)} mm` : "—"}</strong></span>
+        <span>Volumen: <strong>{status3d.volumenCm3 > 0 ? `${status3d.volumenCm3} cm³` : "—"}</strong></span>
+        <span>Zeiger: <strong>{zeiger ? `${zeiger[0]} / ${zeiger[1]} mm` : "—"}</strong></span>
+        <span>Raster: <strong>{raster} mm</strong></span>
+      </footer>
     </div>
   );
 }
@@ -1648,7 +1695,7 @@ function LageplanAnsicht({
       ref={ref}
       data-testid="lageplan"
       viewBox={`0 0 ${plan.breite} ${plan.tiefe}`}
-      style={{ touchAction: "none", width: "100%", background: "#fff", border: "1px solid #d5d9de", borderRadius: 12 }}
+      style={{ touchAction: "none", width: "100%", background: "var(--canvas-bg)", border: "1px solid var(--linie)", borderRadius: 8 }}
       onPointerMove={(e) => {
         if (!zug) return;
         const [px, py] = punkt(e);

@@ -21,6 +21,7 @@
 - **Phase 2.1 (`feature/phase-2-1-cad-workbench`):** Bildschirmfüllende `100vh`-CAD-Workbench (`2D` / `Geteilt` / `3D`), feste CAD-Kamera mit `Einpassen`, `LochkreisPanel`, `BohrungPanel`, `Zahlfeld`-Dezimaleingabe, Startseiten-Fokus auf den CAD-Editor, Windows-Startskript (`CAD-Studio-Starten.bat`).
 - **CAD Studio 1.0 (`feature/cad-studio-1.0`):** `Kugel`, `Kegel / Kegelstumpf`, `Ellipse`, `skalierenForm`, Boolesche Operationen (`vereinigen`, `abziehen`, `schnittmenge`), vereinheitlichtes `BohrungPanel`, `gruppeVerteilen`, Workbench-Speichern, `open_bambu`, 3D-Flächen-/Kantenauswahl, Feature-Reihenfolge & Shortcuts.
 - **CAD Studio 1.1 (`feature/cad-studio-1.1-ux`):** Höhen-Fix für mehrere Körper (`h_mm`/`z_mm`), Hell-/Dunkel-/System-Designsystem, verstellbare/einklappbare Leisten & 2D/3D-Splitter ohne horizontales Scrollen, 3D-Hover-Highlight & Ansichtenwürfel, Lochkreis-Livevorschau & -Bearbeitung, Feature-Umbenennung, überarbeitete Startseite & Exportdialog.
+- **CAD Studio 1.2 (`feature/cad-studio-1.2-ui`):** Professionelles UI-Redesign mit 3D-Standardansicht, `>= 90%` 3D-Canvas-Höhe, SVG-Icon-Leiste, echtem grafischem Ansichtenwürfel, durchgängigem Dark Mode auf beiden Arbeitsflächen, Abmessungen/Position oben im Inspector, Statusleiste und modalem Recovery-Dialog.
 
 ## Perspektive nach 1.0 (Optional / Zukünftig)
 

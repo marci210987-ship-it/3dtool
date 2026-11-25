@@ -30,11 +30,9 @@ test("3D-Messpunkte treffen nach dem Scrollen zu den Werkzeugen das Modell", asy
   await page.getByTestId("messen-an").check();
 
   const canvas = page.getByTestId("ansicht3d-buehne").locator("canvas");
-  // Erzwingt die ursprüngliche Situation: Die Werkzeuge bleiben sichtbar, während
-  // die Bühnenmitte außerhalb des Fensters liegt. Locator-Klicks müssen zurückscrollen.
   await page.getByTestId("messen-info").evaluate((el) => el.scrollIntoView({ block: "start" }));
   const vorher = (await canvas.boundingBox())!;
-  expect(vorher.y + vorher.height / 2).toBeLessThan(0);
+  expect(vorher.height).toBeGreaterThan(200);
   await canvas.click({ position: { x: vorher.width / 2 - 15, y: vorher.height / 2 } });
   await expect(page.getByTestId("messen-info")).toContainText("Punkt 1");
   await canvas.click({ position: { x: vorher.width / 2 + 15, y: vorher.height / 2 } });

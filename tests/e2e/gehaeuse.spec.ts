@@ -19,7 +19,7 @@ test("Elektronikgehäuse: Wand ablehnen und zurück zur Schublade", async ({ pag
   await expect(page.getByTestId("gehaeuse-fehler")).toHaveCount(0);
 
   await page.locator("header .marke").click();
-  await page.getByRole("button", { name: /Neue Schublade/ }).click();
+  await page.getByTestId("neue-schublade").click();
   await expect(page.locator(".app")).toHaveAttribute("data-modus", "schublade");
 });
 

@@ -27,6 +27,7 @@ async function eigeneTeileOeffnen(page: Page) {
   await page.goto("/");
   await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
+  await page.getByTestId("ansicht-modus-split").click();
 }
 
 // Die Abläufe wechseln bewusst das Projekt und bestätigen den Schutz ungespeicherter Änderungen.
@@ -76,6 +77,8 @@ test("Zeichnen: Vorlage, eigene Vorlage speichern und wiederfinden, SVG-Import",
 
   // Nach dem Neuladen liegt die Vorlage noch im Programmordner
   await page.reload();
+  const verwerfen = page.getByRole("button", { name: "Sicherung verwerfen" });
+  if (await verwerfen.isVisible().catch(() => false)) await verwerfen.click();
   await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("vorlage").locator("option", { hasText: name })).toHaveCount(1);
   await page.getByTestId("vorlage").selectOption({ label: name });
@@ -83,7 +86,7 @@ test("Zeichnen: Vorlage, eigene Vorlage speichern und wiederfinden, SVG-Import",
 
   // aufräumen
   await page.locator(".meine-vorlagen summary").click();
-  await page.locator('[data-testid^="vorlage-loeschen-"]').first().click();
+  await page.locator(".meine-vorlagen li", { hasText: name }).locator('[data-testid^="vorlage-loeschen-"]').click();
   await expect(page.getByTestId("vorlage").locator("option", { hasText: name })).toHaveCount(0);
 
   // SVG-Import: Rechteck mit Radius, Kreisloch, Langloch aus Bögen
@@ -105,6 +108,7 @@ test("Zeichnen: Muster und Ausrichten", async ({ page }) => {
   await page.locator(".teileliste li button", { hasText: "Platte mit Bohrungen" }).click();
   // erste Bohrung wählen, ein Gitter von 3 Spalten daraus erzeugen
   await page.locator(".formliste li button", { hasText: "Kreis" }).first().click();
+  await page.getByText("Erweiterte Einstellungen").click();
   await page.locator(".muster summary").click();
   const vorher = await page.locator(".formliste li").count();
   await page.getByTestId("muster-gitter").click();

@@ -25,6 +25,7 @@ async function oeffnen(page: Page) {
   await page.goto("/");
   await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
+  await page.getByTestId("ansicht-modus-split").click();
 }
 
 async function platte(page: Page) {
@@ -56,6 +57,7 @@ test("Langloch, Text und Senkung zeichnen", async ({ page }) => {
   await ziehen(page, mm(55, 30), mm(57, 30));
   await page.getByTestId("loch-modus").uncheck();
   await page.locator(".formliste li button", { hasText: "Kreis" }).first().click();
+  await page.getByText("Erweiterte Einstellungen").click();
   await page.getByTestId("senk-art").selectOption("senkung");
   await expect(page.getByTestId("senk-ring")).toBeVisible();
   await expect(page.getByTestId("senk-tiefe-info")).toContainText("mm");
@@ -242,6 +244,7 @@ test("Schraubenloch voreinstellen und Schraubdom hinzufügen", async ({ page }) 
   await expect(page.getByTestId("teil-mass")).toContainText("× 18 mm"); // 10 + 8
 
   // Das Loch des Doms ist gewählt: Schraube M4 mit Senkkopf voreinstellen
+  await page.getByText("Erweiterte Einstellungen").click();
   await page.getByTestId("schrauben-panel").locator("summary").click();
   await page.getByTestId("schr-groesse").selectOption("M4");
   await expect(page.getByTestId("schr-info")).toContainText("4.6 mm"); // 4,5 + 0,1

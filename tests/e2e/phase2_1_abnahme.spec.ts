@@ -7,6 +7,7 @@ test("Phase 2.1 Abnahmeszenario: Flansch Ø 90×5 mm, Mittelloch Ø 14 mm, 10er 
   // 1. Startseite: CAD-Editor als Hauptfunktion starten
   await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
+  await page.getByTestId("ansicht-modus-split").click();
 
   // Kein vertikales Scrollen der gesamten Seite
   const scrollOk = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 4);

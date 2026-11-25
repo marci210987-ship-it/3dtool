@@ -4,6 +4,9 @@
   --flaeche: #f1f4f8;
   --karte: #ffffff;
   --panel-alt: #f6f8fb;
+  --canvas-bg: #f8fafc;
+  --grid-minor: #e2e8f0;
+  --grid-major: #cbd5e1;
   --linie: #d2d8e1;
   --linie-stark: #b8c2cf;
   --navy: #0f1f3a;
@@ -18,8 +21,8 @@
   color: var(--tinte);
   background: var(--flaeche);
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.42;
+  font-size: 14.5px;
+  line-height: 1.4;
 }
 
 :root[data-theme="dark"] {
@@ -28,6 +31,9 @@
   --flaeche: #11161f;
   --karte: #18202c;
   --panel-alt: #1e2736;
+  --canvas-bg: #0d1219;
+  --grid-minor: #182232;
+  --grid-major: #28364a;
   --linie: #2b3648;
   --linie-stark: #3d4b63;
   --navy: #1d3557;
@@ -287,10 +293,10 @@ input, select {
   box-shadow: none;
 }
 
-.flaeche svg, .zeichenflaeche svg {
+.flaeche > svg, .svg-wrap > svg {
   width: 100%;
   height: auto;
-  background: #fff;
+  background: var(--canvas-bg);
   border-radius: var(--radius);
   border: 1px solid var(--linie);
   box-shadow: var(--schatten);
@@ -374,8 +380,10 @@ input, select {
   flex: 1;
   min-height: 0;
   width: 100%;
+  max-width: 100%;
+  margin: 0;
   overflow: hidden;
-  padding: 0.5rem 0.85rem;
+  padding: 0.35rem 0.5rem;
 }
 
 .workbench-host {
@@ -385,7 +393,9 @@ input, select {
 .cad-workbench {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  align-items: stretch;
+  width: 100%;
+  gap: 0.4rem;
   height: 100%;
   min-height: 0;
 }
@@ -393,6 +403,8 @@ input, select {
 .workbench-koerper {
   display: flex;
   flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   gap: 0;
   align-items: stretch;
@@ -562,6 +574,15 @@ input, select {
   border-color: var(--navy);
 }
 
+.workbench-mitte-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  gap: 0.35rem;
+}
+
 .workbench-mitte {
   display: flex;
   flex: 1;
@@ -576,6 +597,7 @@ input, select {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  height: 100%;
 }
 
 .flaeche-2d {
@@ -594,20 +616,231 @@ input, select {
 .svg-wrap {
   position: relative;
   flex: 1;
-  min-height: 260px;
+  min-height: 0;
 }
 
 .flaeche-3d .ansicht3d {
   display: flex;
   flex-direction: column;
+  flex: 1;
   height: 100%;
   min-height: 0;
 }
 
-.flaeche-3d .buehne {
-  flex: 1;
-  min-height: 220px;
+.buehne-wrap {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  height: 100%;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--linie);
+  background: var(--canvas-bg);
 }
+
+.buehne-wrap .buehne {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.overlay-oben-links {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.overlay-badge {
+  background: rgba(15, 23, 42, 0.72);
+  color: #f1f5f9;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  backdrop-filter: blur(4px);
+}
+
+.overlay-badge.overlay-akzent {
+  background: rgba(14, 165, 233, 0.85);
+  color: #fff;
+}
+
+.overlay-unten-links {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--karte);
+  border: 1px solid var(--linie);
+  border-radius: 8px;
+  padding: 0.25rem 0.5rem;
+  box-shadow: var(--schatten);
+  font-size: 0.8rem;
+  z-index: 4;
+}
+
+.overlay-feld {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.overlay-feld select {
+  padding: 0.15rem 0.3rem;
+  font-size: 0.78rem;
+}
+
+.viewcube-wrap {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 0.2rem 0.3rem 0.28rem;
+  backdrop-filter: blur(4px);
+  z-index: 5;
+}
+
+.viewcube-svg { width: 82px; height: 82px; display: block; }
+.viewcube-face {
+  fill: rgba(148, 163, 184, 0.32);
+  stroke: #e2e8f0;
+  stroke-width: 1.4;
+  cursor: pointer;
+  transition: fill 0.12s ease;
+}
+.viewcube-face:hover { fill: rgba(14, 165, 233, 0.75); }
+.viewcube-label {
+  fill: #f8fafc;
+  font-size: 9px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+.viewcube-iso { fill: #00ae42; stroke: #fff; stroke-width: 1.2; cursor: pointer; }
+.viewcube-sub { display: flex; gap: 0.2rem; margin-top: 0.1rem; }
+.viewcube-sub button {
+  padding: 0.1rem 0.32rem;
+  font-size: 0.68rem;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.ansicht3d-fuss {
+  padding: 0.2rem 0.35rem 0;
+  font-size: 0.8rem;
+}
+.ansicht3d-fuss p { margin: 0.12rem 0; }
+
+.toolbar-gruppe {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  padding: 0 0.35rem;
+  border-left: 1px solid var(--linie);
+  border-right: 1px solid var(--linie);
+}
+
+.toolbar-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.26rem 0.5rem;
+  font-size: 0.82rem;
+  border-radius: 6px;
+}
+
+.toolbar-icon-btn.aktiv,
+.toolbar-icon-btn.aktiv:hover:not(:disabled) {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+
+.prop-gruppe {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 0.4rem;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--linie);
+}
+
+.prop-titel {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--tinte-leise);
+  font-weight: 650;
+}
+
+.workbench-statusleiste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.22rem 0.65rem;
+  background: var(--karte);
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  font-size: 0.78rem;
+  color: var(--tinte-leise);
+}
+
+.rettung-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+
+.rettung-modal {
+  background: var(--karte);
+  color: var(--tinte);
+  border: 1px solid var(--linie);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.35rem;
+  max-width: 440px;
+  box-shadow: var(--schatten);
+}
+
+.rettung-modal h2 { margin-top: 0; }
+
+.knopf-datei {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-direction: row;
+  border: 1px solid var(--linie);
+  background: var(--karte);
+  color: var(--tinte);
+  border-radius: var(--radius-pill);
+  padding: 0.38rem 0.78rem;
+  cursor: pointer;
+}
+
+.knopf-datei:hover { border-color: var(--linie-stark); background: var(--panel-alt); }
 
 .werkzeug-panel, .erweitert-box {
   background: var(--panel-alt);

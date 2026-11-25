@@ -26,6 +26,6 @@ test("Kabelkanal: ungültige Wand, fremdes Profil, zurück zur Schublade", async
   await expect(page.getByTestId("kabel-passung")).toHaveCount(0);
 
   await page.locator("header .marke").click();
-  await page.getByRole("button", { name: /Neue Schublade/ }).click();
+  await page.getByTestId("neue-schublade").click();
   await expect(page.locator(".app")).toHaveAttribute("data-modus", "schublade");
 });

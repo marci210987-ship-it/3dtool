@@ -10,6 +10,7 @@ test.describe("CAD Studio 1.0 – 10-Objekte-Abnahme & UX-Screenshot-Prüfung", 
 
     await page.getByTestId("neues-bauteil").click();
     await expect(page.getByTestId("zeichnen")).toBeVisible();
+    await page.getByTestId("ansicht-modus-split").click();
 
     // Objekt 1 + 4 + 9: Rechteckige Platte 80 x 60 x 6 mit mittiger Bohrung und 4 Eckbohrungen (Randabstand)
     await page.getByTestId("gk-art").selectOption("platte");
@@ -159,6 +160,7 @@ test.describe("CAD Studio 1.0 – 10-Objekte-Abnahme & UX-Screenshot-Prüfung", 
     await page.getByTestId("gk-hinzu").click();
 
     // Strg+D dupliziert die gewählte Form
+    await page.getByTestId("ansicht-modus-split").click();
     await page.getByTestId("zeichenblatt").focus();
     await page.keyboard.press("Control+d");
     await expect(page.locator(".formliste li")).toHaveCount(2);
