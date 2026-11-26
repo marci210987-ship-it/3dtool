@@ -227,7 +227,7 @@ export function Zeichnen({
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
   const [vollbild, setVollbild] = useState(false);
   const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
-  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string }>({ status: "leer", volumenCm3: 0 });
+  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string; revision?: string }>({ status: "leer", volumenCm3: 0 });
   const [gewaehlteKanten, setGewaehlteKanten] = useState<KantenSignatur[]>([]);
   const [kanteArt, setKanteArt] = useState<"rund" | "fase">("rund");
   const [kanteWertText, setKanteWertText] = useState("2");
@@ -2102,6 +2102,11 @@ export function Zeichnen({
                   teile={teile}
                   aktivTeilId={teil.id}
                   kantenAuswahlAktiv={werkzeug === "kante_bearbeiten"}
+                  vorschauRevision={
+                    werkzeug === "kante_bearbeiten"
+                      ? `${teil.id}|${kanteArt}|${kanteWertText}|${kanteAktiv}|${gewaehlteKanten.map((k) => k.id).join(",")}|${bearbeiteKantenOpId ?? ""}`
+                      : undefined
+                  }
                   gewaehlteKanten={werkzeug === "kante_bearbeiten" ? gewaehlteKanten : []}
                   onKanteWaehlen={(k) => {
                     setGewaehlteKanten((prev) =>
@@ -2742,9 +2747,16 @@ export function Zeichnen({
                 aktiv={kanteAktiv}
                 bearbeiteOp={(teil.kanten_ops ?? []).find((op) => op.id === bearbeiteKantenOpId) ?? null}
                 fehler={
-                  gewaehlteKanten.length > 0 && status3d.status === "fehler"
+                  gewaehlteKanten.length > 0 && status3d.status === "fehler" && status3d.fehlerText !== "Der Dienst antwortet nicht."
                     ? status3d.fehlerText || "Ungültige Kantenbearbeitung (z. B. Radius zu groß oder kollidierende Kanten)."
                     : null
+                }
+                validierungAusstehend={
+                  gewaehlteKanten.length > 0 &&
+                  !(status3d.status === "fehler" && status3d.fehlerText === "Der Dienst antwortet nicht.") &&
+                  (status3d.status === "rechnet" ||
+                    status3d.revision !==
+                      `${teil.id}|${kanteArt}|${kanteWertText}|${kanteAktiv}|${gewaehlteKanten.map((k) => k.id).join(",")}|${bearbeiteKantenOpId ?? ""}`)
                 }
                 onArtChange={setKanteArt}
                 onWertChange={setKanteWertText}

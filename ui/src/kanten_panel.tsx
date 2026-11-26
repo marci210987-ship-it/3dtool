@@ -7,6 +7,7 @@ interface KantenPanelProps {
   aktiv: boolean;
   bearbeiteOp: KantenOperation | null;
   fehler?: string | null;
+  validierungAusstehend?: boolean;
   onArtChange: (art: "rund" | "fase") => void;
   onWertChange: (text: string) => void;
   onAktivChange: (aktiv: boolean) => void;
@@ -24,6 +25,7 @@ export function KantenPanel({
   aktiv,
   bearbeiteOp,
   fehler,
+  validierungAusstehend = false,
   onArtChange,
   onWertChange,
   onAktivChange,
@@ -34,7 +36,7 @@ export function KantenPanel({
   onLoeschen,
 }: KantenPanelProps) {
   const wert = Number(wertText.replace(",", "."));
-  const kannBestaetigen = gewaehlteKanten.length > 0 && Number.isFinite(wert) && wert > 0 && !fehler;
+  const kannBestaetigen = gewaehlteKanten.length > 0 && Number.isFinite(wert) && wert > 0 && !fehler && !validierungAusstehend;
 
   return (
     <div className="werkzeug-panel" data-testid="kanten-panel">
@@ -117,6 +119,11 @@ export function KantenPanel({
       {fehler && (
         <p className="fehler-hinweis" data-testid="kanten-fehler" role="alert">
           {fehler}
+        </p>
+      )}
+      {!fehler && validierungAusstehend && gewaehlteKanten.length > 0 && (
+        <p className="hinweis" data-testid="kanten-prueft">
+          Geometrie wird geprüft …
         </p>
       )}
 

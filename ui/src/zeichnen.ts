@@ -74,6 +74,8 @@ export interface KantenSignatur {
   id: string;
   typ?: "gerade" | "kreis" | "bogen" | "sonstige";
   mitte: [number, number, number];
+  rel_mitte?: [number, number, number];
+  flaechen_normalen?: [number, number, number][];
   p1?: [number, number, number];
   p2?: [number, number, number];
   richtung?: [number, number, number];

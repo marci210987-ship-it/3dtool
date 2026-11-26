@@ -582,7 +582,11 @@ def _eigen_shape(params: dict):
 
 
 def _kanten_extrahieren(shape) -> list[dict]:
-    """Extrahiert lokale Kanten mit geometrischer Signatur für stabile Auswahl und Vorschau."""
+    """Extrahiert lokale Kanten mit geometrischer Signatur (inkl. angrenzender Flächennormalen) für stabile Auswahl."""
+    bb = _genaue_bbox(shape)
+    dx = max(1e-6, bb.XMax - bb.XMin)
+    dy = max(1e-6, bb.YMax - bb.YMin)
+    dz = max(1e-6, bb.ZMax - bb.ZMin)
     ergebnis = []
     for e in shape.Edges:
         laenge = float(e.Length)
@@ -595,6 +599,17 @@ def _kanten_extrahieren(shape) -> list[dict]:
             richtung = [round(float(tang.x), 4), round(float(tang.y), 4), round(float(tang.z), 4)]
         except Exception:
             richtung = [0.0, 0.0, 0.0]
+        normalen = []
+        try:
+            for f in shape.ancestorsOfType(e, type(shape.Faces[0])) if shape.Faces else []:
+                try:
+                    uv = f.Surface.parameter(mitte)
+                    n = f.normalAt(uv[0], uv[1])
+                except Exception:
+                    n = f.normalAt(0, 0)
+                normalen.append([round(float(n.x), 4), round(float(n.y), 4), round(float(n.z), 4)])
+        except Exception:
+            normalen = []
         typ_id = getattr(e.Curve, "TypeId", "")
         if "GeomLine" in typ_id:
             k_typ = "gerade"
@@ -614,12 +629,19 @@ def _kanten_extrahieren(shape) -> list[dict]:
             p1 = e.Vertexes[0].Point if e.Vertexes else mitte
             p2 = e.Vertexes[-1].Point if e.Vertexes else mitte
         mitte_r = [round(float(mitte.x), 3), round(float(mitte.y), 3), round(float(mitte.z), 3)]
+        rel_mitte = [
+            round((float(mitte.x) - bb.XMin) / dx, 4),
+            round((float(mitte.y) - bb.YMin) / dy, 4),
+            round((float(mitte.z) - bb.ZMin) / dz, 4),
+        ]
         kid = "k_%s_%.2f_%.2f_%.2f_%.2f" % (k_typ[0], mitte_r[0], mitte_r[1], mitte_r[2], laenge)
         ergebnis.append(
             {
                 "id": kid,
                 "typ": k_typ,
                 "mitte": mitte_r,
+                "rel_mitte": rel_mitte,
+                "flaechen_normalen": normalen,
                 "p1": [round(float(p1.x), 3), round(float(p1.y), 3), round(float(p1.z), 3)],
                 "p2": [round(float(p2.x), 3), round(float(p2.y), 3), round(float(p2.z), 3)],
                 "richtung": richtung,
@@ -630,43 +652,94 @@ def _kanten_extrahieren(shape) -> list[dict]:
     return ergebnis
 
 
-def _kante_matchen(edges, sig: dict):
-    """Findet die geometrisch passende FreeCAD-Kante ohne Bindung an instabile Kantenindizes."""
+def _normalen_passen(sig_norm: list, edge_norm: list) -> bool:
+    """Prüft, ob die angrenzenden Flächennormalen übereinstimmen (verhindert Sprung auf gegenüberliegende Kante)."""
+    if not sig_norm or not edge_norm:
+        return True
+    for sn in sig_norm:
+        if not any((sn[0] * en[0] + sn[1] * en[1] + sn[2] * en[2]) >= 0.85 for en in edge_norm):
+            return False
+    return True
+
+
+def _kante_matchen(shape, sig: dict):
+    """Findet die geometrisch passende FreeCAD-Kante über Typ, Flächennormalen, Tangente und Lage. Verlangt Eindeutigkeit."""
     import FreeCAD as App
     import Part
+
+    edges = shape.Edges
+    bb = _genaue_bbox(shape)
+    dx = max(1e-6, bb.XMax - bb.XMin)
+    dy = max(1e-6, bb.YMax - bb.YMin)
+    dz = max(1e-6, bb.ZMax - bb.ZMin)
 
     mitte = sig.get("mitte") or [0.0, 0.0, 0.0]
     ziel_vec = App.Vector(float(mitte[0]), float(mitte[1]), float(mitte[2]))
     ziel_vtx = Part.Vertex(ziel_vec)
     richtung = sig.get("richtung")
     laenge = sig.get("laenge")
+    sig_typ = sig.get("typ")
+    sig_norm = sig.get("flaechen_normalen") or []
+    sig_rel = sig.get("rel_mitte")
 
-    bester = None
-    bester_score = 1e12
+    kandidaten = []
     for e in edges:
         if float(e.Length) <= 1e-4:
             continue
+        typ_id = getattr(e.Curve, "TypeId", "")
+        e_typ = "gerade" if "GeomLine" in typ_id else ("kreis" if ("GeomCircle" in typ_id and e.isClosed()) else ("bogen" if "GeomCircle" in typ_id else "sonstige"))
+        if sig_typ and sig_typ in ("gerade", "kreis") and e_typ != sig_typ:
+            continue
+
         p_mid = (e.FirstParameter + e.LastParameter) / 2.0
         em = e.valueAt(p_mid)
-        d_mitte = (em - ziel_vec).Length
-        d_kurve = float(e.distToShape(ziel_vtx)[0])
-        if d_kurve > 1.2 and d_mitte > 1.5:
-            continue
-        score = d_kurve * 3.0 + d_mitte
+
+        # Angrenzende Flächennormalen prüfen (verhindert Springen auf gegenüberliegende Kante)
+        if sig_norm and shape.Faces:
+            e_norm = []
+            for f in shape.ancestorsOfType(e, type(shape.Faces[0])):
+                try:
+                    uv = f.Surface.parameter(em)
+                    n = f.normalAt(uv[0], uv[1])
+                except Exception:
+                    n = f.normalAt(0, 0)
+                e_norm.append([float(n.x), float(n.y), float(n.z)])
+            if not _normalen_passen(sig_norm, e_norm):
+                continue
+
+        # Tangentenrichtung prüfen
         if richtung and any(abs(float(x)) > 1e-5 for x in richtung):
             try:
                 t = e.tangentAt(p_mid)
                 dot = abs(t.x * float(richtung[0]) + t.y * float(richtung[1]) + t.z * float(richtung[2]))
-                if dot < 0.85:
-                    score += 5.0 * (1.0 - dot)
+                if dot < 0.9:
+                    continue
             except Exception:
                 pass
+
+        d_mitte = (em - ziel_vec).Length
+        d_kurve = float(e.distToShape(ziel_vtx)[0])
+        rel_dist = 1e9
+        if sig_rel and len(sig_rel) == 3:
+            er = [(float(em.x) - bb.XMin) / dx, (float(em.y) - bb.YMin) / dy, (float(em.z) - bb.ZMin) / dz]
+            rel_dist = max(abs(er[0] - float(sig_rel[0])), abs(er[1] - float(sig_rel[1])), abs(er[2] - float(sig_rel[2])))
+
+        # Entweder exakte geometrische Nähe oder konsistente relative Lage nach Maßänderung
+        if d_kurve > 0.8 and d_mitte > 1.2 and rel_dist > 0.08:
+            continue
+
+        score = min(d_kurve * 2.0 + d_mitte, rel_dist * 10.0)
         if laenge and float(laenge) > 0:
-            score += 0.25 * abs(float(e.Length) - float(laenge))
-        if score < bester_score:
-            bester_score = score
-            bester = e
-    return bester if bester_score < 2.5 else None
+            score += 0.1 * abs(float(e.Length) - float(laenge))
+        kandidaten.append((score, e))
+
+    if not kandidaten:
+        return None
+    kandidaten.sort(key=lambda item: item[0])
+    if len(kandidaten) >= 2 and abs(kandidaten[1][0] - kandidaten[0][0]) < 0.05:
+        # Nicht eindeutig (z. B. symmetrische Kanten ohne klare Unterscheidung) -> erneute Auswahl verlangen
+        return None
+    return kandidaten[0][1] if kandidaten[0][0] < 2.0 else None
 
 
 def _kanten_ops_anwenden(shape, kanten_ops: list):
@@ -687,9 +760,9 @@ def _kanten_ops_anwenden(shape, kanten_ops: list):
 
         treffer = []
         for sig in kanten_sigs:
-            e = _kante_matchen(shape.Edges, sig)
+            e = _kante_matchen(shape, sig)
             if e is None:
-                raise ValueError("%s: Mindestens eine ausgewählte Kante wurde am Modell nicht mehr gefunden." % name)
+                raise ValueError("%s: Ausgewählte Kante konnte nicht eindeutig zugeordnet werden. Bitte Kante erneut auswählen." % name)
             if not any(e.isSame(vorh) for vorh in treffer):
                 treffer.append(e)
 

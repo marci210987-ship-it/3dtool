@@ -14,6 +14,8 @@ export interface NetzKante {
   id: string;
   typ: "gerade" | "kreis" | "bogen" | "sonstige";
   mitte: [number, number, number];
+  rel_mitte?: [number, number, number];
+  flaechen_normalen?: [number, number, number][];
   p1?: [number, number, number];
   p2?: [number, number, number];
   richtung?: [number, number, number];
@@ -527,6 +529,7 @@ export function Ansicht3D({
   gewaehlteKanten,
   onKanteWaehlen,
   kantenAuswahlAktiv = false,
+  vorschauRevision,
   bohrVorschau,
   boolPreview,
   flaecheSkizzeVorschau,
@@ -573,11 +576,12 @@ export function Ansicht3D({
   gewaehlteKanten?: KantenSignatur[];
   onKanteWaehlen?: (kante: KantenSignatur) => void;
   kantenAuswahlAktiv?: boolean;
+  vorschauRevision?: string;
   bohrVorschau?: BohrVorschau3D | null;
   boolPreview?: { op: "vereinigen" | "abziehen" | "schnittmenge"; cutterZiele: AuswahlZiel3D[] } | null;
   flaecheSkizzeVorschau?: FlaechenSkizze | null;
   flaecheBlick?: { flaeche: "oben" | "vorne" | "hinten" | "links" | "rechts"; key: number } | null;
-  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; fehlerText?: string }) => void;
+  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; fehlerText?: string; revision?: string }) => void;
   stlBereich?: {
     teilId: string;
     box: { min: [number, number, number]; max: [number, number, number] };
@@ -622,6 +626,9 @@ export function Ansicht3D({
   } | null>(null);
   const [offen, setOffen] = useState(true);
   const [status, setStatus] = useState<"leer" | "rechnet" | "fertig" | "fehler">("leer");
+  const [fertigRevision, setFertigRevision] = useState<string | undefined>(undefined);
+  const vorschauRevisionRef = useRef(vorschauRevision);
+  vorschauRevisionRef.current = vorschauRevision;
   const [fehler, setFehler] = useState<string[]>([]);
   const [hinweise, setHinweise] = useState<string[]>([]);
   const [netze, setNetze] = useState<Netz[]>([]);
@@ -1658,6 +1665,8 @@ export function Ansicht3D({
             id: kante.id,
             typ: kante.typ,
             mitte: kante.mitte,
+            rel_mitte: kante.rel_mitte,
+            flaechen_normalen: kante.flaechen_normalen,
             p1: kante.p1,
             p2: kante.p2,
             richtung: kante.richtung,
@@ -2024,6 +2033,7 @@ export function Ansicht3D({
       }
     }
     const nr = ++zaehler.current;
+    const revBeiStart = vorschauRevisionRef.current;
     const controller = new AbortController();
     setStatus("rechnet");
     const timer = window.setTimeout(async () => {
@@ -2036,11 +2046,13 @@ export function Ansicht3D({
           setUmfang(`${r.teile_gezeigt ?? r.netze.length} von ${r.teile_gesamt ?? r.netze.length} Teilen berechnet`);
           setFehler([]);
           setHinweise(r.hinweise || []);
+          setFertigRevision(revBeiStart);
           setStatus("fertig");
         } else {
           setFehler(r?.fehler?.length ? r.fehler : [antwort.fehler || "Die Vorschau ist fehlgeschlagen."]);
           setHinweise([]);
           setNetze([]);
+          setFertigRevision(revBeiStart);
           setStatus("fehler");
         }
       } catch (err) {
@@ -2048,6 +2060,7 @@ export function Ansicht3D({
         const meldung = err instanceof TypeError ? "Der Dienst antwortet nicht." : err instanceof Error ? err.message : "Die Vorschau ist fehlgeschlagen.";
         setFehler([meldung]);
         setNetze([]);
+        setFertigRevision(revBeiStart);
         setStatus("fehler");
       }
     }, 350);
@@ -2476,8 +2489,8 @@ export function Ansicht3D({
 
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
-    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10, fehlerText: status === "fehler" ? fehler.join(" ") : undefined });
-  }, [status, gesamt, fehler, onStatusInfo]);
+    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision });
+  }, [status, gesamt, fehler, fertigRevision, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
   const messung: Messung | null = messPunkte.length === 2 ? messen(messPunkte[0].modell, messPunkte[1].modell) : null;
