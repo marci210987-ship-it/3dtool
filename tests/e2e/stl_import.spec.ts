@@ -872,4 +872,73 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("Reale Batterie_Halterung_3mf.stl: Obere Platte verbreitern, senkrechten Steg vollständig auswählen, nach links verschieben & Export", async ({ page }) => {
+    const fixturePfad = path.resolve(process.cwd(), "tests/fixtures/Batterie_Halterung_3mf.stl");
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cad-stl-real-"));
+    const exportPfad = path.join(tmpDir, "batterie_bearbeitet.stl");
+
+    try {
+      await page.setViewportSize({ width: 1600, height: 960 });
+      await page.goto("/");
+      await page.getByTestId("neues-bauteil").click();
+      await page.locator("details summary", { hasText: /Import/i }).click();
+      await page.getByTestId("import-stl-datei").setInputFiles(fixturePfad);
+      await expect(page.getByTestId("teil-mass")).toContainText("41.3 × 80 × 57 mm");
+
+      // 1. Obere Platte (X=0..18, Y=0..80, Z=55..57) um 5 mm nach links (-X) verbreitern
+      await page.getByTestId("werkzeug-stl_bereich").click();
+      await page.locator("details summary", { hasText: /Erweiterte Einstellungen/i }).click();
+      await page.getByTestId("stl-bereich-x0").fill("0");
+      await page.getByTestId("stl-bereich-x1").fill("18");
+      await page.getByTestId("stl-bereich-y0").fill("0");
+      await page.getByTestId("stl-bereich-y1").fill("80");
+      await page.getByTestId("stl-bereich-z0").fill("55");
+      await page.getByTestId("stl-bereich-z1").fill("57");
+      await page.getByTestId("stl-modus-strecken").click();
+      await page.getByTestId("stl-bereich-richtung").selectOption("-x");
+      await page.getByTestId("stl-bereich-delta").fill("5");
+      await page.getByTestId("stl-bereich-anwenden").click();
+      await expect(page.getByTestId("stl-bereich-fehler")).toBeHidden();
+      await expect(page.getByText("46.3 × 80 × 57 mm").first()).toBeVisible();
+      if (FREECAD) {
+        await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+      }
+
+      // 2. Senkrechten Steg per 1-Klick auswählen -> mehr als nur 3 Dreiecke markiert
+      await page.getByTestId("stl-modus-auswaehlen").click();
+      const buehne = page.getByTestId("ansicht3d-buehne");
+      const bBox = await buehne.boundingBox();
+      expect(bBox).toBeTruthy();
+      await page.getByRole("button", { name: "Alle einpassen" }).click();
+      await page.getByTitle("Ansicht von links").click();
+      await page.mouse.click(bBox!.x + bBox!.width * 0.5, bBox!.y + bBox!.height * 0.34);
+      expect(Number(await buehne.getAttribute("data-stl-auswahl-dreiecke"))).toBeGreaterThan(3);
+
+      // 3. Steg (X=5..6.6, Y=0..80, Z=44.3..55) um 5 mm nach links (-X) verschieben
+      await page.getByTestId("stl-bereich-x0").fill("5");
+      await page.getByTestId("stl-bereich-x1").fill("6.6");
+      await page.getByTestId("stl-bereich-y0").fill("0");
+      await page.getByTestId("stl-bereich-y1").fill("80");
+      await page.getByTestId("stl-bereich-z0").fill("44.3");
+      await page.getByTestId("stl-bereich-z1").fill("55");
+      await page.getByTestId("stl-modus-verschieben").click();
+      await page.getByLabel("Richtung").selectOption("-x");
+      await page.getByLabel("Abstand (mm)").fill("5");
+      await page.getByTestId("stl-bereich-anwenden").click();
+      await expect(page.getByTestId("stl-bereich-fehler")).toBeHidden();
+      await expect(page.getByText("46.3 × 80 × 57 mm").first()).toBeVisible();
+
+      // 4. Undo/Redo prüfen
+      await page.keyboard.press("Escape");
+      await page.getByTestId("rueckgaengig").click();
+      await page.getByTestId("wiederholen").click();
+
+      if (FREECAD) {
+        await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

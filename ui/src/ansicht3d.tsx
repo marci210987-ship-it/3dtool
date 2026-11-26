@@ -312,11 +312,36 @@ function findeFlaechenBereich(
     }
   }
 
+  let auswahlTris = [...besucht];
+  if (!stegBox && besucht.size <= 8 && achse && vor && wandDicke && wandDicke > 0.4) {
+    const ai = achse === "x" ? 0 : achse === "y" ? 1 : 2;
+    const expMin: [number, number, number] = [Math.max(0, minX), Math.max(0, minY), Math.max(0, minZ)];
+    const expMax: [number, number, number] = [maxX, maxY, maxZ];
+    if (vor > 0) expMin[ai] = Math.max(0, expMin[ai] - wandDicke);
+    else expMax[ai] = expMax[ai] + wandDicke;
+    const tol = 0.15;
+    const imSteg = new Set<number>(besucht);
+    for (let ti = 0; ti < triCount; ti++) {
+      const pts = lokalCache[ti];
+      const cx2 = (pts[0][0] + pts[1][0] + pts[2][0]) / 3;
+      const cy2 = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
+      const cz2 = (pts[0][2] + pts[1][2] + pts[2][2]) / 3;
+      if (
+        cx2 >= expMin[0] - tol && cx2 <= expMax[0] + tol &&
+        cy2 >= expMin[1] - tol && cy2 <= expMax[1] + tol &&
+        cz2 >= expMin[2] - tol && cz2 <= expMax[2] + tol
+      ) {
+        imSteg.add(ti);
+      }
+    }
+    if (imSteg.size > besucht.size) auswahlTris = [...imSteg];
+  }
+
   const r4 = (v: number) => Math.round(v * 10000) / 10000;
   return {
     min: [r4(Math.max(0, minX)), r4(Math.max(0, minY)), r4(Math.max(0, minZ))],
     max: [r4(maxX), r4(maxY), r4(maxZ)],
-    triIndices: [...besucht],
+    triIndices: auswahlTris,
     stegBox,
     stegTris,
   };

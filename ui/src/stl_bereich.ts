@@ -144,7 +144,74 @@ function hatFlaeche(a: [number, number, number], b: [number, number, number], c:
   const cx = uy * vz - uz * vy;
   const cy = uz * vx - ux * vz;
   const cz = ux * vy - uy * vx;
-  return cx * cx + cy * cy + cz * cz > 1e-10;
+  return cx * cx + cy * cy + cz * cz > 1e-16;
+}
+
+/**
+ * Vereinheitlicht Koordinaten auf exakte Float32-Werte pro punktKey, entfernt entartete
+ * Null-Kanten-Dreiecke sowie exakt entgegengesetzt orientierte Falt-Paare (Volumen 0),
+ * damit FreeCAD / Slicer das STL ohne offene oder nicht-mannigfaltige Kanten laden.
+ */
+function bereinigeFuerStlExport(dreiecke: Dreieck[]): Dreieck[] {
+  const kanonisch = new Map<string, [number, number, number]>();
+  const normPunkt = (p: [number, number, number]): [string, [number, number, number]] => {
+    const k = punktKey(p);
+    let cp = kanonisch.get(k);
+    if (!cp) {
+      cp = [Math.fround(p[0]), Math.fround(p[1]), Math.fround(p[2])];
+      kanonisch.set(k, cp);
+    }
+    return [k, cp];
+  };
+
+  const gefiltert: { d: Dreieck; sig: string; rot: string }[] = [];
+  for (const t of dreiecke) {
+    const [ka, a] = normPunkt(t.a);
+    const [kb, b] = normPunkt(t.b);
+    const [kc, c] = normPunkt(t.c);
+    if (ka === kb || kb === kc || kc === ka) continue;
+    if (!hatFlaeche(a, b, c)) continue;
+    const sig = [ka, kb, kc].sort().join("|");
+    const rot = `${ka}>${kb}>${kc}`;
+    gefiltert.push({ d: { a, b, c }, sig, rot });
+  }
+
+  // Exakte Gegen-Paare (gleiche 3 Vertices, umgekehrte Umlaufrichtung) paarweise entfernen
+  const aktiv = new Array<boolean>(gefiltert.length).fill(true);
+  const nachSig = new Map<string, number[]>();
+  for (let i = 0; i < gefiltert.length; i++) {
+    const { sig } = gefiltert[i];
+    const list = nachSig.get(sig) ?? [];
+    list.push(i);
+    nachSig.set(sig, list);
+  }
+  for (const idxs of nachSig.values()) {
+    if (idxs.length < 2) continue;
+    for (let i = 0; i < idxs.length; i++) {
+      const ia = idxs[i];
+      if (!aktiv[ia]) continue;
+      const [ka, kb, kc] = [punktKey(gefiltert[ia].d.a), punktKey(gefiltert[ia].d.b), punktKey(gefiltert[ia].d.c)];
+      const gegen1 = `${kb}>${ka}>${kc}`;
+      const gegen2 = `${ka}>${kc}>${kb}`;
+      const gegen3 = `${kc}>${kb}>${ka}`;
+      for (let j = i + 1; j < idxs.length; j++) {
+        const ib = idxs[j];
+        if (!aktiv[ib]) continue;
+        const r = gefiltert[ib].rot;
+        if (r === gegen1 || r === gegen2 || r === gegen3) {
+          aktiv[ia] = false;
+          aktiv[ib] = false;
+          break;
+        }
+      }
+    }
+  }
+
+  const out: Dreieck[] = [];
+  for (let i = 0; i < gefiltert.length; i++) {
+    if (aktiv[i]) out.push(gefiltert[i].d);
+  }
+  return out;
 }
 
 function ueberlapptBox(d: Dreieck, box: StlBereichBox): boolean {
@@ -208,8 +275,23 @@ export function stlBereichStrecken(
     throw new Error("Die Verkürzung ist größer als der ausgewählte Bereich.");
   }
 
-  const splitEbene = (boxRaw.min[ai] + boxRaw.max[ai]) / 2;
   const rohDreiecke = leseBinaerDreiecke(meshStl.stl_b64);
+  let meshMinAi = Infinity;
+  let meshMaxAi = -Infinity;
+  for (const d of rohDreiecke) {
+    for (const p of [d.a, d.b, d.c]) {
+      if (p[ai] < meshMinAi) meshMinAi = p[ai];
+      if (p[ai] > meshMaxAi) meshMaxAi = p[ai];
+    }
+  }
+  let splitEbene = (boxRaw.min[ai] + boxRaw.max[ai]) / 2;
+  if (deltaRaw > 0) {
+    if (richtung === -1 && boxRaw.min[ai] <= meshMinAi + 0.05) {
+      splitEbene = boxRaw.min[ai] + 0.05;
+    } else if (richtung === 1 && boxRaw.max[ai] >= meshMaxAi - 0.05) {
+      splitEbene = boxRaw.max[ai] - 0.05;
+    }
+  }
 
   // 1. Dreiecke, die den Zielbereich überlappen, an den 4 Quer-Ebenen sauber trennen,
   // und Dreiecke im Querschnitt zusätzlich an `splitEbene` teilen.
@@ -249,6 +331,8 @@ export function stlBereichStrecken(
   }
 
   const punktAufSegment = (p: [number, number, number], a: [number, number, number], b: [number, number, number]): boolean => {
+    const kp = punktKey(p);
+    if (kp === punktKey(a) || kp === punktKey(b)) return false;
     const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
     const apx = p[0] - a[0], apy = p[1] - a[1], apz = p[2] - a[2];
     const ab2 = abx * abx + aby * aby + abz * abz;
@@ -256,14 +340,17 @@ export function stlBereichStrecken(
     const t = (apx * abx + apy * aby + apz * abz) / ab2;
     if (t <= 1e-4 || t >= 1 - 1e-4) return false;
     const dx = apx - t * abx, dy = apy - t * aby, dz = apz - t * abz;
-    return dx * dx + dy * dy + dz * dz < 1e-6;
+    return dx * dx + dy * dy + dz * dz < 1e-10;
   };
 
-  // 2. Partitionieren in bewegt (M) und unbewegt (U) und alle Grenz-Kanten wasserdicht schließen
+  // T-Junctions an Schnittkanten vor dem Partitionieren auflösen
+  loeseTJunctions(arbeitsDreiecke);
+
+  // 2. Partitionieren in bewegt (M) und unbewegt (U) und alle Grenz-Kanten von M wasserdicht schließen
   const versatz = richtung * deltaRaw;
   const bewegt: Dreieck[] = [];
   const unbewegt: Dreieck[] = [];
-  const unbewegtKanten = new Set<string>();
+  const bewegtKantenCount = new Map<string, number>();
 
   for (const d of arbeitsDreiecke) {
     const imBereich = ueberlapptBox(d, boxRaw) && mitteImQuerschnitt(d, boxRaw, ai);
@@ -271,15 +358,17 @@ export function stlBereichStrecken(
     const sollBewegen = imBereich && (richtung === 1 ? m >= splitEbene - EPS : m <= splitEbene + EPS);
     if (sollBewegen) {
       bewegt.push(d);
+      for (const [u, v] of [[d.a, d.b], [d.b, d.c], [d.c, d.a]] as const) {
+        const k = kanteKey(u, v);
+        bewegtKantenCount.set(k, (bewegtKantenCount.get(k) ?? 0) + 1);
+      }
     } else {
       unbewegt.push(d);
-      unbewegtKanten.add(kanteKey(d.a, d.b));
-      unbewegtKanten.add(kanteKey(d.b, d.c));
-      unbewegtKanten.add(kanteKey(d.c, d.a));
     }
   }
 
   const ergebnis: Dreieck[] = [...unbewegt];
+  const gebrueckt = new Map<string, number>();
   for (const d of bewegt) {
     ergebnis.push({
       a: punktVerschieben(d.a, ai, versatz),
@@ -292,7 +381,12 @@ export function stlBereichStrecken(
       [d.c, d.a],
     ];
     for (const [p1, p2] of kanten) {
-      if (unbewegtKanten.has(kanteKey(p2, p1))) {
+      const ek = kanteKey(p1, p2);
+      const vorCount = bewegtKantenCount.get(ek) ?? 0;
+      const rueckCount = bewegtKantenCount.get(kanteKey(p2, p1)) ?? 0;
+      const schon = gebrueckt.get(ek) ?? 0;
+      if (vorCount - rueckCount > schon) {
+        gebrueckt.set(ek, schon + 1);
         const s1 = punktVerschieben(p1, ai, versatz);
         const s2 = punktVerschieben(p2, ai, versatz);
         if (hatFlaeche(p1, p2, s2)) ergebnis.push({ a: p1, b: p2, c: s2 });
@@ -302,7 +396,7 @@ export function stlBereichStrecken(
   }
 
   // 3. T-Junctions an offenen Kanten auflösen, damit alle Kanten exakt paarweise geschlossen sind
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     const kantenCounts = new Map<string, number>();
     const kantenPunkte = new Map<string, [[number, number, number], [number, number, number]]>();
     for (const d of ergebnis) {
@@ -352,12 +446,12 @@ export function stlBereichStrecken(
       naechsteErgebnis.push(...liste);
     }
     ergebnis.length = 0;
-    ergebnis.push(...naechsteErgebnis);
-    if (!geaendert) break;
+    for (const t of naechsteErgebnis) ergebnis.push(t);
+    if (!geaendert || ergebnis.length > 50000) break;
   }
 
   // 4. Als normalisiertes binäres STL neu verpacken und Skalierung beibehalten
-  const buf = schreibeBinaerStlBuffer(ergebnis);
+  const buf = schreibeBinaerStlBuffer(bereinigeFuerStlExport(ergebnis));
   const neuStl = leseStlBuffer(buf, meshStl.dateiname ?? "modell.stl");
   neuStl.skala = [...sk] as [number, number, number];
 
@@ -461,8 +555,10 @@ function schneideDreieckeAnBox(dreiecke: Dreieck[], box: StlBereichBox): Dreieck
   return out;
 }
 
-function loeseTJunctions(ergebnis: Dreieck[]): void {
+function loeseTJunctions(ergebnis: Dreieck[], maxPasses = 3): void {
   const punktAufSegment = (p: [number, number, number], a: [number, number, number], b: [number, number, number]): boolean => {
+    const kp = punktKey(p);
+    if (kp === punktKey(a) || kp === punktKey(b)) return false;
     const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
     const apx = p[0] - a[0], apy = p[1] - a[1], apz = p[2] - a[2];
     const ab2 = abx * abx + aby * aby + abz * abz;
@@ -470,9 +566,9 @@ function loeseTJunctions(ergebnis: Dreieck[]): void {
     const t = (apx * abx + apy * aby + apz * abz) / ab2;
     if (t <= 1e-4 || t >= 1 - 1e-4) return false;
     const dx = apx - t * abx, dy = apy - t * aby, dz = apz - t * abz;
-    return dx * dx + dy * dy + dz * dz < 1e-6;
+    return dx * dx + dy * dy + dz * dz < 1e-10;
   };
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < maxPasses; pass++) {
     const kantenCounts = new Map<string, number>();
     const kantenPunkte = new Map<string, [[number, number, number], [number, number, number]]>();
     for (const d of ergebnis) {
@@ -522,8 +618,8 @@ function loeseTJunctions(ergebnis: Dreieck[]): void {
       naechsteErgebnis.push(...liste);
     }
     ergebnis.length = 0;
-    ergebnis.push(...naechsteErgebnis);
-    if (!geaendert) break;
+    for (const t of naechsteErgebnis) ergebnis.push(t);
+    if (!geaendert || ergebnis.length > 50000) break;
   }
 }
 
@@ -550,7 +646,7 @@ function punktInPolygon2D(px: number, py: number, poly: [number, number][]): boo
 function triangulierePolygon3D(
   loop: [number, number, number][],
   pa: number,
-  normalSign: 1 | -1,
+  normalSign?: 1 | -1,
 ): Dreieck[] {
   if (loop.length < 3) return [];
   const uAx = (pa + 1) % 3;
@@ -562,10 +658,11 @@ function triangulierePolygon3D(
     const b = pts2d[(i + 1) % pts2d.length];
     area2 += a[0] * b[1] - b[0] * a[1];
   }
+  const effSign: 1 | -1 = normalSign ?? (area2 >= 0 ? 1 : -1);
   // In rechtshändigem System (uAx, vAx, pa) entspricht positive 2D-Fläche der Normalen +pa
   const ring = [...loop];
   const ring2d = [...pts2d];
-  if ((area2 >= 0 ? 1 : -1) !== normalSign) {
+  if ((area2 >= 0 ? 1 : -1) !== effSign) {
     ring.reverse();
     ring2d.reverse();
   }
@@ -580,13 +677,15 @@ function triangulierePolygon3D(
       const i2 = idx[(i + 1) % idx.length];
       const a = ring2d[i0], b = ring2d[i1], c = ring2d[i2];
       const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-      if (cross * normalSign <= 1e-9) continue;
+      if (cross * effSign < -1e-9) continue;
       let punktDrin = false;
-      for (const k of idx) {
-        if (k === i0 || k === i1 || k === i2) continue;
-        if (punktInPolygon2D(ring2d[k][0], ring2d[k][1], [a, b, c])) {
-          punktDrin = true;
-          break;
+      if (cross * effSign > 1e-9) {
+        for (const k of idx) {
+          if (k === i0 || k === i1 || k === i2) continue;
+          if (punktInPolygon2D(ring2d[k][0], ring2d[k][1], [a, b, c])) {
+            punktDrin = true;
+            break;
+          }
         }
       }
       if (!punktDrin) {
@@ -602,6 +701,18 @@ function triangulierePolygon3D(
   }
   if (idx.length === 3 && hatFlaeche(ring[idx[0]], ring[idx[1]], ring[idx[2]])) {
     tris.push({ a: ring[idx[0]], b: ring[idx[1]], c: ring[idx[2]] });
+  } else if (idx.length > 3) {
+    // Fallback bei nicht-ebenen / verrundeten 3D-Schleifen: Fächer-Triangulierung zum Schwerpunkt,
+    // damit alle Randkanten exakt paarweise geschlossen bleiben.
+    const cx = idx.reduce((s, k) => s + ring[k][0], 0) / idx.length;
+    const cy = idx.reduce((s, k) => s + ring[k][1], 0) / idx.length;
+    const cz = idx.reduce((s, k) => s + ring[k][2], 0) / idx.length;
+    const c: [number, number, number] = [cx, cy, cz];
+    for (let i = 0; i < idx.length; i++) {
+      const a = ring[idx[i]];
+      const b = ring[idx[(i + 1) % idx.length]];
+      if (hatFlaeche(a, b, c)) tris.push({ a, b, c });
+    }
   }
   return tris;
 }
@@ -700,6 +811,7 @@ export function stlBereichVerschieben(
   }
 
   const geschnitten = schneideDreieckeAnBox(rohDreiecke, boxRaw);
+  loeseTJunctions(geschnitten);
   const bewegt: Dreieck[] = [];
   let unbewegt: Dreieck[] = [];
   for (const d of geschnitten) {
@@ -710,12 +822,13 @@ export function stlBereichVerschieben(
     throw new Error("Im ausgewählten Bereich wurde keine verschiebbare Geometrie gefunden.");
   }
 
-  // Grenz-Kanten zwischen bewegtem Steg (R) und Restkörper (B) finden
-  const bKanten = new Set<string>();
-  for (const d of unbewegt) {
-    bKanten.add(kanteKey(d.a, d.b));
-    bKanten.add(kanteKey(d.b, d.c));
-    bKanten.add(kanteKey(d.c, d.a));
+  // Grenz-Kanten von R (alle gerichteten Kanten von R ohne Gegenkante in R) ermitteln
+  const rKantenCount = new Map<string, number>();
+  for (const d of bewegt) {
+    for (const [u, v] of [[d.a, d.b], [d.b, d.c], [d.c, d.a]] as const) {
+      const k = kanteKey(u, v);
+      rKantenCount.set(k, (rKantenCount.get(k) ?? 0) + 1);
+    }
   }
   const grenzKanten: [[number, number, number], [number, number, number]][] = [];
   for (const d of bewegt) {
@@ -725,7 +838,9 @@ export function stlBereichVerschieben(
       [d.c, d.a],
     ];
     for (const [u, v] of kanten) {
-      if (bKanten.has(kanteKey(v, u))) grenzKanten.push([u, v]);
+      const vorCnt = rKantenCount.get(kanteKey(u, v)) ?? 0;
+      const rueckCnt = rKantenCount.get(kanteKey(v, u)) ?? 0;
+      if (vorCnt > rueckCnt) grenzKanten.push([u, v]);
     }
   }
 
@@ -751,94 +866,144 @@ export function stlBereichVerschieben(
     }
     kandidaten.sort((a, b) => {
       if (b.treffer !== a.treffer) return b.treffer - a.treffer;
-      // Bei Gleichstand Ebenen parallel zur Bewegungsrichtung bevorzugen
       if (a.pa !== ai && b.pa === ai) return -1;
       if (a.pa === ai && b.pa !== ai) return 1;
       return 0;
     });
 
     const gruppen = new Map<string, { pa: number; ebene: number; kanten: [[number, number, number], [number, number, number]][] }>();
+    let alleInEbenen = true;
     for (const [u, v] of grenzKanten) {
       const match = kandidaten.find((k) => Math.abs(u[k.pa] - k.ebene) < PLANE_EPS && Math.abs(v[k.pa] - k.ebene) < PLANE_EPS);
       if (!match) {
-        throw new Error("Der ausgewählte Steg ist nicht eindeutig ebenenbegrenzt mit dem Grundkörper verbunden und kann nicht sicher verschoben werden.");
+        alleInEbenen = false;
+        break;
       }
       const g = gruppen.get(match.gk) ?? { pa: match.pa, ebene: match.ebene, kanten: [] };
       g.kanten.push([u, v]);
       gruppen.set(match.gk, g);
     }
 
-    for (const g of gruppen.values()) {
-      const loops = extrahiereSchleifen(g.kanten);
+    // Auch wenn alle Kanten auf Box-Ebenen liegen, aber durch Aufteilung auf mehrere Gruppen
+    // keine geschlossenen Einzelschleifen entstehen, auf gemeinsamen 3D-Randloop zurückfallen.
+    const gruppenLoops = new Map<string, [number, number, number][][]>();
+    if (alleInEbenen) {
+      for (const [gk, g] of gruppen) {
+        const ls = extrahiereSchleifen(g.kanten);
+        if (ls.length === 0) {
+          alleInEbenen = false;
+          break;
+        }
+        gruppenLoops.set(gk, ls);
+      }
+    }
+
+    if (!alleInEbenen) {
+      // Fall für Stege mit Rundungen / Fasen an der Anschlussstelle:
+      // Alle Grenzkanten gemeinsam zu geschlossenen 3D-Randloops verbinden
+      const loops = extrahiereSchleifen(grenzKanten);
       if (loops.length === 0) {
         throw new Error("Die Anschlusskanten des Stegs konnten nicht eindeutig geschlossen werden.");
       }
-      const normalZuBewegt: 1 | -1 = Math.abs(g.ebene - boxRaw.min[g.pa]) < PLANE_EPS ? 1 : -1;
-      if (g.pa === ai) {
-        // Anschluss senkrecht zur Bewegungsrichtung (z. B. Steg in einer Ecke):
-        // Nur zulässig, wenn der Steg zusätzlich auf einer parallelen Fläche aufliegt (nicht frei in der Luft schwebt)
-        // und von der Wand weg bewegt wird (versatzRaw * normalZuBewegt > 0).
-        const hatParalleleAuflage = [...gruppen.values()].some((og) => og.pa !== ai);
-        if (!hatParalleleAuflage) {
-          throw new Error("Der ausgewählte Steg würde sich vollständig von der Wand ablösen.");
+      for (const loop of loops) {
+        let bestPa = (ai + 2) % 3;
+        let bestSpan = Infinity;
+        for (let pa = 0; pa < 3; pa++) {
+          if (pa === ai) continue;
+          const vals = loop.map((p) => p[pa]);
+          const sp = Math.max(...vals) - Math.min(...vals);
+          if (sp < bestSpan) {
+            bestSpan = sp;
+            bestPa = pa;
+          }
         }
-        if (versatzRaw * normalZuBewegt < 0) {
-          throw new Error("Der ausgewählte Steg würde in die angrenzende Wand hineingeschoben werden.");
+        // Alte Öffnung in B exakt entlang loop-Orientierung schließen und verschobenen Steg R sauber kappen
+        unbewegt.push(...triangulierePolygon3D(loop, bestPa));
+        const movedLoop = loop.map((p) => punktVerschieben(p, ai, versatzRaw));
+        extraKappen.push(...triangulierePolygon3D([...movedLoop].reverse(), bestPa));
+      }
+    } else {
+      for (const [gk, g] of gruppen) {
+        const loops = gruppenLoops.get(gk) ?? extrahiereSchleifen(g.kanten);
+        if (loops.length === 0) {
+          throw new Error("Die Anschlusskanten des Stegs konnten nicht eindeutig geschlossen werden.");
+        }
+        const normalZuBewegt: 1 | -1 = Math.abs(g.ebene - boxRaw.min[g.pa]) < PLANE_EPS ? 1 : -1;
+        if (g.pa === ai) {
+          const hatParalleleAuflage = [...gruppen.values()].some((og) => og.pa !== ai);
+          if (!hatParalleleAuflage) {
+            throw new Error("Der ausgewählte Steg würde sich vollständig von der Wand ablösen.");
+          }
+          if (versatzRaw * normalZuBewegt < 0) {
+            throw new Error("Der ausgewählte Steg würde in die angrenzende Wand hineingeschoben werden.");
+          }
+          for (const loop of loops) {
+            unbewegt.push(...triangulierePolygon3D(loop, g.pa, normalZuBewegt));
+            const movedLoop = loop.map((p) => punktVerschieben(p, ai, versatzRaw));
+            extraKappen.push(...triangulierePolygon3D(movedLoop, g.pa, (normalZuBewegt * -1) as 1 | -1));
+          }
+          continue;
         }
         for (const loop of loops) {
-          unbewegt.push(...triangulierePolygon3D(loop, g.pa, normalZuBewegt));
+          // 1. Altes Loch im Restkörper B schließen
+          const altKappe = triangulierePolygon3D(loop, g.pa, normalZuBewegt);
+          unbewegt.push(...altKappe);
+
+          // 2. Neues Loch an der Zielposition in B öffnen (falls B dort eine koplanare Fläche hat)
+          const uAx = (g.pa + 1) % 3;
+          const vAx = (g.pa + 2) % 3;
           const movedLoop = loop.map((p) => punktVerschieben(p, ai, versatzRaw));
-          extraKappen.push(...triangulierePolygon3D(movedLoop, g.pa, (normalZuBewegt * -1) as 1 | -1));
-        }
-        continue;
-      }
-      for (const loop of loops) {
-        // 1. Altes Loch im Restkörper B schließen
-        const altKappe = triangulierePolygon3D(loop, g.pa, normalZuBewegt);
-        unbewegt.push(...altKappe);
+          const movedPoly2d: [number, number][] = movedLoop.map((p) => [p[uAx], p[vAx]]);
 
-        // 2. Neues Loch an der Zielposition in B öffnen (falls B dort eine koplanare Fläche hat)
-        const uAx = (g.pa + 1) % 3;
-        const vAx = (g.pa + 2) % 3;
-        const movedLoop = loop.map((p) => punktVerschieben(p, ai, versatzRaw));
-        const movedPoly2d: [number, number][] = movedLoop.map((p) => [p[uAx], p[vAx]]);
-
-        // Koplanare Flächen von B auf Ebene coord[g.pa] = g.ebene an boxMoved schneiden
-        const geschnitteneB: Dreieck[] = [];
-        let hatBImZiel = false;
-        for (const bd of unbewegt) {
-          const aufEbene =
-            Math.abs(bd.a[g.pa] - g.ebene) < EPS &&
-            Math.abs(bd.b[g.pa] - g.ebene) < EPS &&
-            Math.abs(bd.c[g.pa] - g.ebene) < EPS &&
-            dreieckNormale(bd)[g.pa] * normalZuBewegt > 0.5;
-          if (!aufEbene || !ueberlapptBox(bd, boxMoved)) {
-            geschnitteneB.push(bd);
-            continue;
-          }
-          let stuecke: Dreieck[] = [bd];
-          for (const oa of [uAx, vAx]) {
-            for (const eb of [boxMoved.min[oa], boxMoved.max[oa]]) {
-              const naechste: Dreieck[] = [];
-              for (const s of stuecke) naechste.push(...teileDreieckAnEbene(s, oa, eb));
-              stuecke = naechste;
+          // Koplanare Flächen von B auf Ebene coord[g.pa] = g.ebene an boxMoved schneiden
+          const geschnitteneB: Dreieck[] = [];
+          const geloeschteB: Dreieck[] = [];
+          for (const bd of unbewegt) {
+            const aufEbene =
+              Math.abs(bd.a[g.pa] - g.ebene) < 0.002 &&
+              Math.abs(bd.b[g.pa] - g.ebene) < 0.002 &&
+              Math.abs(bd.c[g.pa] - g.ebene) < 0.002 &&
+              dreieckNormale(bd)[g.pa] * normalZuBewegt > 0.5;
+            if (!aufEbene || !ueberlapptBox(bd, boxMoved)) {
+              geschnitteneB.push(bd);
+              continue;
+            }
+            let stuecke: Dreieck[] = [bd];
+            for (const oa of [uAx, vAx]) {
+              for (const eb of [boxMoved.min[oa], boxMoved.max[oa]]) {
+                const naechste: Dreieck[] = [];
+                for (const s of stuecke) naechste.push(...teileDreieckAnEbene(s, oa, eb));
+                stuecke = naechste;
+              }
+            }
+            for (const s of stuecke) {
+              if (!hatFlaeche(s.a, s.b, s.c)) continue;
+              const c = zentroid(s);
+              if (punktInPolygon2D(c[uAx], c[vAx], movedPoly2d)) {
+                geloeschteB.push(s);
+              } else {
+                geschnitteneB.push(s);
+              }
             }
           }
-          for (const s of stuecke) {
-            if (!hatFlaeche(s.a, s.b, s.c)) continue;
-            const c = zentroid(s);
-            if (punktInPolygon2D(c[uAx], c[vAx], movedPoly2d)) {
-              hatBImZiel = true;
-            } else {
-              geschnitteneB.push(s);
-            }
+          // Prüfen, ob das gestanzte Loch in B exakt die neue Kante schließt; falls B die Zielposition
+          // wegen Rundungen nicht vollständig abdeckt, beide Körper sauber geschlossen halten.
+          const probeArr = [
+            ...geschnitteneB,
+            ...bewegt.map((d) => ({
+              a: punktVerschieben(d.a, ai, versatzRaw),
+              b: punktVerschieben(d.b, ai, versatzRaw),
+              c: punktVerschieben(d.c, ai, versatzRaw),
+            })),
+          ];
+          loeseTJunctions(probeArr, 6);
+          const testProbe = pruefeDreieckeWasserdicht(probeArr);
+          if (geloeschteB.length > 0 && testProbe.ok) {
+            unbewegt = geschnitteneB;
+          } else {
+            const neuKappe = triangulierePolygon3D(movedLoop, g.pa, (normalZuBewegt * -1) as 1 | -1);
+            extraKappen.push(...neuKappe);
           }
-        }
-        unbewegt = geschnitteneB;
-        if (!hatBImZiel) {
-          // Steg ragt frei über die Kante hinaus -> eigene Unterseite schließen
-          const neuKappe = triangulierePolygon3D(movedLoop, g.pa, (normalZuBewegt * -1) as 1 | -1);
-          extraKappen.push(...neuKappe);
         }
       }
     }
@@ -850,8 +1015,17 @@ export function stlBereichVerschieben(
     c: punktVerschieben(d.c, ai, versatzRaw),
   }));
 
-  const ergebnis: Dreieck[] = [...unbewegt, ...bewegtVerschoben, ...extraKappen];
-  loeseTJunctions(ergebnis);
+  let ergebnis: Dreieck[];
+  if (extraKappen.length > 0) {
+    const shell1 = [...unbewegt];
+    const shell2 = [...bewegtVerschoben, ...extraKappen];
+    loeseTJunctions(shell1, 12);
+    loeseTJunctions(shell2, 12);
+    ergebnis = [...shell1, ...shell2];
+  } else {
+    ergebnis = [...unbewegt, ...bewegtVerschoben];
+    loeseTJunctions(ergebnis, 12);
+  }
 
   const pruefung = pruefeDreieckeWasserdicht(ergebnis);
   if (!pruefung.ok) {
@@ -867,7 +1041,7 @@ export function stlBereichVerschieben(
     }
   }
 
-  const buf = schreibeBinaerStlBuffer(ergebnis);
+  const buf = schreibeBinaerStlBuffer(bereinigeFuerStlExport(ergebnis));
   const neuStl = leseStlBuffer(buf, meshStl.dateiname ?? "modell.stl");
   neuStl.skala = [...sk] as [number, number, number];
 

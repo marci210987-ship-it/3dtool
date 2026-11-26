@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+// @ts-expect-error -- Node built-in used by Vitest fixture test
+import fs from "node:fs";
+// @ts-expect-error -- Node built-in used by Vitest fixture test
+import path from "node:path";
 import { leseStlBuffer } from "./stl_import";
 import { pruefeDreieckeWasserdicht, stlBereichStrecken, stlBereichVerschieben } from "./stl_bereich";
 
@@ -355,5 +359,47 @@ describe("stlBereichVerschieben", () => {
       .flatMap((d) => [d.a[0], d.b[0], d.c[0]]);
     expect(Math.min(...stegXs)).toBeCloseTo(0, 3);
     expect(Math.max(...stegXs)).toBeCloseTo(3, 3);
+  });
+
+  it("Reale Batterie_Halterung_3mf.stl: Obere Platte um 5 mm nach links verbreitern und senkrechten Steg um 5 mm nach links verschieben", () => {
+    // @ts-expect-error -- process available in Vitest Node environment
+    const stlPfad = path.resolve(process.cwd(), "tests/fixtures/Batterie_Halterung_3mf.stl");
+    const buf = fs.readFileSync(stlPfad);
+    const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    const stl0 = leseStlBuffer(ab, "Batterie_Halterung_3mf.stl");
+    expect(pruefeStlWasserdicht(stl0.stl_b64).ok).toBe(true);
+
+    // 1. Obere Platte (X=0..18, Y=0..80, Z=55..57) um 5 mm nach links (-X) verbreitern
+    const gestreckt = stlBereichStrecken(stl0, { min: [0, 0, 55], max: [18, 80, 57] }, "x", -1, 5);
+    expect(gestreckt.meshStl.bbox_mm[3]).toBeCloseTo(46.3, 2);
+    const wCheck1 = pruefeStlWasserdicht(gestreckt.meshStl.stl_b64);
+    expect(wCheck1.ok).toBe(true);
+    expect(wCheck1.offeneKanten).toBe(0);
+
+    // 2. Senkrechten Steg (X=5..6.6, Y=0..80, Z=44.3..55) um 5 mm nach links (-X) verschieben -> bündig bei X=0..1.6
+    const verschoben = stlBereichVerschieben(
+      gestreckt.meshStl,
+      { min: [5, 0, 44.3], max: [6.6, 80, 55] },
+      "x",
+      -5,
+    );
+    const check = pruefeStlWasserdicht(verschoben.meshStl.stl_b64);
+    expect(check.ok).toBe(true);
+    expect(check.offeneKanten).toBe(0);
+    expect(verschoben.meshStl.bbox_mm[3]).toBeCloseTo(46.3, 2);
+    expect(verschoben.meshStl.bbox_mm[4]).toBeCloseTo(80, 2);
+    expect(verschoben.meshStl.bbox_mm[5]).toBeCloseTo(57, 2);
+
+    // Steg liegt nach dem Verschieben bündig an der neuen linken Außenkante (X=0..1.6 mm)
+    const stegXs = check.dreiecke
+      .filter((d) => {
+        const cz = (d.a[2] + d.b[2] + d.c[2]) / 3;
+        const cx = (d.a[0] + d.b[0] + d.c[0]) / 3;
+        return cz >= 44.3 && cz < 54 && cx < 5;
+      })
+      .flatMap((d) => [d.a[0], d.b[0], d.c[0]]);
+    expect(stegXs.length).toBeGreaterThan(0);
+    expect(Math.min(...stegXs)).toBeCloseTo(0, 2);
+    expect(Math.max(...stegXs)).toBeCloseTo(1.6, 2);
   });
 });
