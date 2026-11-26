@@ -7,7 +7,8 @@ import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
-import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, meshStlBox, MIN_MM, type Eigenteil, type Form, type MassFeld } from "./zeichnen";
+import { berechneSnap3D, snapToleranzMm, type Achse3D, type Box3D } from "./snap3d";
+import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type Form, type MassFeld } from "./zeichnen";
 
 export interface Netz {
   teil: string;
@@ -478,6 +479,7 @@ export function Ansicht3D({
     vorschauGruppe: THREE.Group;
     stlBereichGruppe: THREE.Group;
     formHandleGruppe: THREE.Group;
+    snapGruppe: THREE.Group;
     ebene: THREE.Plane;
     zeichnen: () => void;
   } | null>(null);
@@ -526,6 +528,10 @@ export function Ansicht3D({
   onFormMasseCancelRef.current = onFormMasseCancel;
   const rasterRef = useRef(raster);
   rasterRef.current = raster;
+  const fangAnRef = useRef(fangAn);
+  fangAnRef.current = fangAn;
+  const auswahlZieleRef = useRef(auswahlZiele);
+  auswahlZieleRef.current = auswahlZiele;
   const onZielWaehlenRef = useRef(onZielWaehlen);
   onZielWaehlenRef.current = onZielWaehlen;
   const onZieleVerschiebenRef = useRef(onZieleVerschieben);
@@ -635,6 +641,9 @@ export function Ansicht3D({
     const formHandleGruppe = new THREE.Group();
     formHandleGruppe.rotation.x = -Math.PI / 2;
     scene.add(formHandleGruppe);
+    const snapGruppe = new THREE.Group();
+    snapGruppe.rotation.x = -Math.PI / 2;
+    scene.add(snapGruppe);
     const transformAnker = new THREE.Group();
     transformAnker.rotation.x = -Math.PI / 2;
     scene.add(transformAnker);
@@ -658,6 +667,10 @@ export function Ansicht3D({
     let dragStartPos = new THREE.Vector3();
     let dragStartQuat = new THREE.Quaternion();
     let dragBaseAnker = new THREE.Vector3();
+    let dragBewegteBox: Box3D | null = null;
+    let dragAndereBoxen: Array<{ name?: string; box: Box3D }> = [];
+    let vorherSnap: Partial<Record<Achse3D, number>> = {};
+    let aktSnapDelta = { dx: 0, dy: 0, dz: 0 };
     const weltYGrad = (von: THREE.Quaternion, bis: THREE.Quaternion): number => {
       const v0 = new THREE.Vector3(1, 0, 0).applyQuaternion(von);
       const v1 = new THREE.Vector3(1, 0, 0).applyQuaternion(bis);
@@ -677,16 +690,35 @@ export function Ansicht3D({
         dragStartPos.copy(transformAnker.position);
         dragStartQuat.copy(transformAnker.quaternion);
         dragBaseAnker.copy(transformAnker.position);
+        vorherSnap = {};
+        aktSnapDelta = { dx: 0, dy: 0, dz: 0 };
+        dragBewegteBox = null;
+        dragAndereBoxen = [];
+        try {
+          const rohBox = host.current?.dataset.auswahlBox;
+          if (rohBox) {
+            const parsed = JSON.parse(rohBox) as { min: [number, number, number]; max: [number, number, number] };
+            dragBewegteBox = [...parsed.min, ...parsed.max] as Box3D;
+          }
+        } catch {
+          dragBewegteBox = null;
+        }
+        const zieleIds = new Set((auswahlZieleRef.current ?? []).map((z) => z.teilId));
+        if (zieleIds.size === 0 && aktivTeilIdRef.current) zieleIds.add(aktivTeilIdRef.current);
+        for (const t of teileRef.current ?? []) {
+          if (t.sichtbar === false || zieleIds.has(t.id)) continue;
+          const wb = teilWeltBox(t);
+          if (wb) dragAndereBoxen.push({ name: t.name, box: wb });
+        }
       } else {
         window.setTimeout(() => { gizmoWarAktivRef.current = false; }, 0);
         auswahlGruppe.position.set(0, 0, 0);
         auswahlGruppe.rotation.set(-Math.PI / 2, 0, 0);
+        disposeGroup(snapGruppe);
         setTransformInfo("");
         const modusAktuell = interaktionRef.current;
         if (modusAktuell === "verschieben") {
-          const dx = bereinigen(transformAnker.position.x - dragStartPos.x);
-          const dy = bereinigen(-(transformAnker.position.z - dragStartPos.z));
-          const dz = bereinigen(transformAnker.position.y - dragStartPos.y);
+          const { dx, dy, dz } = aktSnapDelta;
           if (dx !== 0 || dy !== 0 || dz !== 0) {
             if (onZieleVerschiebenRef.current) {
               onZieleVerschiebenRef.current(dx, dy, dz);
@@ -709,20 +741,58 @@ export function Ansicht3D({
     });
     transformControls.addEventListener("objectChange", () => {
       if (!transformZiehenRef.current) return;
-      const dx = bereinigen(transformAnker.position.x - dragBaseAnker.x);
-      const dy = bereinigen(-(transformAnker.position.z - dragBaseAnker.z));
-      const dz = bereinigen(transformAnker.position.y - dragBaseAnker.y);
+      const rohDx = bereinigen(transformAnker.position.x - dragBaseAnker.x);
+      const rohDy = bereinigen(-(transformAnker.position.z - dragBaseAnker.z));
+      const rohDz = bereinigen(transformAnker.position.y - dragBaseAnker.y);
       const idx = auswahlRef.current;
       const f = idx !== null ? formenRef.current?.[idx] : undefined;
       if (interaktionRef.current === "verschieben") {
+        const snap = dragBewegteBox
+          ? berechneSnap3D(dragBewegteBox, [rohDx, rohDy, rohDz], dragAndereBoxen, {
+              fangAn: fangAnRef.current,
+              raster: rasterRef.current,
+              toleranzMm: snapToleranzMm(camera.position.distanceTo(transformAnker.position), rasterRef.current),
+              vorher: vorherSnap,
+            })
+          : { dx: rohDx, dy: rohDy, dz: rohDz, aktiv: [] };
+        const { dx, dy, dz } = snap;
+        aktSnapDelta = { dx, dy, dz };
+        vorherSnap = {};
+        disposeGroup(snapGruppe);
+        const snapLabels: string[] = [];
+        for (const a of snap.aktiv) {
+          if (a.typ === "kante" || a.typ === "mitte") {
+            vorherSnap[a.achse] = a.wert;
+            snapLabels.push(`${a.typ === "mitte" ? "Mitte" : "Kante"} ${a.achse.toUpperCase()} = ${a.wert} mm`);
+            if (dragBewegteBox && a.quelleBox) {
+              const b = dragBewegteBox;
+              const q = a.quelleBox;
+              const mx = (b[0] + b[3]) / 2 + dx;
+              const my = (b[1] + b[4]) / 2 + dy;
+              const mz = (b[2] + b[5]) / 2 + dz;
+              const qx = (q[0] + q[3]) / 2;
+              const qy = (q[1] + q[4]) / 2;
+              const qz = (q[2] + q[5]) / 2;
+              const p1 = new THREE.Vector3(a.achse === "x" ? a.wert : mx, a.achse === "y" ? a.wert : my, a.achse === "z" ? a.wert : mz);
+              const p2 = new THREE.Vector3(a.achse === "x" ? a.wert : qx, a.achse === "y" ? a.wert : qy, a.achse === "z" ? a.wert : qz);
+              const linie = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([p1, p2]),
+                new THREE.LineBasicMaterial({ color: a.typ === "mitte" ? 0xf59e0b : 0x00e0d6, depthTest: false }),
+              );
+              linie.renderOrder = 12;
+              snapGruppe.add(linie);
+            }
+          }
+        }
         auswahlGruppe.position.set(dx, dz, -dy);
+        const snapSuffix = snapLabels.length > 0 ? ` · Eingerastet: ${snapLabels.join(", ")}` : "";
         if (f && "x" in f && typeof f.x === "number" && typeof f.y === "number") {
           const nx = bereinigen(f.x + dx);
           const ny = bereinigen(f.y + dy);
           const nz = bereinigen(Math.max(0, (f.z_mm ?? 0) + dz));
-          setTransformInfo(`X ${nx} · Y ${ny} · Z ${nz} mm (Δ ${dx >= 0 ? "+" : ""}${dx}, ${dy >= 0 ? "+" : ""}${dy}, ${dz >= 0 ? "+" : ""}${dz})`);
+          setTransformInfo(`X ${nx} · Y ${ny} · Z ${nz} mm (Δ ${dx >= 0 ? "+" : ""}${dx}, ${dy >= 0 ? "+" : ""}${dy}, ${dz >= 0 ? "+" : ""}${dz})${snapSuffix}`);
         } else {
-          setTransformInfo(`ΔX ${dx} · ΔY ${dy} · ΔZ ${dz} mm`);
+          setTransformInfo(`ΔX ${dx} · ΔY ${dy} · ΔZ ${dz} mm${snapSuffix}`);
         }
       } else if (interaktionRef.current === "drehen") {
         const dGrad = weltYGrad(dragStartQuat, transformAnker.quaternion);
@@ -730,7 +800,7 @@ export function Ansicht3D({
       }
     });
 
-    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, formHandleGruppe, ebene, zeichnen };
+    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, formHandleGruppe, snapGruppe, ebene, zeichnen };
     const groesseAnpassen = () => {
       const b = el.clientWidth;
       const h = el.clientHeight;
@@ -1067,7 +1137,7 @@ export function Ansicht3D({
           s.transformControls.showX = true;
           s.transformControls.showY = true;
           s.transformControls.showZ = true;
-          s.transformControls.setTranslationSnap(fangAn ? raster : null);
+          s.transformControls.setTranslationSnap(null);
         } else {
           s.transformControls.setMode("rotate");
           s.transformControls.showX = false;
