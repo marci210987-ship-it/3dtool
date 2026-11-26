@@ -258,6 +258,82 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
             self.assertTrue(Path(d["threemf"]).is_file())
             self.assertTrue(Path(d["step"]).is_file())
 
+    def test_phase9_selektive_kanten_verrundung_fase_und_export(self):
+        # Gedrehter & verschobener Quader 40 x 30 x 15 mm mit selektiver Verrundung (3 mm) und Fase (1.5 mm)
+        verrundung_op = {
+            "id": "kop_1",
+            "name": "Verrundung 1",
+            "art": "rund",
+            "wert_mm": 3.0,
+            "aktiv": True,
+            "kanten": [
+                {"id": "k_g_20_0_15", "typ": "gerade", "mitte": [20.0, 0.0, 15.0], "richtung": [1.0, 0.0, 0.0], "laenge": 40.0},
+                {"id": "k_g_40_15_15", "typ": "gerade", "mitte": [40.0, 15.0, 15.0], "richtung": [0.0, 1.0, 0.0], "laenge": 30.0},
+            ],
+        }
+        fase_op = {
+            "id": "kop_2",
+            "name": "Fase 1",
+            "art": "fase",
+            "wert_mm": 1.5,
+            "aktiv": True,
+            "kanten": [
+                {"id": "k_g_0_15_15", "typ": "gerade", "mitte": [0.0, 15.0, 15.0], "richtung": [0.0, 1.0, 0.0], "laenge": 30.0},
+            ],
+        }
+        teil = Eigenteil(
+            id="E1",
+            name="KantenTeil",
+            hoehe_mm=15,
+            x_mm=25.0,
+            y_mm=10.0,
+            drehung=90,
+            formen=[{"typ": "rechteck", "fid": "f1", "x": 0, "y": 0, "b": 40, "t": 30, "h_mm": 15, "loch": False}],
+            kanten_ops=[verrundung_op, fase_op],
+        )
+        p_dict = {**_leeres_projekt_dict("Phase9"), "nur_eigene": True, "eigene": [teil.to_dict()]}
+        p_loaded = Projekt.from_dict(p_dict)
+        self.assertEqual(len(p_loaded.eigene[0].kanten_ops), 2)
+
+        v = vorschau_bauen(p_loaded.to_dict(), teil_ids=["E1"])
+        self.assertTrue(v.get("ok"), v)
+        # Basisvolumen 40*30*15 = 18000 mm^3; Verrundung + Fase reduzieren Volumen leicht
+        vol = v["netze"][0]["volumen_mm3"]
+        self.assertLess(vol, 18000.0)
+        self.assertGreater(vol, 17000.0)
+        self.assertTrue(len(v["netze"][0].get("kanten") or []) >= 12)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = generiere(p_loaded, Path(tmp) / "export")
+            self.assertTrue(res.get("ok"), res)
+            d = res["teile"][0]["dateien"][0]
+            self.assertTrue(Path(d["stl"]).is_file())
+            self.assertTrue(Path(d["threemf"]).is_file())
+            self.assertTrue(Path(d["step"]).is_file())
+
+        # Deaktivierte Kantenbearbeitung stellt ursprüngliches Quadervolumen wieder her
+        teil_deakt = Eigenteil(
+            id="E1",
+            name="KantenTeil",
+            hoehe_mm=15,
+            formen=[{"typ": "rechteck", "fid": "f1", "x": 0, "y": 0, "b": 40, "t": 30, "h_mm": 15, "loch": False}],
+            kanten_ops=[{**verrundung_op, "aktiv": False}],
+        )
+        v_deakt = vorschau_bauen({**_leeres_projekt_dict("Phase9Deakt"), "nur_eigene": True, "eigene": [teil_deakt.to_dict()]}, teil_ids=["E1"])
+        self.assertTrue(v_deakt.get("ok"), v_deakt)
+        self.assertAlmostEqual(v_deakt["netze"][0]["volumen_mm3"], 18000.0, delta=1.0)
+
+        # Zu großer Radius (20 mm bei 15 mm Höhe) muss sauber abgelehnt werden
+        teil_bad = Eigenteil(
+            id="E1",
+            name="KantenBad",
+            hoehe_mm=15,
+            formen=[{"typ": "rechteck", "fid": "f1", "x": 0, "y": 0, "b": 40, "t": 30, "h_mm": 15, "loch": False}],
+            kanten_ops=[{**verrundung_op, "wert_mm": 20.0}],
+        )
+        v_bad = vorschau_bauen({**_leeres_projekt_dict("Phase9Bad"), "nur_eigene": True, "eigene": [teil_bad.to_dict()]}, teil_ids=["E1"])
+        self.assertFalse(v_bad.get("ok"))
+
 
 if __name__ == "__main__":
     unittest.main()

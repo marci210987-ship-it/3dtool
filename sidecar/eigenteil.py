@@ -52,6 +52,7 @@ class Eigenteil:
 
     bedingungen: list = field(default_factory=list)
     skizzen: list = field(default_factory=list)
+    kanten_ops: list = field(default_factory=list)
 
     @staticmethod
     def from_dict(data: dict) -> "Eigenteil":
@@ -78,6 +79,7 @@ def eigen_params(teil: "Eigenteil") -> dict:
         "KanteObenMm": float(teil.kante_oben_mm),
         "KanteUntenMm": float(teil.kante_unten_mm),
         "Seitenloecher": teil.seitenloecher,
+        "KantenOps": teil.kanten_ops,
         "Profil": teil.profil,
         "DrehX": float(teil.dreh_x_mm),
         "DrehY": float(teil.dreh_y_mm),
@@ -573,6 +575,25 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
                 "%s: %.1f × %.1f mm passt nicht in den Druck-Bauraum %.0f × %.0f mm."
                 % (name, x1 - x0, y1 - y0, bauraum_mm[0], bauraum_mm[1])
             )
+    for k_idx, kop in enumerate(teil.kanten_ops or [], 1):
+        if not isinstance(kop, dict):
+            fehler.append("%s, Kantenbearbeitung %d: ungültiges Format." % (name, k_idx))
+            continue
+        if kop.get("aktiv", True) is False:
+            continue
+        art = kop.get("art")
+        if art not in ("rund", "fase"):
+            fehler.append("%s, Kantenbearbeitung %d: unbekannte Art „%s“." % (name, k_idx, art))
+            continue
+        try:
+            wert = float(kop.get("wert_mm") or 0.0)
+        except (TypeError, ValueError):
+            fehler.append("%s, Kantenbearbeitung %d: Maß ist keine Zahl." % (name, k_idx))
+            continue
+        if wert <= 0:
+            fehler.append("%s, Kantenbearbeitung %d: Radius bzw. Fasenmaß muss größer als 0 mm sein." % (name, k_idx))
+        if not kop.get("kanten"):
+            fehler.append("%s, Kantenbearbeitung %d: Keine Kante ausgewählt." % (name, k_idx))
     return fehler
 
 

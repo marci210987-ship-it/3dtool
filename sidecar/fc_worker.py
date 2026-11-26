@@ -449,6 +449,8 @@ def _form_koerper(form: dict, z0: float, h0: float, schraege: float):
 def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     """Fase oder Rundung am Oberrand einzelner Formen (Material) bzw. am Lochrand (Löcher)."""
     for index, form in enumerate(formen, 1):
+        if form.get("aktiv") is False:
+            continue
         art = {"fase": 1, "rund": 2}.get(form.get("kante_art") or "keine", 0)
         mm = float(form.get("kante_mm") or 0.0)
         if not art or mm <= 1e-9:
@@ -510,6 +512,8 @@ def _eigen_shape(params: dict):
     minus = []
     schnitt = []
     for form in params["Formen"]:
+        if form.get("aktiv") is False:
+            continue
         schraege = float(form.get("schraege_mm") or 0.0)
         op = form.get("operation") or ("abziehen" if form.get("loch") else "vereinigen")
         if op == "abziehen" or form.get("loch"):
@@ -552,19 +556,151 @@ def _eigen_shape(params: dict):
     plus = _kante_bearbeiten(plus, True, int(params.get("KanteObenArt") or 0), float(params.get("KanteObenMm") or 0.0), "Obere Kante")
     plus = _kante_bearbeiten(plus, False, 1, float(params.get("KanteUntenMm") or 0.0), "Untere Fase")
     box = _genaue_bbox(plus)
+    hat_seiten = False
     for seitenloch in params.get("Seitenloecher") or []:
+        if seitenloch.get("aktiv") is False:
+            continue
+        hat_seiten = True
         wk = _seitenloch_werkzeug(seitenloch, box)
         if seitenloch.get("operation") == "aufbauen":
             plus = plus.fuse(wk)
         else:
             plus = plus.cut(wk)
-    if params.get("Seitenloecher"):
+    if hat_seiten:
         if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
             raise ValueError("Die Flächen-Operation ergibt keinen gültigen Volumenkörper.")
         if not plus.isValid():
             raise ValueError("Die Flächen-Operation hat eine ungültige Geometrie erzeugt.")
         plus = plus.removeSplitter()
+    plus = _kanten_ops_anwenden(plus, params.get("KantenOps") or [])
     return plus
+
+
+def _kanten_extrahieren(shape) -> list[dict]:
+    """Extrahiert lokale Kanten mit geometrischer Signatur für stabile Auswahl und Vorschau."""
+    ergebnis = []
+    for e in shape.Edges:
+        laenge = float(e.Length)
+        if laenge <= 1e-4:
+            continue
+        p_mid = (e.FirstParameter + e.LastParameter) / 2.0
+        mitte = e.valueAt(p_mid)
+        try:
+            tang = e.tangentAt(p_mid)
+            richtung = [round(float(tang.x), 4), round(float(tang.y), 4), round(float(tang.z), 4)]
+        except Exception:
+            richtung = [0.0, 0.0, 0.0]
+        typ_id = getattr(e.Curve, "TypeId", "")
+        if "GeomLine" in typ_id:
+            k_typ = "gerade"
+            p1 = e.Vertexes[0].Point
+            p2 = e.Vertexes[-1].Point
+            punkte = [
+                [round(float(p1.x), 3), round(float(p1.y), 3), round(float(p1.z), 3)],
+                [round(float(p2.x), 3), round(float(p2.y), 3), round(float(p2.z), 3)],
+            ]
+        else:
+            k_typ = "kreis" if ("GeomCircle" in typ_id and e.isClosed()) else ("bogen" if "GeomCircle" in typ_id else "sonstige")
+            try:
+                pts = e.discretize(24)
+                punkte = [[round(float(p.x), 3), round(float(p.y), 3), round(float(p.z), 3)] for p in pts]
+            except Exception:
+                punkte = []
+            p1 = e.Vertexes[0].Point if e.Vertexes else mitte
+            p2 = e.Vertexes[-1].Point if e.Vertexes else mitte
+        mitte_r = [round(float(mitte.x), 3), round(float(mitte.y), 3), round(float(mitte.z), 3)]
+        kid = "k_%s_%.2f_%.2f_%.2f_%.2f" % (k_typ[0], mitte_r[0], mitte_r[1], mitte_r[2], laenge)
+        ergebnis.append(
+            {
+                "id": kid,
+                "typ": k_typ,
+                "mitte": mitte_r,
+                "p1": [round(float(p1.x), 3), round(float(p1.y), 3), round(float(p1.z), 3)],
+                "p2": [round(float(p2.x), 3), round(float(p2.y), 3), round(float(p2.z), 3)],
+                "richtung": richtung,
+                "laenge": round(laenge, 3),
+                "punkte": punkte,
+            }
+        )
+    return ergebnis
+
+
+def _kante_matchen(edges, sig: dict):
+    """Findet die geometrisch passende FreeCAD-Kante ohne Bindung an instabile Kantenindizes."""
+    import FreeCAD as App
+    import Part
+
+    mitte = sig.get("mitte") or [0.0, 0.0, 0.0]
+    ziel_vec = App.Vector(float(mitte[0]), float(mitte[1]), float(mitte[2]))
+    ziel_vtx = Part.Vertex(ziel_vec)
+    richtung = sig.get("richtung")
+    laenge = sig.get("laenge")
+
+    bester = None
+    bester_score = 1e12
+    for e in edges:
+        if float(e.Length) <= 1e-4:
+            continue
+        p_mid = (e.FirstParameter + e.LastParameter) / 2.0
+        em = e.valueAt(p_mid)
+        d_mitte = (em - ziel_vec).Length
+        d_kurve = float(e.distToShape(ziel_vtx)[0])
+        if d_kurve > 1.2 and d_mitte > 1.5:
+            continue
+        score = d_kurve * 3.0 + d_mitte
+        if richtung and any(abs(float(x)) > 1e-5 for x in richtung):
+            try:
+                t = e.tangentAt(p_mid)
+                dot = abs(t.x * float(richtung[0]) + t.y * float(richtung[1]) + t.z * float(richtung[2]))
+                if dot < 0.85:
+                    score += 5.0 * (1.0 - dot)
+            except Exception:
+                pass
+        if laenge and float(laenge) > 0:
+            score += 0.25 * abs(float(e.Length) - float(laenge))
+        if score < bester_score:
+            bester_score = score
+            bester = e
+    return bester if bester_score < 2.5 else None
+
+
+def _kanten_ops_anwenden(shape, kanten_ops: list):
+    """Wendet selektive Verrundungen und Fasen mit vollständiger Volumen-/Mannigfaltigkeitsprüfung an."""
+    for idx, op in enumerate(kanten_ops or [], 1):
+        if not isinstance(op, dict) or op.get("aktiv") is False:
+            continue
+        kanten_sigs = op.get("kanten") or []
+        if not kanten_sigs:
+            continue
+        art = op.get("art")
+        mm = float(op.get("wert_mm") or 0.0)
+        name = op.get("name") or ("Verrundung %d" % idx if art == "rund" else "Fase %d" % idx)
+        if art not in ("rund", "fase"):
+            raise ValueError("%s: Unbekannte Kantenoperation „%s“." % (name, art))
+        if mm <= 1e-6:
+            raise ValueError("%s: Maß muss größer als 0 mm sein." % name)
+
+        treffer = []
+        for sig in kanten_sigs:
+            e = _kante_matchen(shape.Edges, sig)
+            if e is None:
+                raise ValueError("%s: Mindestens eine ausgewählte Kante wurde am Modell nicht mehr gefunden." % name)
+            if not any(e.isSame(vorh) for vorh in treffer):
+                treffer.append(e)
+
+        try:
+            neu = shape.makeFillet(mm, treffer) if art == "rund" else shape.makeChamfer(mm, treffer)
+        except Exception as exc:
+            raise ValueError(
+                "%s (%.2f mm) ist an den gewählten Kanten nicht möglich (Radius/Maß zu groß oder Kanten kollidieren: %s)."
+                % (name, mm, exc)
+            )
+        if neu.isNull() or not neu.isValid() or len(neu.Solids) != 1 or neu.Volume <= 1e-6:
+            raise ValueError("%s (%.2f mm) ergibt keinen gültigen Volumenkörper. Kleineren Wert wählen." % (name, mm))
+        if len(neu.Shells) != 1 or not neu.Shells[0].isClosed():
+            raise ValueError("%s (%.2f mm) erzeugt eine nicht-mannigfaltige oder offene Geometrie." % (name, mm))
+        shape = neu
+    return shape
 
 
 def _shapes_fuer(teil: dict):
@@ -594,6 +730,7 @@ def _shapes_fuer(teil: dict):
         return {"Rastclip": _drucklage(make_rastclip_shape(params), App)}, {"zentriert": False}
     if rolle == "eigen":
         shape = _drucklage(_eigen_shape(params), App)
+        lokal_kanten = _kanten_extrahieren(shape)
         lage = teil.get("global_lage") or {}
         gx = float(lage.get("x_mm") or 0.0)
         gy = float(lage.get("y_mm") or 0.0)
@@ -608,7 +745,7 @@ def _shapes_fuer(teil: dict):
         if gx != 0.0 or gy != 0.0 or gz != 0.0:
             shape = shape.copy()
             shape.translate(App.Vector(gx, gy, gz))
-        return {"Eigenteil": shape}, {"zentriert": False}
+        return {"Eigenteil": shape}, {"zentriert": False, "lokal_kanten": lokal_kanten}
     if rolle == "ersatzteil":
         from sidecar.ersatzteil_geom import baue_ersatzteil
 
@@ -808,7 +945,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
             # Das Tabellenblatt kennt nur Zahlen; die Formen stehen im Lesen-Text.
             params.pop("MeshStl", None)
             formen_text = "\nFormen (mm, Draufsicht): " + json.dumps(params.pop("Formen", []), ensure_ascii=False)
-            for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("Profil", "Drehprofil (Radius, Höhe)")):
+            for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("KantenOps", "Kantenbearbeitungen"), ("Profil", "Drehprofil (Radius, Höhe)")):
                 eintrag = params.pop(schluessel, None)
                 if eintrag:
                     formen_text += "\n%s: %s" % (titel, json.dumps(eintrag, ensure_ascii=False))
@@ -1005,20 +1142,21 @@ def vorschau_netze(anfrage: dict) -> dict:
                 }
             )
             continue
-        shapes, _meta = _shapes_fuer(teil)
+        shapes, meta = _shapes_fuer(teil)
         for name, shape in shapes.items():
             punkte, dreiecke = shape.tessellate(toleranz)
             bb = _genaue_bbox(shape)
-            netze.append(
-                {
-                    "teil": teil.get("id"),
-                    "name": "%s%s" % (teil.get("name") or teil.get("id"), "" if len(shapes) == 1 else " (%s)" % name),
-                    "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
-                    "dreiecke": [i for d in dreiecke for i in d],
-                    "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
-                    "volumen_mm3": round(shape.Volume, 1),
-                }
-            )
+            netz_eintrag = {
+                "teil": teil.get("id"),
+                "name": "%s%s" % (teil.get("name") or teil.get("id"), "" if len(shapes) == 1 else " (%s)" % name),
+                "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
+                "dreiecke": [i for d in dreiecke for i in d],
+                "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
+                "volumen_mm3": round(shape.Volume, 1),
+            }
+            if meta.get("lokal_kanten"):
+                netz_eintrag["kanten"] = meta["lokal_kanten"]
+            netze.append(netz_eintrag)
             if teil.get("rolle") in ("eigen", "ersatzteil", "kabel", "gehaeuse"):
                 hinweise.extend("%s: %s" % (teil.get("name") or teil.get("id"), h) for h in druckhinweise(shape))
     return {"netze": netze, "hinweise": hinweise}

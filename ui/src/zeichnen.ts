@@ -12,6 +12,7 @@ export interface FormOptionen {
   name?: string;
   lochkreis_id?: string;
   operation?: BoolOperation;
+  aktiv?: boolean;
   sichtbar?: boolean;
   gruppe_id?: string;
   z_mm?: number;
@@ -51,6 +52,7 @@ export interface Seitenloch {
   seite: Seite;
   art: "rund" | "schlitz" | "rechteck";
   operation?: "abziehen" | "aufbauen";
+  aktiv?: boolean;
   pos_mm: number;
   z_mm: number;
   d_mm?: number;
@@ -66,6 +68,26 @@ export interface MeshStlDaten {
   bbox_mm: [number, number, number, number, number, number];
   dreiecke: number;
   skala?: [number, number, number];
+}
+
+export interface KantenSignatur {
+  id: string;
+  typ?: "gerade" | "kreis" | "bogen" | "sonstige";
+  mitte: [number, number, number];
+  p1?: [number, number, number];
+  p2?: [number, number, number];
+  richtung?: [number, number, number];
+  laenge?: number;
+  label?: string;
+}
+
+export interface KantenOperation {
+  id: string;
+  name?: string;
+  art: "rund" | "fase";
+  wert_mm: number;
+  aktiv: boolean;
+  kanten: KantenSignatur[];
 }
 
 export interface Eigenteil {
@@ -89,6 +111,7 @@ export interface Eigenteil {
   kante_unten_mm: number;
   seitenloecher?: Seitenloch[];
   skizzen?: import("./skizze").SkizzeDaten[];
+  kanten_ops?: KantenOperation[];
   /** Drehprofil (Radius, Höhe), wird um die senkrechte Achse bei (dreh_x_mm, dreh_y_mm) gedreht */
   profil?: Punkt[];
   dreh_x_mm?: number;
@@ -357,6 +380,7 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     kante_unten_mm: Number(roh.kante_unten_mm ?? 0),
     seitenloecher: ((roh.seitenloecher as Seitenloch[]) || []).map((l) => ({ ...l })),
     ...(Array.isArray(roh.skizzen) ? { skizzen: roh.skizzen as import("./skizze").SkizzeDaten[] } : {}),
+    ...(Array.isArray(roh.kanten_ops) ? { kanten_ops: roh.kanten_ops as KantenOperation[] } : {}),
     profil: ((roh.profil as Punkt[]) || []).map((p) => [Number(p[0]), Number(p[1])] as Punkt),
     dreh_x_mm: Number(roh.dreh_x_mm ?? 0),
     dreh_y_mm: Number(roh.dreh_y_mm ?? 0),
