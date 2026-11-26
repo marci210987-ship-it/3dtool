@@ -1,4 +1,4 @@
-import { ExportFehler } from "./exportfehler";
+import { type ExportDatei, ExportDateienListe, ExportFehler } from "./exportfehler";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
@@ -57,7 +57,7 @@ export function ErsatzteilAnsicht({
   onNeu: (art: string) => void;
   onParameter: (id: string, key: string, wert: string | number) => void;
   onErzeugen: () => void;
-  ergebnis: { ok: boolean; fehler?: string[]; teile?: Array<{ dateien?: Array<{ id: string; stl?: string; fcstd?: string; ok?: boolean }> }> } | null;
+  ergebnis: { ok: boolean; fehler?: string[]; teile?: Array<{ dateien?: ExportDatei[] }> } | null;
   rechnet: boolean;
   jobText: string;
   speicherpfad: string;
@@ -152,25 +152,7 @@ export function ErsatzteilAnsicht({
           {ergebnis?.ok && (
             <>
               <p className="erfolg" data-testid="export-erfolg">Das Teil ist erzeugt. Datei, Netz und Körper sind geprüft.</p>
-              <ul className="dateien" data-testid="ersatz-dateien">
-                {(ergebnis.teile || []).flatMap((teil) => teil.dateien || []).map((datei) => (
-                  <li key={datei.id}>
-                    {datei.id}
-                    {datei.stl && (
-                      <>
-                        {" "}
-                        <a href={dateiUrl(datei.stl)}>STL</a>
-                      </>
-                    )}
-                    {datei.fcstd && (
-                      <>
-                        {" "}
-                        <a href={dateiUrl(datei.fcstd)}>FCStd</a>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <ExportDateienListe dateien={(ergebnis.teile || []).flatMap((teil) => teil.dateien || [])} testid="ersatz-dateien" />
             </>
           )}
           <div className="speichern">

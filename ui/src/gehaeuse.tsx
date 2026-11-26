@@ -1,4 +1,4 @@
-import { ExportFehler } from "./exportfehler";
+import { type ExportDatei, ExportDateienListe, ExportFehler } from "./exportfehler";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
@@ -63,7 +63,7 @@ export function GehaeuseAnsicht({
   onOeffnungNeu: () => void;
   onOeffnungWeg: (index: number) => void;
   onErzeugen: () => void;
-  ergebnis: { ok: boolean; fehler?: string[]; teile?: Array<{ dateien?: Array<{ id: string; stl?: string; fcstd?: string; ok?: boolean }> }> } | null;
+  ergebnis: { ok: boolean; fehler?: string[]; teile?: Array<{ dateien?: ExportDatei[] }> } | null;
   rechnet: boolean;
   jobText: string;
   speicherpfad: string;
@@ -207,25 +207,7 @@ export function GehaeuseAnsicht({
       {ergebnis?.ok && (
         <>
           <p className="erfolg" data-testid="export-erfolg">Gehäuse und Deckel sind erzeugt. Datei, Netz und Körper sind geprüft.</p>
-          <ul className="dateien" data-testid="gehaeuse-dateien">
-            {(ergebnis.teile || []).flatMap((teil) => teil.dateien || []).map((datei) => (
-              <li key={datei.id}>
-                {datei.id}
-                {datei.stl && (
-                  <>
-                    {" "}
-                    <a href={dateiUrl(datei.stl)}>STL</a>
-                  </>
-                )}
-                {datei.fcstd && (
-                  <>
-                    {" "}
-                    <a href={dateiUrl(datei.fcstd)}>FCStd</a>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+          <ExportDateienListe dateien={(ergebnis.teile || []).flatMap((teil) => teil.dateien || [])} testid="gehaeuse-dateien" />
         </>
       )}
       {ergebnis && !ergebnis.ok && (
