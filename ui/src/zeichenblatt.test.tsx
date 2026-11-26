@@ -514,3 +514,53 @@ describe("Phase 4B: 3D-Ziehgriffe, Rasterung und 1-Schritt-Undo", () => {
     expect(screen.getByTestId("teil-mass").textContent).toContain("40 × 25 × 10 mm");
   });
 });
+
+describe("Phase 6: Boolesche Körperoperationen (Körper kombinieren)", () => {
+  it("zeigt Grund- und Schneidkörper, erlaubt Tauschen, Vorschau-Abbruch, Bestätigung und 1-Schritt-Undo", async () => {
+    const benutzer = userEvent.setup();
+    const quader: Eigenteil = {
+      ...neuesTeil([]),
+      name: "Quader",
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck", fid: "q1", x: 0, y: 0, b: 40, t: 30, h_mm: 10, loch: false }],
+    };
+    const zylinder: Eigenteil = {
+      ...neuesTeil([quader]),
+      name: "Zylinder",
+      x_mm: 15,
+      y_mm: 10,
+      hoehe_mm: 12,
+      formen: [{ typ: "kreis", fid: "z1", x: 5, y: 5, r: 5, h_mm: 12, loch: false }],
+    };
+    render(<Huelle start={[quader, zylinder]} />);
+
+    const teilKnoepfe = Array.from(document.querySelectorAll(".teileliste > ul > li > .baum-zeile .baum-text"));
+    await benutzer.keyboard("{Control>}");
+    await benutzer.click(teilKnoepfe[1].closest("button")!);
+    await benutzer.keyboard("{/Control}");
+
+    expect(screen.getByTestId("koerper-kombinieren-panel")).toBeTruthy();
+    expect(screen.getByTestId("bool-basis-name").textContent).toBe("Quader");
+    expect(screen.getByTestId("bool-werkzeug-name").textContent).toBe("Zylinder");
+
+    // Tauschen und zurücktauschen
+    await benutzer.click(screen.getByTestId("bool-tausch"));
+    expect(screen.getByTestId("bool-basis-name").textContent).toBe("Zylinder");
+    await benutzer.click(screen.getByTestId("bool-tausch"));
+    expect(screen.getByTestId("bool-basis-name").textContent).toBe("Quader");
+
+    // Vorschau abbrechen lässt beide Teile unverändert
+    await benutzer.click(screen.getByTestId("bool-vorschau-abziehen"));
+    expect(screen.getByTestId("bool-vorschau-status")).toBeTruthy();
+    await benutzer.click(screen.getByTestId("bool-abbrechen"));
+    expect(screen.queryByTestId("bool-vorschau-status")).toBeNull();
+    expect(screen.getByTestId("anzahl").textContent).toBe("2");
+
+    // Abziehen direkt bestätigen -> 1 Teil, 2 Formen (nicht-destruktiv), Undo -> wieder 2 Teile
+    await benutzer.click(screen.getByTestId("bool-subtrahieren"));
+    expect(screen.getByTestId("anzahl").textContent).toBe("1");
+    expect(document.querySelectorAll(".formliste li")).toHaveLength(2);
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect(screen.getByTestId("anzahl").textContent).toBe("2");
+  });
+});

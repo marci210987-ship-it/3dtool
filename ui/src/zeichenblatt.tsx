@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { api } from "./api";
 import { BedingungenPanel, bedingungenAnwenden, bedingungenBereinigen, type Bedingung, type RandSeiteX, type RandSeiteY } from "./bedingungen";
 import { Ansicht3D, type BohrVorschau3D, type StlKlickInfo } from "./ansicht3d";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
@@ -35,6 +36,7 @@ import {
   bauteileAusrichten,
   type BauteilAusrichtung,
   bereinigen,
+  booleschKombinieren,
   bohrungsWarnungen,
   ausrichten,
   type AusrichtModus,
@@ -195,6 +197,9 @@ export function Zeichnen({
   const [eingeklapptTeile, setEingeklapptTeile] = useState<Record<string, boolean>>({});
   const [auswahlTeile, setAuswahlTeile] = useState<string[]>([]);
   const [ausrichtenAbstand, setAusrichtenAbstand] = useState("5");
+  const [boolFehler, setBoolFehler] = useState<string | null>(null);
+  const [boolVorschauOp, setBoolVorschauOp] = useState<"vereinigen" | "abziehen" | "schnittmenge" | null>(null);
+  const [boolVorschauStatus, setBoolVorschauStatus] = useState<{ laedt: boolean; ok?: boolean; volumenCm3?: number; fehler?: string } | null>(null);
   const [fremdZiele, setFremdZiele] = useState<Array<{ teilId: string; formIndex: number }>>([]);
   const [mehrOffen, setMehrOffen] = useState(false);
   // Eckpunkt eines gewählten Vielecks: gewählter Punkt und laufender Zug
@@ -782,41 +787,57 @@ export function Zeichnen({
 
   function boolescheOperation(op: "vereinigen" | "abziehen" | "schnittmenge") {
     if (!teil) return;
-    if (gruppeAktiv && gruppe.length >= 2) {
-      const [basisIdx, ...werkzeuge] = gruppe;
-      const werkzeugMenge = new Set(werkzeuge);
-      formen(
-        teil.formen.map((f, i) => {
-          if (i === basisIdx) return { ...f, operation: f.operation ?? "vereinigen", loch: false };
-          if (werkzeugMenge.has(i)) return { ...f, operation: op, loch: op === "abziehen" };
-          return f;
-        }),
-      );
-      setAuswahl(basisIdx);
-      setMehr([]);
+    setBoolFehler(null);
+    const res = booleschKombinieren(teile, teil.id, auswahlTeile, gruppeAktiv ? gruppe : [], op);
+    if (!res.ok) {
+      setBoolFehler(res.fehler);
       return;
     }
-    if (auswahlTeile.length >= 2) {
-      const basis = teile.find((t) => t.id === auswahlTeile[0]);
-      if (!basis) return;
-      const andere = teile.filter((t) => t.id !== basis.id && auswahlTeile.includes(t.id));
-      const importierteFormen: Form[] = [];
-      for (const t of andere) {
-        const dx = (t.x_mm ?? 0) - (basis.x_mm ?? 0);
-        const dy = (t.y_mm ?? 0) - (basis.y_mm ?? 0);
-        const dz = (t.z_mm ?? 0) - (basis.z_mm ?? 0);
-        for (const f of t.formen) {
-          const verschoben = formVerschieben3D(f, dx, dy, dz);
-          importierteFormen.push({ ...verschoben, fid: crypto.randomUUID(), operation: op, loch: op === "abziehen" });
-        }
+    onChange(res.teile);
+    setAktivId(res.basisId);
+    setAuswahlTeile([]);
+    setMehr([]);
+    setAuswahl(res.auswahlIndex);
+    setBoolVorschauOp(null);
+    setBoolVorschauStatus(null);
+  }
+
+  async function starteBoolVorschau(op: "vereinigen" | "abziehen" | "schnittmenge") {
+    if (!teil) return;
+    setBoolFehler(null);
+    const res = booleschKombinieren(teile, teil.id, auswahlTeile, gruppeAktiv ? gruppe : [], op);
+    if (!res.ok) {
+      setBoolFehler(res.fehler);
+      setBoolVorschauOp(null);
+      setBoolVorschauStatus(null);
+      return;
+    }
+    setBoolVorschauOp(op);
+    setBoolVorschauStatus({ laedt: true });
+    try {
+      const antwort = await api<{
+        ok?: boolean;
+        fehler?: string[];
+        ohne_freecad?: boolean;
+        netze?: Array<{ teil: string; volumen_mm3: number }>;
+      }>("vorschau", {
+        projekt: {
+          eigene: res.teile.filter((t) => t.sichtbar !== false).map((t) => ({ ...t, formen: t.formen.filter((f) => f.sichtbar !== false) })),
+          nur_eigene: true,
+        },
+        teilIds: [res.basisId],
+      });
+      const r = antwort.result;
+      if (!antwort.ok || (r && !r.ok)) {
+        const errText = Array.isArray(r?.fehler) ? r.fehler[0] : antwort.fehler;
+        setBoolVorschauStatus({ laedt: false, ok: false, fehler: errText || "Ungültige boolesche Geometrie." });
+      } else {
+        const netz = r?.netze?.find((n) => n.teil === res.basisId);
+        const volCm3 = netz ? bereinigen(netz.volumen_mm3 / 1000) : undefined;
+        setBoolVorschauStatus({ laedt: false, ok: true, volumenCm3: r?.ohne_freecad ? undefined : volCm3 });
       }
-      const restTeile = teile
-        .filter((t) => !auswahlTeile.includes(t.id) || t.id === basis.id)
-        .map((t) => (t.id === basis.id ? { ...t, formen: [...t.formen, ...importierteFormen] } : t));
-      onChange(restTeile);
-      setAktivId(basis.id);
-      setAuswahlTeile([]);
-      setAuswahl(0);
+    } catch (e) {
+      setBoolVorschauStatus({ laedt: false, ok: false, fehler: (e as Error).message });
     }
   }
 
@@ -2147,6 +2168,17 @@ export function Zeichnen({
                   stlVerschiebenAktiv={werkzeug === "stl_bereich" && stlUntermodus === "verschieben"}
                   stlPraeziseAktiv={werkzeug === "stl_bereich" && stlPraeziseModus}
                   bohrVorschau={(werkzeug === "bohrung" ? bohrVorschau : null) as BohrVorschau3D | null}
+                  boolPreview={
+                    boolVorschauOp
+                      ? {
+                          op: boolVorschauOp,
+                          cutterZiele:
+                            auswahlTeile.length >= 2
+                              ? auswahlTeile.slice(1).map((id) => ({ teilId: id, formIndex: null }))
+                              : gruppe.slice(1).map((idx) => ({ teilId: teil.id, formIndex: idx })),
+                        }
+                      : null
+                  }
                   onStlDeltaChange={(v) => {
                     setStlBereichFehler(null);
                     if (stlUntermodus === "verschieben") setStlVerschiebenAbstand(Math.max(0, Math.abs(v)));
@@ -2927,13 +2959,99 @@ export function Zeichnen({
                       ? `${auswahlTeile.length} Bauteile gewählt.`
                       : `${gruppe.length} Formen gewählt. Ziehen verschiebt alle gemeinsam, Entf löscht sie.`}
                 </p>
-                <div className="prop-gruppe">
-                  <p className="prop-titel">Boolesche Operationen (FreeCAD)</p>
+                <div className="prop-gruppe" data-testid="koerper-kombinieren-panel">
+                  <p className="prop-titel">Körper kombinieren</p>
+                  {(() => {
+                    const basisName =
+                      auswahlTeile.length >= 2
+                        ? (teile.find((t) => t.id === auswahlTeile[0])?.name ?? "Grundkörper")
+                        : gruppe.length >= 2 && teil.formen[gruppe[0]]
+                          ? formAnzeigename(teil.formen[gruppe[0]], gruppe[0], teil.formen)
+                          : "Grundkörper";
+                    const werkNames =
+                      auswahlTeile.length >= 2
+                        ? auswahlTeile.slice(1).map((id) => teile.find((t) => t.id === id)?.name ?? id)
+                        : gruppe.slice(1).map((idx) => (teil.formen[idx] ? formAnzeigename(teil.formen[idx], idx, teil.formen) : `Form ${idx + 1}`));
+                    const kannTauschen = (auswahlTeile.length === 2) || (gruppeAktiv && gruppe.length === 2);
+                    return (
+                      <>
+                        <p className="leise" style={{ gridColumn: "1 / -1", margin: 0 }}>
+                          Grundkörper (bleibt): <strong data-testid="bool-basis-name">{basisName}</strong>
+                          {" · "}Werkzeug: <strong data-testid="bool-werkzeug-name">{werkNames.join(", ")}</strong>
+                        </p>
+                        {kannTauschen && (
+                          <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                            <button
+                              type="button"
+                              className="mini-knopf"
+                              data-testid="bool-tausch"
+                              onClick={() => {
+                                setBoolVorschauOp(null);
+                                setBoolVorschauStatus(null);
+                                if (auswahlTeile.length === 2) setAuswahlTeile([auswahlTeile[1], auswahlTeile[0]]);
+                                else if (gruppeAktiv && gruppe.length === 2) setMehr([gruppe[1], gruppe[0]]);
+                              }}
+                            >
+                              Grund- &amp; Schneidkörper tauschen
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                   <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
-                    <button type="button" data-testid="bool-vereinigen" onClick={() => boolescheOperation("vereinigen")}>Vereinigen</button>
-                    <button type="button" data-testid="bool-subtrahieren" onClick={() => boolescheOperation("abziehen")}>Subtrahieren</button>
+                    <button type="button" data-testid="bool-vereinigen" onClick={() => boolescheOperation("vereinigen")}>Vereinen</button>
+                    <button type="button" data-testid="bool-subtrahieren" onClick={() => boolescheOperation("abziehen")}>Abziehen</button>
                     <button type="button" data-testid="bool-schnittmenge" onClick={() => boolescheOperation("schnittmenge")}>Schnittmenge</button>
                   </div>
+                  <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                    <button type="button" className="mini-knopf" data-testid="bool-vorschau-vereinigen" onClick={() => starteBoolVorschau("vereinigen")}>
+                      Vorschau: Vereinen
+                    </button>
+                    <button type="button" className="mini-knopf" data-testid="bool-vorschau-abziehen" onClick={() => starteBoolVorschau("abziehen")}>
+                      Vorschau: Abziehen
+                    </button>
+                    <button type="button" className="mini-knopf" data-testid="bool-vorschau-schnittmenge" onClick={() => starteBoolVorschau("schnittmenge")}>
+                      Vorschau: Schnittmenge
+                    </button>
+                  </div>
+                  {boolVorschauOp && (
+                    <div className="hinweis" data-testid="bool-vorschau-status" style={{ gridColumn: "1 / -1" }}>
+                      {boolVorschauStatus?.laedt ? (
+                        <span>Vorschau wird berechnet …</span>
+                      ) : boolVorschauStatus?.ok === false ? (
+                        <span style={{ color: "#dc2626" }}>{boolVorschauStatus.fehler}</span>
+                      ) : (
+                        <span>
+                          Vorschau ({boolVorschauOp === "vereinigen" ? "Vereinen" : boolVorschauOp === "abziehen" ? "Abziehen" : "Schnittmenge"}) bereit
+                          {boolVorschauStatus?.volumenCm3 !== undefined ? ` · Volumen ${boolVorschauStatus.volumenCm3} cm³` : ""}
+                        </span>
+                      )}
+                      <div className="knopfzeile" style={{ marginTop: "0.35rem" }}>
+                        <button
+                          type="button"
+                          className="primaer"
+                          data-testid="bool-bestaetigen"
+                          disabled={boolVorschauStatus?.laedt || boolVorschauStatus?.ok === false}
+                          onClick={() => boolescheOperation(boolVorschauOp)}
+                        >
+                          Operation bestätigen
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="bool-abbrechen"
+                          onClick={() => { setBoolVorschauOp(null); setBoolVorschauStatus(null); }}
+                        >
+                          Abbrechen
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {boolFehler && (
+                    <p className="hinweis" data-testid="bool-fehler" style={{ gridColumn: "1 / -1", color: "#dc2626", margin: 0 }}>
+                      {boolFehler}
+                    </p>
+                  )}
                 </div>
                 <div className="prop-gruppe">
                   <p className="prop-titel">Organisation &amp; Kopie</p>

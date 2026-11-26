@@ -402,6 +402,7 @@ export function Ansicht3D({
   onFlaecheKlick,
   onKanteKlick,
   bohrVorschau,
+  boolPreview,
   onStatusInfo,
   stlBereich,
   stlBereichKlickAktiv = false,
@@ -442,6 +443,7 @@ export function Ansicht3D({
   onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
+  boolPreview?: { op: "vereinigen" | "abziehen" | "schnittmenge"; cutterZiele: AuswahlZiel3D[] } | null;
   onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number }) => void;
   stlBereich?: {
     teilId: string;
@@ -1099,12 +1101,17 @@ export function Ansicht3D({
         const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
         const { mitte, rotZ } = teilFormWeltPunkt(t, f, lokalMitte);
         if (idx === 0) ersterRotZ = rotZ;
+        const istCutter = Boolean(
+          boolPreview?.cutterZiele.some((cz) => cz.teilId === t.id && (cz.formIndex === null || cz.formIndex === index)),
+        );
+        const previewFarbe =
+          boolPreview?.op === "abziehen" ? 0xef4444 : boolPreview?.op === "schnittmenge" ? 0x0284c7 : 0x00ae42;
         const huelle = new THREE.Mesh(
           geo,
           new THREE.MeshBasicMaterial({
-            color: f.loch ? 0xe11d48 : 0x0ea5e9,
+            color: istCutter ? previewFarbe : f.loch ? 0xe11d48 : 0x0ea5e9,
             transparent: true,
-            opacity: 0.16,
+            opacity: istCutter ? 0.42 : 0.16,
             depthTest: false,
           }),
         );
@@ -1201,7 +1208,7 @@ export function Ansicht3D({
       }
     }
     s.zeichnen();
-  }, [teile, aktivTeilId, auswahlZiele, formen, teilHoehe, auswahl, interaktionModus, raster, fangAn, messModus, kanteModus, offen]);
+  }, [teile, aktivTeilId, auswahlZiele, formen, teilHoehe, auswahl, interaktionModus, raster, fangAn, messModus, kanteModus, boolPreview, offen]);
 
   // Schnittebene setzen
   useEffect(() => {
