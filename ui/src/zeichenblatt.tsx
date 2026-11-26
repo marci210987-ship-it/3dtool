@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BedingungenPanel, bedingungenAnwenden, bedingungenBereinigen, type Bedingung, type RandSeiteX, type RandSeiteY } from "./bedingungen";
-import { Ansicht3D, type StlKlickInfo } from "./ansicht3d";
+import { Ansicht3D, type BohrVorschau3D, type StlKlickInfo } from "./ansicht3d";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
-import { BohrungPanel, LochkreisPanel, type LochkreisVorschau } from "./lochkreis_panel";
+import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
 import {
   IconAuswahl,
   IconBohrung,
@@ -217,6 +217,9 @@ export function Zeichnen({
   const [randY, setRandY] = useState(10);
   const [erweitertOffen, setErweitertOffen] = useState(false);
   const [bohrVorgabe, setBohrVorgabe] = useState<{ flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null>(null);
+  const [bohrVorschau, setBohrVorschau] = useState<BohrungVorschau | null>(null);
+  const [importOffen, setImportOffen] = useState(false);
+  const importDetailsRef = useRef<HTMLDetailsElement>(null);
   const [lochkreisVorschau, setLochkreisVorschau] = useState<LochkreisVorschau | null>(null);
   const [stlBereichBox, setStlBereichBox] = useState<StlBereichBox | null>(null);
   const [stlBereichRichtung, setStlBereichRichtung] = useState<"+x" | "-x" | "+y" | "-y" | "+z" | "-z">("+x");
@@ -1206,6 +1209,19 @@ export function Zeichnen({
             )}
           </div>
         )}
+        <button
+          type="button"
+          className={`toolbar-icon-btn${importOffen ? " aktiv" : ""}`}
+          data-testid="workbench-import-knopf"
+          title="STL-, SVG- oder DXF-Datei importieren"
+          onClick={() => {
+            setLinksZu(false);
+            setImportOffen(true);
+            setTimeout(() => importDetailsRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), 0);
+          }}
+        >
+          <span>Import (STL/SVG/DXF)</span>
+        </button>
         {onSpeichern && (
           <button type="button" className="toolbar-icon-btn" data-testid="workbench-speichern" onClick={onSpeichern} title="Speichern (Strg+S)">
             <IconSpeichern size={15} /><span>Speichern</span>
@@ -1612,7 +1628,13 @@ export function Zeichnen({
             )}
           </select>
         </label>
-        <details className="erweitert-box" style={{ marginTop: "0.5rem" }}>
+        <details
+          ref={importDetailsRef}
+          className="erweitert-box"
+          style={{ marginTop: "0.5rem" }}
+          open={importOffen}
+          onToggle={(e) => setImportOffen((e.target as HTMLDetailsElement).open)}
+        >
           <summary>Import &amp; eigene Vorlagen</summary>
           <ImportPanel onEinfuegen={einsetzen} />
           {onVorlageSpeichern && teil && (
@@ -2064,6 +2086,7 @@ export function Zeichnen({
                   stlStreckenAktiv={werkzeug === "stl_bereich" && stlUntermodus === "strecken"}
                   stlVerschiebenAktiv={werkzeug === "stl_bereich" && stlUntermodus === "verschieben"}
                   stlPraeziseAktiv={werkzeug === "stl_bereich" && stlPraeziseModus}
+                  bohrVorschau={(werkzeug === "bohrung" ? bohrVorschau : null) as BohrVorschau3D | null}
                   onStlDeltaChange={(v) => {
                     setStlBereichFehler(null);
                     if (stlUntermodus === "verschieben") setStlVerschiebenAbstand(Math.max(0, Math.abs(v)));
@@ -2282,6 +2305,7 @@ export function Zeichnen({
                   setAuswahl(idx);
                   einpassen(neu);
                 }}
+                onVorschau={setBohrVorschau}
                 onAbbrechen={() => setWerkzeug("wahl")}
               />
             )}

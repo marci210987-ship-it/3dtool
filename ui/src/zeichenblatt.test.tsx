@@ -327,3 +327,18 @@ describe("Zeichnen: Vorlagen ersetzen nur leere Teile", () => {
     expect((screen.getByTestId("teil-name") as HTMLInputElement).value).toBe("Eigenes Teil 1");
   });
 });
+
+describe("Phase 1 UX: Direkter Import-Button", () => {
+  it("öffnet beim Klick auf den direkten Import-Button das Import-Panel mit STL-/SVG-/DXF-Optionen", async () => {
+    const benutzer = userEvent.setup();
+    render(<Huelle start={[neuesTeil([])]} />);
+    const importBtn = screen.getByTestId("workbench-import-knopf");
+    expect(importBtn).toBeTruthy();
+    const details = screen.getByTestId("import-stl-datei").closest("details") as HTMLDetailsElement | null;
+    expect(details).toBeTruthy();
+    expect(details!.open).toBe(false);
+    await benutzer.click(importBtn);
+    expect(details!.open).toBe(true);
+    expect(screen.getByTestId("import-datei")).toBeTruthy();
+  });
+});

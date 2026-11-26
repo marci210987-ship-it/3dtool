@@ -34,6 +34,7 @@ export function App() {
     return gespeichert === "light" || gespeichert === "dark" || gespeichert === "system" ? gespeichert : "system";
   });
   const [ansicht, setAnsicht] = useState<Ansicht>("start");
+  const [letzteAnsicht, setLetzteAnsicht] = useState<Exclude<Ansicht, "einstellungen">>("start");
   const [schritt, setSchritt] = useState(1);
   const [name, setName] = useState("Schublade");
   const [schublade, setSchublade] = useState<Schublade>(leereSchublade());
@@ -491,6 +492,17 @@ export function App() {
           <img src="/brand/frohnlabs-auf-dunkel.svg" alt="" className="wortmarke" />
           <span className="produkt">CAD Studio</span>
         </button>
+        {ansicht !== "start" && (
+          <button
+            type="button"
+            className="ghost"
+            data-testid="zur-startseite"
+            title="Zur Startseite (ungespeichertes Projekt bleibt erhalten)"
+            onClick={() => setAnsicht("start")}
+          >
+            ← Startseite
+          </button>
+        )}
         <p>Präzise Bauteile für den 3D-Druck · Maße in mm</p>
         <div className="header-status">
           {sicherung.hinweis && <span role="status" className="header-badge">{sicherung.hinweis}</span>}
@@ -507,7 +519,15 @@ export function App() {
           <option value="light">Design: Hell</option>
           <option value="dark">Design: Dunkel</option>
         </select>
-        <button type="button" className="ghost" onClick={() => setAnsicht("einstellungen")}>
+        <button
+          type="button"
+          className="ghost"
+          data-testid="einstellungen-oeffnen"
+          onClick={() => {
+            if (ansicht !== "einstellungen") setLetzteAnsicht(ansicht);
+            setAnsicht("einstellungen");
+          }}
+        >
           Einstellungen
         </button>
       </header>
@@ -775,21 +795,33 @@ export function App() {
         </>
       )}
       {ansicht === "einstellungen" && (
-        <Einstellungen
-          profile={profilePanel}
-          werte={einstellungen}
-          freecad={freecad}
-          onChange={setEinstellungen}
-          onSave={async () => {
-            const antwort = await api("settings_set", { settings: einstellungen });
-            if (antwort.result) setEinstellungen(antwort.result as Record<string, unknown>);
-            setMeldung("Einstellungen gespeichert.");
-          }}
-          onPruefen={async () => {
-            const antwort = await api("detect", { user_path: einstellungen.freecad_pfad || "", probe: true });
-            setFreecad((antwort.result as Record<string, unknown>) || null);
-          }}
-        />
+        <main>
+          <div className="knopfzeile" style={{ marginBottom: "0.75rem" }}>
+            <button
+              type="button"
+              className="sekundaer"
+              data-testid="einstellungen-zurueck"
+              onClick={() => setAnsicht(letzteAnsicht !== "start" ? letzteAnsicht : projektBegonnen.current ? "arbeit" : "start")}
+            >
+              {letzteAnsicht !== "start" || projektBegonnen.current ? "← Zurück zum Projekt" : "← Zur Startseite"}
+            </button>
+          </div>
+          <Einstellungen
+            profile={profilePanel}
+            werte={einstellungen}
+            freecad={freecad}
+            onChange={setEinstellungen}
+            onSave={async () => {
+              const antwort = await api("settings_set", { settings: einstellungen });
+              if (antwort.result) setEinstellungen(antwort.result as Record<string, unknown>);
+              setMeldung("Einstellungen gespeichert.");
+            }}
+            onPruefen={async () => {
+              const antwort = await api("detect", { user_path: einstellungen.freecad_pfad || "", probe: true });
+              setFreecad((antwort.result as Record<string, unknown>) || null);
+            }}
+          />
+        </main>
       )}
       {ansicht === "arbeit" && (
         <main>

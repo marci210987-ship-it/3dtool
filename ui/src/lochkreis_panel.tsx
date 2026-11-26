@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import { bereinigen, formMitte, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bereinigen, formMitte, type Eigenteil, type Form } from "./zeichnen";
 
 function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: number; name: string; form?: Form } {
   const gewaehlt = auswahl !== null ? teil.formen[auswahl] : undefined;
@@ -189,17 +189,28 @@ export function LochkreisPanel({
 
 import type { Seite } from "./zeichnen";
 
+export interface BohrungVorschau {
+  flaeche: "oben" | "unten" | Seite;
+  x: number;
+  y: number;
+  z: number;
+  d: number;
+  tiefe: number;
+}
+
 export function BohrungPanel({
   teil,
   auswahl,
   vorgabeFlaeche,
   onAnwenden,
+  onVorschau,
   onAbbrechen,
 }: {
   teil: Eigenteil;
   auswahl: number | null;
   vorgabeFlaeche?: { flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null;
   onAnwenden: (neu: Eigenteil, auswahlIndex: number) => void;
+  onVorschau?: (v: BohrungVorschau | null) => void;
   onAbbrechen?: () => void;
 }) {
   const [bohrArt, setBohrArt] = useState<"durchgang" | "sackloch" | "senkung" | "schraube">("durchgang");
@@ -236,6 +247,51 @@ export function BohrungPanel({
     m4: { d: 4.5, senk: 8.4 },
     m5: { d: 5.5, senk: 10.4 },
   };
+
+  useEffect(() => {
+    if (!onVorschau) return;
+    const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : Number(durchmesser.replace(",", "."));
+    if (!Number.isFinite(effD) || effD < 0.4) {
+      onVorschau(null);
+      return;
+    }
+    const gx = teil.x_mm ?? 0;
+    const gy = teil.y_mm ?? 0;
+    const gz = teil.z_mm ?? 0;
+    const box = aussenBox(teil) ?? [0, 0, 90, 90];
+    if (flaeche !== "oben") {
+      const pos = Number(wandPos.replace(",", ".")) || 10;
+      const z = Number(wandZ.replace(",", ".")) || 5;
+      const tTiefe = bohrArt === "sackloch" ? Math.max(2, Number(tiefe.replace(",", ".")) || 4) : Math.max(6, (box[2] - box[0]) * 0.4);
+      const x = flaeche === "links" ? gx + box[0] : flaeche === "rechts" ? gx + box[2] : gx + pos;
+      const y = flaeche === "vorne" ? gy + box[1] : flaeche === "hinten" ? gy + box[3] : gy + pos;
+      onVorschau({ flaeche, x, y, z: gz + z, d: effD, tiefe: tTiefe });
+      return;
+    }
+    let vx = bezug.x;
+    let vy = bezug.y;
+    if (istRund && lage === "polar" && bezug.form?.typ === "kreis") {
+      const ab = Number(randAbstandRund.replace(",", ".")) || 0;
+      const w = ((Number(winkelRund.replace(",", ".")) || 0) * Math.PI) / 180;
+      const rad = Math.max(0, bezug.form.r - ab);
+      vx = bereinigen(bezug.x + rad * Math.cos(w));
+      vy = bereinigen(bezug.y + rad * Math.sin(w));
+    } else if (lage === "rand" && bezug.form) {
+      const ax = Number(abstandX.replace(",", ".")) || 0;
+      const ay = Number(abstandY.replace(",", ".")) || 0;
+      const [bx0, by0, bx1, by1] =
+        bezug.form.typ === "rechteck"
+          ? [bezug.form.x, bezug.form.y, bezug.form.x + bezug.form.b, bezug.form.y + bezug.form.t]
+          : [box[0], box[1], box[2], box[3]];
+      vx = seiteX === "links" ? bx0 + ax : seiteX === "rechts" ? bx1 - ax : (bx0 + bx1) / 2;
+      vy = seiteY === "unten" ? by0 + ay : seiteY === "oben" ? by1 - ay : (by0 + by1) / 2;
+    }
+    const h = bohrArt === "sackloch" ? Math.max(0.4, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, teil.hoehe_mm + 2);
+    const zStart = bohrArt === "sackloch" ? Math.max(0, teil.hoehe_mm - h) : -1;
+    onVorschau({ flaeche: "oben", x: gx + vx, y: gy + vy, z: gz + zStart + h / 2, d: effD, tiefe: h });
+  }, [onVorschau, teil, auswahl, bohrArt, flaeche, tiefe, schraube, durchmesser, lage, seiteX, abstandX, seiteY, abstandY, randAbstandRund, winkelRund, wandPos, wandZ, bezug.x, bezug.y, bezug.form, istRund]);
+
+  useEffect(() => () => onVorschau?.(null), [onVorschau]);
 
   function setzen() {
     const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : Number(durchmesser.replace(",", "."));

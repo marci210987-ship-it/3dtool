@@ -940,7 +940,7 @@ export function Ansicht3D({
         }
       }
       t.formen.forEach((f, i) => {
-        if (f.sichtbar === false || f.loch || f.typ === "text") return;
+        if (f.sichtbar === false) return;
         const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
         const { mitte, rotZ } = teilFormWeltPunkt(t, f, lokalMitte);
         const proxy = new THREE.Mesh(
@@ -951,6 +951,7 @@ export function Ansicht3D({
         proxy.rotation.z = rotZ;
         proxy.userData.teilId = t.id;
         proxy.userData.formIndex = i;
+        proxy.userData.istLoch = Boolean(f.loch);
         s.formGruppe.add(proxy);
       });
     }
@@ -1428,7 +1429,8 @@ export function Ansicht3D({
         const multi = e.ctrlKey || e.metaKey || e.shiftKey;
         const formTreffer = strahl.intersectObjects(s.formGruppe.children, false);
         if (formTreffer.length > 0) {
-          const hit = formTreffer[0].object;
+          const lochTreffer = formTreffer.find((tr) => tr.object.userData?.istLoch && tr.distance <= formTreffer[0].distance + 1.5);
+          const hit = (lochTreffer ?? formTreffer[0]).object;
           const teilId = String(hit.userData.teilId || "");
           const idx = hit.userData.formIndex === null || hit.userData.formIndex === undefined ? null : Number(hit.userData.formIndex);
           const tObj = teileRef.current?.find((t) => t.id === teilId);
