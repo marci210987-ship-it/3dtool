@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abstandsvorschlag, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
+import { abstandsvorschlag, bauteileAusrichten, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
   it("rastet auf das Raster ein", () => {
@@ -401,5 +401,42 @@ describe("Tragende Fläche genau bestimmen", () => {
     expect(kopie.bedingungen?.[0].quelle).toBe(kopie.formen[0].fid);
     expect(kopie.bedingungen?.[0].ziel).toBe(kopie.formen[1].fid);
     expect(teilVerschieben3D(kopie, 10, 5, 3)).toMatchObject({ x_mm: 100, y_mm: 5, z_mm: 3 });
+  });
+
+  it("richtet zwei getrennte Bauteile (inkl. Drehung, Z-Aufsetzen und Abstand) sauber zueinander aus", () => {
+    const basis = {
+      ...neuesTeil([]),
+      x_mm: 10,
+      y_mm: 20,
+      z_mm: 0,
+      hoehe_mm: 15,
+      formen: [{ typ: "rechteck" as const, x: 0, y: 0, b: 80, t: 40, h_mm: 15, loch: false }],
+    };
+    const ziel = {
+      ...neuesTeil([basis]),
+      x_mm: 150,
+      y_mm: 100,
+      z_mm: 0,
+      hoehe_mm: 10,
+      drehung: 90,
+      formen: [{ typ: "rechteck" as const, x: 0, y: 0, b: 40, t: 20, h_mm: 10, loch: false }],
+    };
+    // Gedrehtes Ziel (40x20 um 90° um Zentrum (20,10)) hat effektive lokale Box x=[10..30], y=[-10..30]
+    expect(teilWeltBox(basis)).toEqual([10, 20, 0, 90, 60, 15]);
+    expect(teilWeltBox(ziel)).toEqual([160, 90, 0, 180, 130, 10]);
+
+    const rechts = bauteileAusrichten(basis, ziel, "rechts");
+    expect(teilWeltBox(rechts)?.[3]).toBe(90);
+    expect(rechts.drehung).toBe(90);
+
+    const mittigX = bauteileAusrichten(basis, ziel, "mitte_x");
+    const mBox = teilWeltBox(mittigX)!;
+    expect((mBox[0] + mBox[3]) / 2).toBe(50);
+
+    const aufgesetzt = bauteileAusrichten(basis, ziel, "aufsetzen_z");
+    expect(teilWeltBox(aufgesetzt)?.[2]).toBe(15);
+
+    const mitAbstand = bauteileAusrichten(basis, ziel, "abstand_x", 5);
+    expect(teilWeltBox(mitAbstand)?.[0]).toBe(95);
   });
 });

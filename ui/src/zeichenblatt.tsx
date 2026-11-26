@@ -32,6 +32,8 @@ import { leseStlBuffer } from "./stl_import";
 import { stlBereichStrecken, stlBereichVerschieben, type Achse as StlAchse, type StlBereichBox } from "./stl_bereich";
 import {
   aussenmass,
+  bauteileAusrichten,
+  type BauteilAusrichtung,
   bereinigen,
   bohrungsWarnungen,
   ausrichten,
@@ -192,6 +194,7 @@ export function Zeichnen({
   const [teilKontext, setTeilKontext] = useState<{ id: string; x: number; y: number } | null>(null);
   const [eingeklapptTeile, setEingeklapptTeile] = useState<Record<string, boolean>>({});
   const [auswahlTeile, setAuswahlTeile] = useState<string[]>([]);
+  const [ausrichtenAbstand, setAusrichtenAbstand] = useState("5");
   const [fremdZiele, setFremdZiele] = useState<Array<{ teilId: string; formIndex: number }>>([]);
   const [mehrOffen, setMehrOffen] = useState(false);
   // Eckpunkt eines gewählten Vielecks: gewählter Punkt und laufender Zug
@@ -2905,6 +2908,61 @@ export function Zeichnen({
                     <button type="button" data-testid="gruppe-duplizieren" onClick={dupliziereKontext}>Duplizieren</button>
                   </div>
                 </div>
+                {auswahlTeile.length >= 2 && (() => {
+                  const basisTeil = teile.find((t) => t.id === auswahlTeile[0]);
+                  const zielTeile = auswahlTeile.slice(1).map((id) => teile.find((t) => t.id === id)).filter((t): t is Eigenteil => Boolean(t));
+                  if (!basisTeil || zielTeile.length === 0) return null;
+                  const abMm = Number(ausrichtenAbstand.replace(",", ".")) || 0;
+                  const ausrichtenAnwenden = (art: BauteilAusrichtung) => {
+                    const zielIds = new Set(zielTeile.map((t) => t.id));
+                    onChange(teile.map((t) => (zielIds.has(t.id) ? bauteileAusrichten(basisTeil, t, art, abMm) : t)));
+                    einpassen();
+                  };
+                  return (
+                    <div className="prop-gruppe" data-testid="bauteile-ausrichten-panel">
+                      <p className="prop-titel">Bauteile zueinander ausrichten</p>
+                      <p className="leise" style={{ gridColumn: "1 / -1", margin: 0 }}>
+                        Referenz (fest): <strong data-testid="ausrichten-referenz-name">{basisTeil.name}</strong>
+                        {" · "}Bewegt: <strong>{zielTeile.map((z) => z.name).join(", ")}</strong>
+                      </p>
+                      {auswahlTeile.length === 2 && (
+                        <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                          <button
+                            type="button"
+                            className="mini-knopf"
+                            data-testid="ausrichten-referenz-tauschen"
+                            onClick={() => setAuswahlTeile([auswahlTeile[1], auswahlTeile[0]])}
+                          >
+                            Referenz tauschen
+                          </button>
+                        </div>
+                      )}
+                      <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                        <button type="button" data-testid="ausrichten-links" onClick={() => ausrichtenAnwenden("links")}>Links bündig</button>
+                        <button type="button" data-testid="ausrichten-mitte-x" onClick={() => ausrichtenAnwenden("mitte_x")}>Mittig X</button>
+                        <button type="button" data-testid="ausrichten-rechts" onClick={() => ausrichtenAnwenden("rechts")}>Rechts bündig</button>
+                        <button type="button" data-testid="ausrichten-vorne" onClick={() => ausrichtenAnwenden("vorne")}>Vorne bündig</button>
+                        <button type="button" data-testid="ausrichten-mitte-y" onClick={() => ausrichtenAnwenden("mitte_y")}>Mittig Y</button>
+                        <button type="button" data-testid="ausrichten-hinten" onClick={() => ausrichtenAnwenden("hinten")}>Hinten bündig</button>
+                        <button type="button" data-testid="ausrichten-aufsetzen-z" onClick={() => ausrichtenAnwenden("aufsetzen_z")}>Aufsetzen (Z)</button>
+                      </div>
+                      <label style={{ gridColumn: "1 / -1" }}>
+                        Abstand (mm)
+                        <input data-testid="ausrichten-abstand" inputMode="decimal" value={ausrichtenAbstand} onChange={(e) => setAusrichtenAbstand(e.target.value)} />
+                      </label>
+                      <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                        <button type="button" data-testid="ausrichten-abstand-x" onClick={() => ausrichtenAnwenden("abstand_x")}>Abstand X</button>
+                        <button type="button" data-testid="ausrichten-abstand-y" onClick={() => ausrichtenAnwenden("abstand_y")}>Abstand Y</button>
+                        <button type="button" data-testid="ausrichten-abstand-z" onClick={() => ausrichtenAnwenden("abstand_z")}>Abstand Z</button>
+                      </div>
+                      {(basisTeil.mesh_stl || zielTeile.some((z) => z.mesh_stl)) && (
+                        <p className="leise" style={{ gridColumn: "1 / -1", margin: 0 }}>
+                          Hinweis: Bei importierten STL-Modellen wird ausschließlich die Position angepasst; die Dreiecksgeometrie bleibt unverändert.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div className="knopfzeile">
                   {gruppeAktiv && (
                     <>

@@ -368,3 +368,54 @@ describe("Phase 2 UX: Auswahlkarte, Bedienhinweise und Zahlenfelder", () => {
     expect(hoeheInput.value).toBe("12.5");
   });
 });
+
+describe("Phase 3 Schritt 2: Zwei Bauteile ausrichten mit Undo/Redo", () => {
+  it("richtet zwei ausgewählte Bauteile aneinander aus, erlaubt Referenztausch und unterstützt Rückgängig/Wiederholen", async () => {
+    const benutzer = userEvent.setup();
+    const t1: Eigenteil = {
+      ...neuesTeil([]),
+      name: "Basis",
+      x_mm: 0,
+      y_mm: 0,
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck", fid: "a1", x: 0, y: 0, b: 80, t: 40, h_mm: 10, loch: false }],
+    };
+    const t2: Eigenteil = {
+      ...neuesTeil([t1]),
+      name: "Deckel",
+      x_mm: 120,
+      y_mm: 50,
+      hoehe_mm: 6,
+      formen: [{ typ: "rechteck", fid: "a2", x: 0, y: 0, b: 40, t: 20, h_mm: 6, loch: false }],
+    };
+
+    render(<Huelle start={[t1, t2]} />);
+    const teilKnoepfe = Array.from(document.querySelectorAll(".teileliste > ul > li > .baum-zeile .baum-text"));
+    expect(teilKnoepfe.length).toBe(2);
+
+    // Zweites Bauteil mit Strg+Klick hinzufügen
+    await benutzer.keyboard("{Control>}");
+    await benutzer.click(teilKnoepfe[1].closest("button")!);
+    await benutzer.keyboard("{/Control}");
+
+    expect(screen.getByTestId("bauteile-ausrichten-panel")).toBeTruthy();
+    expect(screen.getByTestId("ausrichten-referenz-name").textContent).toBe("Basis");
+
+    // Referenz tauschen und wieder zurücktauschen
+    await benutzer.click(screen.getByTestId("ausrichten-referenz-tauschen"));
+    expect(screen.getByTestId("ausrichten-referenz-name").textContent).toBe("Deckel");
+    await benutzer.click(screen.getByTestId("ausrichten-referenz-tauschen"));
+    expect(screen.getByTestId("ausrichten-referenz-name").textContent).toBe("Basis");
+
+    // Aufsetzen (Z) -> Deckel z_mm = 10
+    await benutzer.click(screen.getByTestId("ausrichten-aufsetzen-z"));
+    await benutzer.click(teilKnoepfe[1].closest("button")!);
+    expect((screen.getByTestId("teil-z") as HTMLInputElement).value).toBe("10");
+
+    // Rückgängig -> Deckel z_mm = 0, Wiederholen -> z_mm = 10
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect((screen.getByTestId("teil-z") as HTMLInputElement).value).toBe("0");
+    await benutzer.click(screen.getByTestId("wiederholen"));
+    expect((screen.getByTestId("teil-z") as HTMLInputElement).value).toBe("10");
+  });
+});

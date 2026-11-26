@@ -760,6 +760,109 @@ export function teilVerschieben3D(teil: Eigenteil, dx: number, dy: number, dz: n
   };
 }
 
+export type BauteilAusrichtung =
+  | "links"
+  | "rechts"
+  | "mitte_x"
+  | "vorne"
+  | "hinten"
+  | "mitte_y"
+  | "aufsetzen_z"
+  | "abstand_x"
+  | "abstand_y"
+  | "abstand_z";
+
+/** Berechnet die Welt-Bounding-Box [minX, minY, minZ, maxX, maxY, maxZ] eines Bauteils inklusive Drehung und Position. */
+export function teilWeltBox(teil: Eigenteil): [number, number, number, number, number, number] | null {
+  const mb = meshStlBox(teil);
+  let x0: number;
+  let y0: number;
+  let z0: number;
+  let x1: number;
+  let y1: number;
+  let z1: number;
+  if (mb) {
+    [x0, y0, z0, x1, y1, z1] = mb;
+  } else {
+    const ab = aussenBox(teil);
+    if (!ab) return null;
+    [x0, y0, x1, y1] = ab;
+    const zMinFormen = teil.formen.filter((f) => !f.loch).map((f) => f.z_mm ?? 0);
+    z0 = zMinFormen.length ? Math.min(...zMinFormen) : 0;
+    z1 = gesamthoehe(teil);
+  }
+  const grad = teil.drehung ?? 0;
+  if (Math.abs(grad) > 1e-6) {
+    const rad = (grad * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const ecken: Array<[number, number]> = [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ];
+    let rx0 = Infinity;
+    let ry0 = Infinity;
+    let rx1 = -Infinity;
+    let ry1 = -Infinity;
+    for (const [ex, ey] of ecken) {
+      const dx = ex - cx;
+      const dy = ey - cy;
+      const nx = cx + dx * cos - dy * sin;
+      const ny = cy + dx * sin + dy * cos;
+      if (nx < rx0) rx0 = nx;
+      if (ny < ry0) ry0 = ny;
+      if (nx > rx1) rx1 = nx;
+      if (ny > ry1) ry1 = ny;
+    }
+    x0 = rx0;
+    y0 = ry0;
+    x1 = rx1;
+    y1 = ry1;
+  }
+  const gx = teil.x_mm ?? 0;
+  const gy = teil.y_mm ?? 0;
+  const gz = teil.z_mm ?? 0;
+  return [
+    bereinigen(x0 + gx),
+    bereinigen(y0 + gy),
+    bereinigen(z0 + gz),
+    bereinigen(x1 + gx),
+    bereinigen(y1 + gy),
+    bereinigen(z1 + gz),
+  ];
+}
+
+/** Richtet `ziel` relativ zur festen Referenz `basis` aus, ohne `basis` oder Geometrie/Drehung zu verändern. */
+export function bauteileAusrichten(basis: Eigenteil, ziel: Eigenteil, art: BauteilAusrichtung, abstandMm = 0): Eigenteil {
+  const b = teilWeltBox(basis);
+  const z = teilWeltBox(ziel);
+  if (!b || !z) return ziel;
+  const ab = Number.isFinite(abstandMm) ? abstandMm : 0;
+  let dx = 0;
+  let dy = 0;
+  let dz = 0;
+  if (art === "links") dx = b[0] - z[0];
+  else if (art === "rechts") dx = b[3] - z[3];
+  else if (art === "mitte_x") dx = (b[0] + b[3]) / 2 - (z[0] + z[3]) / 2;
+  else if (art === "vorne") dy = b[1] - z[1];
+  else if (art === "hinten") dy = b[4] - z[4];
+  else if (art === "mitte_y") dy = (b[1] + b[4]) / 2 - (z[1] + z[4]) / 2;
+  else if (art === "aufsetzen_z") dz = b[5] - z[2];
+  else if (art === "abstand_x") dx = b[3] + ab - z[0];
+  else if (art === "abstand_y") dy = b[4] + ab - z[1];
+  else if (art === "abstand_z") dz = b[5] + ab - z[2];
+  return {
+    ...ziel,
+    x_mm: bereinigen((ziel.x_mm ?? 0) + dx),
+    y_mm: bereinigen((ziel.y_mm ?? 0) + dy),
+    z_mm: bereinigen(Math.max(0, (ziel.z_mm ?? 0) + dz)),
+  };
+}
+
 /** Dupliziert ein vollständiges Bauteil inklusive Formen, Features und neu zugeordneten Abhängigkeiten. */
 export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versatz: [number, number, number] = [20, 0, 0]): Eigenteil {
   const basis = neuesTeil(vorhandene);
