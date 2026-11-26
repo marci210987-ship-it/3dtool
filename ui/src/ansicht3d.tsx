@@ -581,7 +581,7 @@ export function Ansicht3D({
   boolPreview?: { op: "vereinigen" | "abziehen" | "schnittmenge"; cutterZiele: AuswahlZiel3D[] } | null;
   flaecheSkizzeVorschau?: FlaechenSkizze | null;
   flaecheBlick?: { flaeche: "oben" | "vorne" | "hinten" | "links" | "rechts"; key: number } | null;
-  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; fehlerText?: string; revision?: string }) => void;
+  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }) => void;
   stlBereich?: {
     teilId: string;
     box: { min: [number, number, number]; max: [number, number, number] };
@@ -2489,8 +2489,8 @@ export function Ansicht3D({
 
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
-    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision });
-  }, [status, gesamt, fehler, fertigRevision, onStatusInfo]);
+    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
+  }, [status, gesamt, fehler, fertigRevision, keinWebGL, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
   const messung: Messung | null = messPunkte.length === 2 ? messen(messPunkte[0].modell, messPunkte[1].modell) : null;

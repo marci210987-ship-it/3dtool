@@ -22,6 +22,7 @@ export interface SkizzeDaten {
   bedingungen: SkizzeBedingung[];
   operation: "aufbauen" | "abziehen";
   tiefe_mm: number;
+  aktiv?: boolean;
   zielFormFids?: string[];
 }
 
@@ -260,14 +261,68 @@ export function skizzeLoesen(
   for (const e of kopie) byId.set(e.id, e);
   const fehler: string[] = [];
 
-  // Konflikt-Vorprüfung
+  // Konflikt- und Referenz-Vorprüfung
+  const laengenProZiel = new Map<string, number>();
+  const radienProZiel = new Map<string, number>();
+  const winkelProZiel = new Map<string, number>();
   for (const b of bedingungen) {
+    if ("ziel" in b && !byId.has(b.ziel)) {
+      fehler.push(`Fehlende Element-Referenz (${b.ziel}).`);
+    }
+    if ("bezug" in b && b.bezug && !byId.has(b.bezug)) {
+      fehler.push(`Fehlende Bezugs-Referenz (${b.bezug}).`);
+    }
+    if (b.art === "zusammenfallend" && (!byId.has(b.a) || !byId.has(b.b))) {
+      fehler.push("Fehlende Referenz bei Punkt-Verbindung.");
+    }
     if ((b.art === "laenge" || b.art === "radius" || b.art === "durchmesser" || b.art === "abstand") && (!Number.isFinite(b.wert) || b.wert < 0.4)) {
       fehler.push(`Ungültiger Maßwert (${b.wert} mm).`);
+    }
+    if (b.art === "winkel" && !Number.isFinite(b.wert)) {
+      fehler.push(`Ungültiger Winkel (${b.wert}°).`);
+    }
+    if (b.art === "laenge") {
+      const prev = laengenProZiel.get(b.ziel);
+      if (prev !== undefined && Math.abs(prev - b.wert) > 1e-3) {
+        fehler.push(`Widersprüchliche Längenmaße (${prev} mm und ${b.wert} mm) an derselben Linie.`);
+      }
+      laengenProZiel.set(b.ziel, b.wert);
+    }
+    if (b.art === "radius" || b.art === "durchmesser") {
+      const rZiel = b.art === "durchmesser" ? b.wert / 2 : b.wert;
+      const prev = radienProZiel.get(b.ziel);
+      if (prev !== undefined && Math.abs(prev - rZiel) > 1e-3) {
+        fehler.push(`Widersprüchliche Radius-/Durchmessermaße an demselben Element.`);
+      }
+      radienProZiel.set(b.ziel, rZiel);
+    }
+    if (b.art === "winkel" && !b.bezug) {
+      const wNorm = ((b.wert % 180) + 180) % 180;
+      const prev = winkelProZiel.get(b.ziel);
+      if (prev !== undefined && Math.abs(prev - wNorm) > 0.1) {
+        fehler.push("Widersprüchliche Winkelbedingungen an derselben Linie.");
+      }
+      winkelProZiel.set(b.ziel, wNorm);
     }
     if (b.art === "horizontal") {
       if (bedingungen.some((x) => x.art === "vertikal" && x.ziel === b.ziel)) {
         fehler.push("Widersprüchliche Bedingungen: Linie kann nicht gleichzeitig horizontal und vertikal sein.");
+      }
+      const w = bedingungen.find((x) => x.art === "winkel" && !x.bezug && x.ziel === b.ziel);
+      if (w && w.art === "winkel") {
+        const wNorm = ((w.wert % 180) + 180) % 180;
+        if (Math.min(wNorm, 180 - wNorm) > 0.5) {
+          fehler.push("Widerspruch: Linie kann nicht gleichzeitig horizontal und schräg sein.");
+        }
+      }
+    }
+    if (b.art === "vertikal") {
+      const w = bedingungen.find((x) => x.art === "winkel" && !x.bezug && x.ziel === b.ziel);
+      if (w && w.art === "winkel") {
+        const wNorm = ((w.wert % 180) + 180) % 180;
+        if (Math.abs(wNorm - 90) > 0.5) {
+          fehler.push("Widerspruch: Linie kann nicht gleichzeitig vertikal und nicht-90° sein.");
+        }
       }
     }
   }
@@ -363,6 +418,55 @@ export function skizzeLoesen(
     }
   }
 
+  // Nachprüfung auf Endlichkeit und Konvergenz aller Bedingungen
+  for (const e of kopie) {
+    const werte =
+      e.typ === "linie"
+        ? [e.x1, e.y1, e.x2, e.y2]
+        : e.typ === "kreis"
+          ? [e.cx, e.cy, e.r]
+          : e.typ === "bogen"
+            ? [e.cx, e.cy, e.r, e.startGrad, e.endGrad]
+            : [e.x, e.y, e.b, e.t];
+    if (werte.some((w) => !Number.isFinite(w))) {
+      return { ok: false, elemente, fehler: ["Ungültige nicht-endliche Koordinaten beim Lösen."] };
+    }
+  }
+
+  for (const b of bedingungen) {
+    if (b.art === "horizontal") {
+      const l = byId.get(b.ziel);
+      if (l?.typ === "linie" && Math.abs(l.y2 - l.y1) > 0.05) {
+        fehler.push("Horizontale Bedingung konnte nicht aufgelöst werden.");
+      }
+    } else if (b.art === "vertikal") {
+      const l = byId.get(b.ziel);
+      if (l?.typ === "linie" && Math.abs(l.x2 - l.x1) > 0.05) {
+        fehler.push("Vertikale Bedingung konnte nicht aufgelöst werden.");
+      }
+    } else if (b.art === "laenge") {
+      const l = byId.get(b.ziel);
+      if (l?.typ === "linie" && Math.abs(dist(l.x1, l.y1, l.x2, l.y2) - b.wert) > 0.05) {
+        fehler.push(`Längenbedingung (${b.wert} mm) konnte nicht erfüllt werden.`);
+      }
+    } else if (b.art === "radius" || b.art === "durchmesser") {
+      const kr = byId.get(b.ziel);
+      const rZiel = b.art === "durchmesser" ? b.wert / 2 : b.wert;
+      if ((kr?.typ === "kreis" || kr?.typ === "bogen") && Math.abs(kr.r - rZiel) > 0.05) {
+        fehler.push("Radius-/Durchmesserbedingung konnte nicht erfüllt werden.");
+      }
+    } else if (b.art === "gleiche_laenge") {
+      const ref = byId.get(b.bezug);
+      const ziel = byId.get(b.ziel);
+      if (ref?.typ === "linie" && ziel?.typ === "linie") {
+        if (Math.abs(dist(ref.x1, ref.y1, ref.x2, ref.y2) - dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2)) > 0.05) {
+          fehler.push("Bedingung „Gleiche Länge“ konnte nicht aufgelöst werden.");
+        }
+      }
+    }
+  }
+  if (fehler.length > 0) return { ok: false, elemente, fehler };
+
   return { ok: true, elemente: kopie, fehler: [] };
 }
 
@@ -406,13 +510,27 @@ export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten,
   if (!res.ok) return { ok: false, teil, fehler: res.fehler };
 
   const alteFids = new Set(skizze.zielFormFids ?? []);
-  const restFormen = teil.formen.filter((f) => !f.fid || !alteFids.has(f.fid));
-  const neueFids = res.formen.map((f) => f.fid!).filter(Boolean);
+  const erstIdx = teil.formen.findIndex((f) => f.fid && alteFids.has(f.fid));
+  const aktivFlag = skizze.aktiv === false ? false : undefined;
+  const neueFormenMitAktiv = aktivFlag === false ? res.formen.map((f) => ({ ...f, aktiv: false })) : res.formen;
+  const neueFids = neueFormenMitAktiv.map((f) => f.fid!).filter(Boolean);
   const skizzeMitFids: SkizzeDaten = { ...aktualisierteSkizze, zielFormFids: neueFids };
-  const skizzenListe = [...(teil.skizzen ?? []).filter((s) => s.id !== skizze.id), skizzeMitFids];
+  const skizzenListe =
+    teil.skizzen?.some((s) => s.id === skizze.id)
+      ? teil.skizzen.map((s) => (s.id === skizze.id ? skizzeMitFids : s))
+      : [...(teil.skizzen ?? []), skizzeMitFids];
+
+  let aktualisierteFormen: Form[];
+  if (erstIdx >= 0) {
+    const vor = teil.formen.slice(0, erstIdx).filter((f) => !f.fid || !alteFids.has(f.fid));
+    const nach = teil.formen.slice(erstIdx).filter((f) => !f.fid || !alteFids.has(f.fid));
+    aktualisierteFormen = [...vor, ...neueFormenMitAktiv, ...nach];
+  } else {
+    aktualisierteFormen = [...teil.formen, ...neueFormenMitAktiv];
+  }
   return {
     ok: true,
-    teil: { ...teil, formen: [...restFormen, ...res.formen], skizzen: skizzenListe },
+    teil: { ...teil, formen: aktualisierteFormen, skizzen: skizzenListe },
     fehler: [],
   };
 }

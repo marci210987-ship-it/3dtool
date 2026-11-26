@@ -314,8 +314,10 @@ def _text_koerper(form: dict, z0: float, h0: float):
     import Part
     from sidecar.pixelschrift import text_rechtecke
 
+    # Leichter 0,005-mm-Überlapp verhindert nicht-mannigfaltige Berührungen an diagonalen Pixel-Ecken
+    eps = 0.005
     boxen = [
-        Part.makeBox(b, t, h0, App.Vector(x, y, z0))
+        Part.makeBox(b + 2.0 * eps, t + 2.0 * eps, h0, App.Vector(x - eps, y - eps, z0))
         for x, y, b, t in text_rechtecke(str(form["text"]), float(form["x"]), float(form["y"]), float(form["schrift_mm"]))
     ]
     if not boxen:
@@ -509,8 +511,8 @@ def _eigen_shape(params: dict):
     if hoehe_gesamt <= 0:
         hoehe_gesamt = hoehe
     plus = _profil_koerper(params) if params.get("Profil") else None
-    minus = []
-    schnitt = []
+    nachlauf_minus = []
+    nachlauf_schnitt = []
     for form in params["Formen"]:
         if form.get("aktiv") is False:
             continue
@@ -524,15 +526,23 @@ def _eigen_shape(params: dict):
             if standard and schraege:
                 # Die Aufweitung gilt bis zur Oberkante; das Werkzeug ragt 1 mm darüber hinaus
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-            minus.append(_form_koerper(form, z0, h0, schraege))
-            minus.extend(_senk_werkzeuge(form, hoehe_gesamt))
+            werkzeuge = [_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt)
+            if plus is None:
+                nachlauf_minus.extend(werkzeuge)
+            else:
+                for wk in werkzeuge:
+                    plus = plus.cut(wk)
         elif op == "schnittmenge":
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
                 h0 = 2.0 * float(form.get("r") or 0.0)
             else:
                 h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
-            schnitt.append(_form_koerper(form, z0, h0, schraege))
+            wk = _form_koerper(form, z0, h0, schraege)
+            if plus is None:
+                nachlauf_schnitt.append(wk)
+            else:
+                plus = plus.common(wk)
         else:
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -541,12 +551,16 @@ def _eigen_shape(params: dict):
                 h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
             koerper = _form_koerper(form, z0, h0, schraege)
             plus = koerper if plus is None else plus.fuse(koerper)
+            if nachlauf_schnitt:
+                for s in nachlauf_schnitt:
+                    plus = plus.common(s)
+                nachlauf_schnitt.clear()
+            if nachlauf_minus:
+                for loch in nachlauf_minus:
+                    plus = plus.cut(loch)
+                nachlauf_minus.clear()
     if plus is None:
         raise ValueError("Keine Form, die Material hinzufügt.")
-    for s in schnitt:
-        plus = plus.common(s)
-    for loch in minus:
-        plus = plus.cut(loch)
     if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
         raise ValueError("Die boolesche Operation ergibt keinen gültigen Volumenkörper (z. B. keine Überlappung bei Schnittmenge oder Körper vollständig abgezogen).")
     if not plus.isValid():

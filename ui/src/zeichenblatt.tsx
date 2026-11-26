@@ -227,7 +227,7 @@ export function Zeichnen({
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
   const [vollbild, setVollbild] = useState(false);
   const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
-  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string; revision?: string }>({ status: "leer", volumenCm3: 0 });
+  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }>({ status: "leer", volumenCm3: 0 });
   const [gewaehlteKanten, setGewaehlteKanten] = useState<KantenSignatur[]>([]);
   const [kanteArt, setKanteArt] = useState<"rund" | "fase">("rund");
   const [kanteWertText, setKanteWertText] = useState("2");
@@ -2753,8 +2753,9 @@ export function Zeichnen({
                 }
                 validierungAusstehend={
                   gewaehlteKanten.length > 0 &&
-                  !(status3d.status === "fehler" && status3d.fehlerText === "Der Dienst antwortet nicht.") &&
+                  !status3d.ohneWebGL &&
                   (status3d.status === "rechnet" ||
+                    status3d.status !== "fertig" ||
                     status3d.revision !==
                       `${teil.id}|${kanteArt}|${kanteWertText}|${kanteAktiv}|${gewaehlteKanten.map((k) => k.id).join(",")}|${bearbeiteKantenOpId ?? ""}`)
                 }
@@ -3957,14 +3958,37 @@ export function Zeichnen({
                   setSkizzeStartPunkt(null);
                   setWerkzeug("skizze");
                 }}
+                onSkizzeToggleAktiv={(skizzeId) => {
+                  const sk = (teil.skizzen ?? []).find((s) => s.id === skizzeId);
+                  if (!sk) return;
+                  const neuAktiv = sk.aktiv === false;
+                  const zielFids = new Set(sk.zielFormFids ?? []);
+                  onChange(
+                    teile.map((t) =>
+                      t.id === teil.id
+                        ? {
+                            ...t,
+                            skizzen: (t.skizzen ?? []).map((s) => (s.id === skizzeId ? { ...s, aktiv: neuAktiv } : s)),
+                            formen: t.formen.map((f) =>
+                              (f.fid && zielFids.has(f.fid)) || f.fid?.startsWith(`${skizzeId}_`)
+                                ? { ...f, aktiv: neuAktiv }
+                                : f,
+                            ),
+                          }
+                        : t,
+                    ),
+                  );
+                }}
                 onSkizzeLoeschen={(skizzeId) => {
+                  const sk = (teil.skizzen ?? []).find((s) => s.id === skizzeId);
+                  const zielFids = new Set(sk?.zielFormFids ?? []);
                   onChange(
                     teile.map((t) =>
                       t.id === teil.id
                         ? {
                             ...t,
                             skizzen: (t.skizzen ?? []).filter((s) => s.id !== skizzeId),
-                            formen: t.formen.filter((f) => !f.fid?.startsWith(`${skizzeId}_`)),
+                            formen: t.formen.filter((f) => !(f.fid && zielFids.has(f.fid)) && !f.fid?.startsWith(`${skizzeId}_`)),
                           }
                         : t,
                     ),

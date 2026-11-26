@@ -10,6 +10,7 @@ interface HistoriePanelProps {
   onFormToggleAktiv: (idx: number) => void;
   onFormLoeschen: (idx: number) => void;
   onSkizzeOeffnen: (skizzeId: string) => void;
+  onSkizzeToggleAktiv?: (skizzeId: string) => void;
   onSkizzeLoeschen: (skizzeId: string) => void;
   onSeitenlochOeffnen: (idx: number) => void;
   onSeitenlochToggleAktiv: (idx: number) => void;
@@ -29,6 +30,7 @@ export function HistoriePanel({
   onFormToggleAktiv,
   onFormLoeschen,
   onSkizzeOeffnen,
+  onSkizzeToggleAktiv,
   onSkizzeLoeschen,
   onSeitenlochOeffnen,
   onSeitenlochToggleAktiv,
@@ -87,8 +89,10 @@ export function HistoriePanel({
           );
         })}
 
-        {skizzen.map((sk, idx) => (
-          <li key={sk.id} className={aktiveSkizzeId === sk.id ? "aktiv" : undefined}>
+        {skizzen.map((sk, idx) => {
+          const aktiv = sk.aktiv !== false;
+          return (
+          <li key={sk.id} className={aktiveSkizzeId === sk.id ? "aktiv" : undefined} style={{ opacity: aktiv ? 1 : 0.55 }}>
             <button
               type="button"
               className="form-waehl"
@@ -96,19 +100,33 @@ export function HistoriePanel({
               onClick={() => onSkizzeOeffnen(sk.id)}
               title="Skizze zum Bearbeiten öffnen"
             >
-              {sk.name || `Skizze ${idx + 1}`} ({sk.flaeche})
+              {sk.name || `Skizze ${idx + 1}`} ({sk.flaeche}){!aktiv ? " (aus)" : ""}
             </button>
-            <button
-              type="button"
-              className="mini-knopf"
-              data-testid={`historie-skizze-del-${idx}`}
-              title="Skizze löschen"
-              onClick={() => onSkizzeLoeschen(sk.id)}
-            >
-              ×
-            </button>
+            <span className="knopfzeile" style={{ gap: 2 }}>
+              {onSkizzeToggleAktiv && (
+                <button
+                  type="button"
+                  className="mini-knopf"
+                  data-testid={`historie-skizze-toggle-${idx}`}
+                  title={aktiv ? "Deaktivieren" : "Aktivieren"}
+                  onClick={() => onSkizzeToggleAktiv(sk.id)}
+                >
+                  {aktiv ? "An" : "Aus"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="mini-knopf"
+                data-testid={`historie-skizze-del-${idx}`}
+                title="Skizze und erzeugte Formen löschen"
+                onClick={() => onSkizzeLoeschen(sk.id)}
+              >
+                ×
+              </button>
+            </span>
           </li>
-        ))}
+          );
+        })}
 
         {seitenloecher.map((sl, idx) => {
           const aktiv = sl.aktiv !== false;
