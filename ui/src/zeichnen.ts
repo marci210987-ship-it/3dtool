@@ -976,7 +976,7 @@ export function booleschKombinieren(
         const verschoben = formVerschieben3D(f, dx, dy, dz);
         const mitHoehe = { ...verschoben, h_mm: verschoben.h_mm ?? t.hoehe_mm } as Form;
         const mitDrehung =
-          Math.abs(relWinkel) > 1e-6 && (mitHoehe.typ === "rechteck" || mitHoehe.typ === "text")
+          Math.abs(relWinkel) > 1e-6 && mitHoehe.typ === "rechteck"
             ? { ...mitHoehe, winkel: bereinigen((mitHoehe.winkel ?? 0) + relWinkel) }
             : mitHoehe;
         importierteFormen.push({ ...mitDrehung, fid: crypto.randomUUID(), operation: op, loch: op === "abziehen" });
