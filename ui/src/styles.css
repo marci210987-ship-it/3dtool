@@ -579,8 +579,8 @@ input, select {
 .toolbar-mehr-menu {
   position: absolute;
   top: calc(100% + 4px);
-  right: 0;
-  z-index: 45;
+  left: 0;
+  z-index: 50;
   min-width: 210px;
   background: var(--karte);
   border: 1px solid var(--linie-stark);

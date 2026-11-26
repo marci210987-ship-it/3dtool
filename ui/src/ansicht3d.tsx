@@ -8,7 +8,7 @@ import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
 import { berechneSnap3D, snapToleranzMm, type Achse3D, type Box3D } from "./snap3d";
-import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type Form, type MassFeld } from "./zeichnen";
+import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type MassFeld } from "./zeichnen";
 
 export interface Netz {
   teil: string;
@@ -403,6 +403,8 @@ export function Ansicht3D({
   onKanteKlick,
   bohrVorschau,
   boolPreview,
+  flaecheSkizzeVorschau,
+  flaecheBlick,
   onStatusInfo,
   stlBereich,
   stlBereichKlickAktiv = false,
@@ -444,6 +446,8 @@ export function Ansicht3D({
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
   boolPreview?: { op: "vereinigen" | "abziehen" | "schnittmenge"; cutterZiele: AuswahlZiel3D[] } | null;
+  flaecheSkizzeVorschau?: FlaechenSkizze | null;
+  flaecheBlick?: { flaeche: "oben" | "vorne" | "hinten" | "links" | "rechts"; key: number } | null;
   onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number }) => void;
   stlBereich?: {
     teilId: string;
@@ -1530,14 +1534,42 @@ export function Ansicht3D({
         const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], versatz);
         const nm = new THREE.Matrix3().getNormalMatrix(treffer.object.matrixWorld);
         const n = treffer.face.normal.clone().applyMatrix3(nm).normalize();
-        const [nx, ny, nz] = [n.x, -n.z, n.y];
+        let [nx, ny, nz] = [n.x, -n.z, n.y];
+        let lokalPunkt: Vek = [...modellPunkt];
+        const tObj = teileRef.current?.find((t) => t.id === aktivTeilIdRef.current) ?? teileRef.current?.[0];
+        if (tObj) {
+          const gx = tObj.x_mm ?? 0;
+          const gy = tObj.y_mm ?? 0;
+          const gz = tObj.z_mm ?? 0;
+          let lx = modellPunkt[0] - gx;
+          let ly = modellPunkt[1] - gy;
+          const lz = Math.max(0, modellPunkt[2] - gz);
+          const gd = tObj.drehung ?? 0;
+          if (Math.abs(gd) > 1e-6) {
+            const rad = (-gd * Math.PI) / 180;
+            const c = Math.cos(rad);
+            const si = Math.sin(rad);
+            const ab = aussenBox(tObj);
+            const cx = ab ? (ab[0] + ab[2]) / 2 : 0;
+            const cy = ab ? (ab[1] + ab[3]) / 2 : 0;
+            const dx = lx - cx;
+            const dy = ly - cy;
+            lx = bereinigen(cx + dx * c - dy * si);
+            ly = bereinigen(cy + dx * si + dy * c);
+            const rnx = nx * c - ny * si;
+            const rny = nx * si + ny * c;
+            nx = rnx;
+            ny = rny;
+          }
+          lokalPunkt = [bereinigen(lx), bereinigen(ly), bereinigen(lz)];
+        }
         const ax = Math.abs(nx);
         const ay = Math.abs(ny);
         const az = Math.abs(nz);
         const flaeche: Flaeche3D =
           az >= ax && az >= ay ? (nz >= 0 ? "oben" : "unten") : ay >= ax ? (ny >= 0 ? "hinten" : "vorne") : nx >= 0 ? "rechts" : "links";
-        setAuswahlInfo(`Fläche „${flaeche}“ gewählt (${modellPunkt[0]} / ${modellPunkt[1]} / ${modellPunkt[2]} mm).`);
-        onFlaecheRef.current(flaeche, modellPunkt);
+        setAuswahlInfo(`Fläche „${flaeche}“ gewählt (${lokalPunkt[0]} / ${lokalPunkt[1]} / ${lokalPunkt[2]} mm).`);
+        onFlaecheRef.current(flaeche, lokalPunkt);
         return;
       }
 
@@ -1850,24 +1882,110 @@ export function Ansicht3D({
     const s = szene.current;
     if (!s) return;
     s.vorschauGruppe.clear();
-    if (!bohrVorschau || bohrVorschau.d <= 0) {
-      s.zeichnen();
-      return;
+    if (bohrVorschau && bohrVorschau.d > 0) {
+      const zyl = new THREE.Mesh(
+        new THREE.CylinderGeometry(bohrVorschau.d / 2, bohrVorschau.d / 2, Math.max(2, bohrVorschau.tiefe), 24),
+        new THREE.MeshBasicMaterial({ color: 0xe11d48, transparent: true, opacity: 0.48, depthTest: false }),
+      );
+      if (bohrVorschau.flaeche === "oben" || bohrVorschau.flaeche === "unten") {
+        zyl.rotation.x = Math.PI / 2;
+      } else if (bohrVorschau.flaeche === "links" || bohrVorschau.flaeche === "rechts") {
+        zyl.rotation.z = Math.PI / 2;
+      }
+      zyl.position.set(bohrVorschau.x, bohrVorschau.y, bohrVorschau.z);
+      zyl.renderOrder = 9;
+      s.vorschauGruppe.add(zyl);
     }
-    const zyl = new THREE.Mesh(
-      new THREE.CylinderGeometry(bohrVorschau.d / 2, bohrVorschau.d / 2, Math.max(2, bohrVorschau.tiefe), 24),
-      new THREE.MeshBasicMaterial({ color: 0xe11d48, transparent: true, opacity: 0.48, depthTest: false }),
-    );
-    if (bohrVorschau.flaeche === "oben" || bohrVorschau.flaeche === "unten") {
-      zyl.rotation.x = Math.PI / 2;
-    } else if (bohrVorschau.flaeche === "links" || bohrVorschau.flaeche === "rechts") {
-      zyl.rotation.z = Math.PI / 2;
+
+    if (flaecheSkizzeVorschau) {
+      const aktivTeil = teile?.find((t) => t.id === aktivTeilId) ?? teile?.[0];
+      const box = aktivTeil ? aussenBox(aktivTeil) ?? [0, 0, 40, 40] : [0, 0, 40, 40];
+      const hTeil = aktivTeil ? gesamthoehe(aktivTeil) : teilHoehe;
+      const gx = aktivTeil?.x_mm ?? 0;
+      const gy = aktivTeil?.y_mm ?? 0;
+      const gz = aktivTeil?.z_mm ?? 0;
+      const sk = flaecheSkizzeVorschau;
+      const flaecheGruppe = new THREE.Group();
+      const cxLocal = (box[0] + box[2]) / 2;
+      const cyLocal = (box[1] + box[3]) / 2;
+      flaecheGruppe.position.set(gx + cxLocal, gy + cyLocal, gz);
+      flaecheGruppe.rotation.z = ((aktivTeil?.drehung ?? 0) * Math.PI) / 180;
+
+      // Hervorhebung der gewählten Fläche
+      const fw = sk.flaeche === "oben" || sk.flaeche === "vorne" || sk.flaeche === "hinten" ? box[2] - box[0] : box[3] - box[1];
+      const fh = sk.flaeche === "oben" ? box[3] - box[1] : hTeil;
+      const ebeneMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(Math.max(1, fw), Math.max(1, fh)),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthTest: false }),
+      );
+      if (sk.flaeche === "oben") {
+        ebeneMesh.position.set(0, 0, hTeil + 0.15);
+      } else if (sk.flaeche === "vorne") {
+        ebeneMesh.rotation.x = Math.PI / 2;
+        ebeneMesh.position.set(0, box[1] - cyLocal - 0.15, hTeil / 2);
+      } else if (sk.flaeche === "hinten") {
+        ebeneMesh.rotation.x = Math.PI / 2;
+        ebeneMesh.position.set(0, box[3] - cyLocal + 0.15, hTeil / 2);
+      } else if (sk.flaeche === "links") {
+        ebeneMesh.rotation.y = Math.PI / 2;
+        ebeneMesh.rotation.x = Math.PI / 2;
+        ebeneMesh.position.set(box[0] - cxLocal - 0.15, 0, hTeil / 2);
+      } else {
+        ebeneMesh.rotation.y = Math.PI / 2;
+        ebeneMesh.rotation.x = Math.PI / 2;
+        ebeneMesh.position.set(box[2] - cxLocal + 0.15, 0, hTeil / 2);
+      }
+      ebeneMesh.renderOrder = 8;
+      flaecheGruppe.add(ebeneMesh);
+
+      // Kontur + Extrusions-/Taschen-Vorschau
+      const tiefe = sk.operation === "aufbauen" ? Math.max(0.4, sk.tiefe_mm) : sk.tiefe_mm > 0 ? sk.tiefe_mm : sk.flaeche === "oben" ? hTeil : Math.max(box[2] - box[0], box[3] - box[1]);
+      const meshGeo =
+        sk.kontur === "kreis"
+          ? new THREE.CylinderGeometry(Math.max(0.2, sk.d_mm / 2), Math.max(0.2, sk.d_mm / 2), Math.max(0.4, tiefe), 24)
+          : new THREE.BoxGeometry(Math.max(0.4, sk.b_mm), Math.max(0.4, sk.h_mm), Math.max(0.4, tiefe));
+      const mesh = new THREE.Mesh(
+        meshGeo,
+        new THREE.MeshBasicMaterial({
+          color: sk.operation === "aufbauen" ? 0x00ae42 : 0xe11d48,
+          transparent: true,
+          opacity: 0.48,
+          depthTest: false,
+        }),
+      );
+      if (sk.flaeche === "oben") {
+        if (sk.kontur === "kreis") mesh.rotation.x = Math.PI / 2;
+        const zCenter = sk.operation === "aufbauen" ? hTeil + tiefe / 2 : hTeil - tiefe / 2;
+        mesh.position.set(sk.u_mm - cxLocal, sk.v_mm - cyLocal, zCenter);
+      } else if (sk.flaeche === "vorne" || sk.flaeche === "hinten") {
+        if (sk.kontur === "rechteck") mesh.rotation.x = Math.PI / 2;
+        const sign = sk.flaeche === "vorne" ? -1 : 1;
+        const wandY = (sk.flaeche === "vorne" ? box[1] : box[3]) - cyLocal;
+        const yCenter = sk.operation === "aufbauen" ? wandY + sign * (tiefe / 2) : wandY - sign * (tiefe / 2);
+        mesh.position.set(sk.u_mm - cxLocal, yCenter, sk.v_mm);
+      } else {
+        if (sk.kontur === "kreis") mesh.rotation.z = Math.PI / 2;
+        else {
+          mesh.rotation.y = Math.PI / 2;
+          mesh.rotation.x = Math.PI / 2;
+        }
+        const sign = sk.flaeche === "links" ? -1 : 1;
+        const wandX = (sk.flaeche === "links" ? box[0] : box[2]) - cxLocal;
+        const xCenter = sk.operation === "aufbauen" ? wandX + sign * (tiefe / 2) : wandX - sign * (tiefe / 2);
+        mesh.position.set(xCenter, sk.u_mm - cyLocal, sk.v_mm);
+      }
+      mesh.renderOrder = 9;
+      flaecheGruppe.add(mesh);
+      s.vorschauGruppe.add(flaecheGruppe);
     }
-    zyl.position.set(bohrVorschau.x, bohrVorschau.y, bohrVorschau.z);
-    zyl.renderOrder = 9;
-    s.vorschauGruppe.add(zyl);
+
     s.zeichnen();
-  }, [bohrVorschau, offen]);
+  }, [bohrVorschau, flaecheSkizzeVorschau, teile, aktivTeilId, teilHoehe, offen]);
+
+  useEffect(() => {
+    if (!flaecheBlick) return;
+    blick(flaecheBlick.flaeche);
+  }, [flaecheBlick, blick]);
 
   useEffect(() => {
     const s = szene.current;

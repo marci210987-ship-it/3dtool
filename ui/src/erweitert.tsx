@@ -161,13 +161,32 @@ export function SeitenlochPanel({ teil, onChange }: { teil: Eigenteil; onChange:
             </select>
           </label>
           <label>
+            Operation
+            <select
+              data-testid={`sl-op-${i}`}
+              value={l.operation ?? "abziehen"}
+              onChange={(e) => aendern(i, { operation: e.target.value as "abziehen" | "aufbauen" })}
+            >
+              <option value="abziehen">Ausschneiden / Bohrung</option>
+              <option value="aufbauen">Aufbauen / Extrudieren</option>
+            </select>
+          </label>
+          <label>
             Form
             <select
               data-testid={`sl-art-${i}`}
               value={l.art}
-              onChange={(e) => aendern(i, e.target.value === "rund" ? { art: "rund", d_mm: l.d_mm ?? 4 } : { art: "schlitz", b_mm: l.b_mm ?? 8, h_mm: l.h_mm ?? 3 })}
+              onChange={(e) =>
+                aendern(
+                  i,
+                  e.target.value === "rund"
+                    ? { art: "rund", d_mm: l.d_mm ?? 4 }
+                    : { art: e.target.value as "schlitz" | "rechteck", b_mm: l.b_mm ?? 8, h_mm: l.h_mm ?? 3 },
+                )
+              }
             >
-              <option value="rund">Bohrung</option>
+              <option value="rund">Bohrung / Kreis</option>
+              <option value="rechteck">Rechteck</option>
               <option value="schlitz">Schlitz (Rechteck)</option>
             </select>
           </label>

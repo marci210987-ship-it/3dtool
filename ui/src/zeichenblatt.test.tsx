@@ -564,3 +564,37 @@ describe("Phase 6: Boolesche Körperoperationen (Körper kombinieren)", () => {
     expect(screen.getByTestId("anzahl").textContent).toBe("2");
   });
 });
+
+describe("Phase 7: Direkt auf Flächen konstruieren", () => {
+  it("ermöglicht Skizze auf Ober- und Seitenflächen mit Aufbau/Tasche, Validierung und Undo/Redo", async () => {
+    const benutzer = userEvent.setup();
+    const quader: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck", fid: "q1", x: 0, y: 0, b: 60, t: 40, h_mm: 10, loch: false }],
+    };
+    render(<Huelle start={[quader]} />);
+
+    await benutzer.click(screen.getByTestId("werkzeug-flaeche_skizze"));
+    expect(screen.getByTestId("flaeche-skizze-panel")).toBeTruthy();
+
+    // Ungültige Position auf Seitenwand vorne -> Fehlermeldung + Button gesperrt
+    await benutzer.selectOptions(screen.getByTestId("flaeche-skizze-seite"), "vorne");
+    await benutzer.clear(screen.getByTestId("flaeche-skizze-u"));
+    await benutzer.type(screen.getByTestId("flaeche-skizze-u"), "120");
+    expect(screen.getByTestId("flaeche-skizze-fehler").textContent).toContain("außerhalb");
+    expect((screen.getByTestId("flaeche-skizze-anwenden") as HTMLButtonElement).disabled).toBe(true);
+
+    // Gültig auf Oberseite -> Kreis aufbauen -> 2 Formen, Undo -> 1 Form
+    await benutzer.selectOptions(screen.getByTestId("flaeche-skizze-seite"), "oben");
+    await benutzer.selectOptions(screen.getByTestId("flaeche-skizze-kontur"), "kreis");
+    await benutzer.selectOptions(screen.getByTestId("flaeche-skizze-op"), "aufbauen");
+    await benutzer.click(screen.getByTestId("flaeche-skizze-anwenden"));
+    expect(document.querySelectorAll(".formliste li")).toHaveLength(2);
+
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect(document.querySelectorAll(".formliste li")).toHaveLength(1);
+    await benutzer.click(screen.getByTestId("wiederholen"));
+    expect(document.querySelectorAll(".formliste li")).toHaveLength(2);
+  });
+});

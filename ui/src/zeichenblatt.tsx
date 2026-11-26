@@ -32,11 +32,15 @@ import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./im
 import { leseStlBuffer } from "./stl_import";
 import { stlBereichStrecken, stlBereichVerschieben, type Achse as StlAchse, type StlBereichBox } from "./stl_bereich";
 import {
+  aussenBox,
   aussenmass,
   bauteileAusrichten,
   type BauteilAusrichtung,
   bereinigen,
   booleschKombinieren,
+  flaecheSkizzeAnwenden,
+  type FlaechenSkizze,
+  MIN_MM,
   bohrungsWarnungen,
   ausrichten,
   type AusrichtModus,
@@ -98,7 +102,7 @@ import {
   verschieben,
 } from "./zeichnen";
 
-type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "lochkreis" | "langloch" | "polygon" | "text";
+type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "lochkreis" | "langloch" | "polygon" | "text";
 type AnsichtModus = "split" | "2d" | "3d";
 
 interface Entwurf {
@@ -226,6 +230,18 @@ export function Zeichnen({
   const [erweitertOffen, setErweitertOffen] = useState(false);
   const [bohrVorgabe, setBohrVorgabe] = useState<{ flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null>(null);
   const [bohrVorschau, setBohrVorschau] = useState<BohrungVorschau | null>(null);
+  const [flaecheSkizze, setFlaecheSkizze] = useState<FlaechenSkizze>({
+    flaeche: "oben",
+    kontur: "rechteck",
+    operation: "aufbauen",
+    u_mm: 20,
+    v_mm: 15,
+    b_mm: 14,
+    h_mm: 10,
+    d_mm: 10,
+    tiefe_mm: 6,
+  });
+  const [flaecheBlick, setFlaecheBlick] = useState<{ flaeche: "oben" | Seite; key: number } | null>(null);
   const [importOffen, setImportOffen] = useState(false);
   const importDetailsRef = useRef<HTMLDetailsElement>(null);
   const [lochkreisVorschau, setLochkreisVorschau] = useState<LochkreisVorschau | null>(null);
@@ -1130,6 +1146,7 @@ export function Zeichnen({
             { id: "rechteck" as const, titel: "Quader", icon: <IconQuader size={17} />, hilfe: "Platte / Quader zeichnen" },
             { id: "kreis" as const, titel: "Zylinder", icon: <IconZylinder size={17} />, hilfe: "Zylinder / Kreis zeichnen" },
             { id: "bohrung" as const, titel: "Bohrung", icon: <IconBohrung size={17} />, hilfe: "Bohrung auf Fläche setzen" },
+            { id: "flaeche_skizze" as const, titel: "Auf Fläche", icon: <IconQuader size={17} />, hilfe: "Auf 3D-Fläche zeichnen (Aufbauen / Ausschneiden)" },
             { id: "lochkreis" as const, titel: "Lochkreis", icon: <IconLochkreis size={17} />, hilfe: "Kreisförmiges Bohrmuster" },
             ...(toolbarKompakt ? [] : [
               { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={17} />, hilfe: "Langloch / Nut" },
@@ -1750,6 +1767,10 @@ export function Zeichnen({
               <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
                 <span>Klicke auf eine Fläche im 3D-Modell oder passe die Bohrmaße rechts an.</span>
               </div>
+            ) : werkzeug === "flaeche_skizze" ? (
+              <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
+                <span>Klicke eine ebene Fläche am 3D-Modell an und wähle Aufbauen oder Ausschneiden.</span>
+              </div>
             ) : werkzeug === "stl_bereich" && stlAuswahlTris.length === 0 ? (
               <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
                 <span>Klicke auf eine Fläche am STL-Modell, um den Bereich auszuwählen.</span>
@@ -2024,7 +2045,7 @@ export function Zeichnen({
                   auswahl={auswahl}
                   formGriffeAktiv={werkzeug === "wahl"}
                   interaktionModus={
-                    werkzeug === "bohrung"
+                    werkzeug === "bohrung" || werkzeug === "flaeche_skizze"
                       ? "flaeche"
                       : werkzeug === "verschieben"
                         ? "verschieben"
@@ -2124,8 +2145,14 @@ export function Zeichnen({
                   }}
                   onFormMasseCancel={formMassZugAbbrechen}
                   onFlaecheKlick={(flaeche, punkt) => {
-                    if (werkzeug !== "bohrung" || flaeche === "unten") return;
-                    setBohrVorgabe({ flaeche, x: punkt[0], y: punkt[1], z: punkt[2], key: Date.now() });
+                    if (flaeche === "unten") return;
+                    if (werkzeug === "bohrung") {
+                      setBohrVorgabe({ flaeche, x: punkt[0], y: punkt[1], z: punkt[2], key: Date.now() });
+                    } else if (werkzeug === "flaeche_skizze") {
+                      const u = flaeche === "links" || flaeche === "rechts" ? punkt[1] : punkt[0];
+                      const v = flaeche === "oben" ? punkt[1] : Math.max(1, punkt[2]);
+                      setFlaecheSkizze((prev) => ({ ...prev, flaeche, u_mm: bereinigen(u), v_mm: bereinigen(v) }));
+                    }
                   }}
                   onKanteKlick={() => {
                     setAuswahl(null);
@@ -2168,6 +2195,8 @@ export function Zeichnen({
                   stlVerschiebenAktiv={werkzeug === "stl_bereich" && stlUntermodus === "verschieben"}
                   stlPraeziseAktiv={werkzeug === "stl_bereich" && stlPraeziseModus}
                   bohrVorschau={(werkzeug === "bohrung" ? bohrVorschau : null) as BohrVorschau3D | null}
+                  flaecheSkizzeVorschau={werkzeug === "flaeche_skizze" ? flaecheSkizze : null}
+                  flaecheBlick={flaecheBlick}
                   boolPreview={
                     boolVorschauOp
                       ? {
@@ -2413,6 +2442,126 @@ export function Zeichnen({
                 onAbbrechen={() => setWerkzeug("wahl")}
               />
             )}
+            {werkzeug === "flaeche_skizze" && (() => {
+              const sk = flaecheSkizze;
+              const box = aussenBox(teil) ?? [0, 0, 40, 40];
+              const hTeil = gesamthoehe(teil);
+              let skFehler: string | null = null;
+              if (sk.kontur === "kreis" && (!Number.isFinite(sk.d_mm) || sk.d_mm < MIN_MM)) {
+                skFehler = "Durchmesser muss mindestens 0,4 mm betragen.";
+              } else if (sk.kontur === "rechteck" && (!Number.isFinite(sk.b_mm) || sk.b_mm < MIN_MM || !Number.isFinite(sk.h_mm) || sk.h_mm < MIN_MM)) {
+                skFehler = "Breite und Höhe der Kontur müssen mindestens 0,4 mm betragen.";
+              } else if (sk.operation === "aufbauen" && (!Number.isFinite(sk.tiefe_mm) || sk.tiefe_mm < MIN_MM)) {
+                skFehler = "Extrusionshöhe muss mindestens 0,4 mm betragen.";
+              } else if (sk.flaeche !== "oben") {
+                const [uMin, uMax] = sk.flaeche === "vorne" || sk.flaeche === "hinten" ? [box[0], box[2]] : [box[1], box[3]];
+                const wHalb = (sk.kontur === "kreis" ? sk.d_mm : sk.b_mm) / 2;
+                const hHalb = (sk.kontur === "kreis" ? sk.d_mm : sk.h_mm) / 2;
+                if (sk.u_mm - wHalb < uMin - 1e-6 || sk.u_mm + wHalb > uMax + 1e-6 || sk.v_mm - hHalb < -1e-6 || sk.v_mm + hHalb > hTeil + 1e-6) {
+                  skFehler = "Die Kontur liegt außerhalb der ausgewählten Seitenfläche.";
+                }
+              }
+              return (
+                <div className="werkzeug-panel" data-testid="flaeche-skizze-panel">
+                  <h3>Auf Fläche zeichnen</h3>
+                  <div className="formular-kompakt">
+                    <label>
+                      Fläche
+                      <select
+                        data-testid="flaeche-skizze-seite"
+                        value={sk.flaeche}
+                        onChange={(e) => {
+                          const fl = e.target.value as "oben" | Seite;
+                          const uMitte = fl === "links" || fl === "rechts" ? (box[1] + box[3]) / 2 : (box[0] + box[2]) / 2;
+                          const vMitte = fl === "oben" ? (box[1] + box[3]) / 2 : hTeil / 2;
+                          setFlaecheSkizze({ ...sk, flaeche: fl, u_mm: bereinigen(uMitte), v_mm: bereinigen(vMitte) });
+                        }}
+                      >
+                        <option value="oben">Oberseite</option>
+                        <option value="vorne">Seitenwand vorne</option>
+                        <option value="hinten">Seitenwand hinten</option>
+                        <option value="links">Seitenwand links</option>
+                        <option value="rechts">Seitenwand rechts</option>
+                      </select>
+                    </label>
+                    <label>
+                      Kontur
+                      <select
+                        data-testid="flaeche-skizze-kontur"
+                        value={sk.kontur}
+                        onChange={(e) => setFlaecheSkizze({ ...sk, kontur: e.target.value as "rechteck" | "kreis" })}
+                      >
+                        <option value="rechteck">Rechteck</option>
+                        <option value="kreis">Kreis / Bohrung</option>
+                      </select>
+                    </label>
+                    <label>
+                      Aktion
+                      <select
+                        data-testid="flaeche-skizze-op"
+                        value={sk.operation}
+                        onChange={(e) => setFlaecheSkizze({ ...sk, operation: e.target.value as "aufbauen" | "abziehen" })}
+                      >
+                        <option value="aufbauen">Aufbauen / Extrudieren</option>
+                        <option value="abziehen">Ausschneiden / Tasche</option>
+                      </select>
+                    </label>
+                    <Zahlfeld label={sk.flaeche === "oben" ? "Position X (mm)" : "Position auf Wand (mm)"} wert={sk.u_mm} testid="flaeche-skizze-u" onChange={(v) => setFlaecheSkizze({ ...sk, u_mm: v })} />
+                    <Zahlfeld label={sk.flaeche === "oben" ? "Position Y (mm)" : "Höhe Z (mm)"} wert={sk.v_mm} testid="flaeche-skizze-v" onChange={(v) => setFlaecheSkizze({ ...sk, v_mm: v })} />
+                    {sk.kontur === "kreis" ? (
+                      <Zahlfeld label="Durchmesser Ø (mm)" wert={sk.d_mm} testid="flaeche-skizze-d" onChange={(v) => setFlaecheSkizze({ ...sk, d_mm: v })} />
+                    ) : (
+                      <>
+                        <Zahlfeld label="Kontur-Breite (mm)" wert={sk.b_mm} testid="flaeche-skizze-b" onChange={(v) => setFlaecheSkizze({ ...sk, b_mm: v })} />
+                        <Zahlfeld label={sk.flaeche === "oben" ? "Kontur-Tiefe (mm)" : "Kontur-Höhe (mm)"} wert={sk.h_mm} testid="flaeche-skizze-h" onChange={(v) => setFlaecheSkizze({ ...sk, h_mm: v })} />
+                      </>
+                    )}
+                    <Zahlfeld
+                      label={sk.operation === "aufbauen" ? "Extrusionshöhe (mm)" : "Schnitttiefe (mm, 0 = durch)"}
+                      wert={sk.tiefe_mm}
+                      testid="flaeche-skizze-tiefe"
+                      onChange={(v) => setFlaecheSkizze({ ...sk, tiefe_mm: v })}
+                    />
+                  </div>
+                  {skFehler && (
+                    <p className="hinweis" data-testid="flaeche-skizze-fehler" style={{ color: "#dc2626" }}>
+                      {skFehler}
+                    </p>
+                  )}
+                  <div className="knopfzeile">
+                    <button
+                      type="button"
+                      className="mini-knopf"
+                      data-testid="flaeche-kamera-ausrichten"
+                      onClick={() => setFlaecheBlick({ flaeche: sk.flaeche, key: Date.now() })}
+                    >
+                      Kamera zur Fläche
+                    </button>
+                    <button
+                      type="button"
+                      className="primaer"
+                      data-testid="flaeche-skizze-anwenden"
+                      disabled={Boolean(skFehler)}
+                      onClick={() => {
+                        const neu = flaecheSkizzeAnwenden(teil, sk);
+                        onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
+                        if (sk.flaeche === "oben") setAuswahl(neu.formen.length - 1);
+                        setWerkzeug("wahl");
+                      }}
+                    >
+                      Fertig / Anwenden
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="flaeche-skizze-abbrechen"
+                      onClick={() => setWerkzeug("wahl")}
+                    >
+                      Abbrechen
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
             {werkzeug === "lochkreis" && (
               <LochkreisPanel
                 teil={teil}
