@@ -385,13 +385,17 @@ def _seitenloecher_pruefen(teil: "Eigenteil", name: str, bbox, gesamt: float) ->
             tiefe = _zahl(s.get("tiefe_mm") or 0, "Tiefe")
             if art == "rund":
                 b = h = _zahl(s.get("d_mm"), "Durchmesser")
-            elif art == "schlitz":
-                b, h = _zahl(s.get("b_mm"), "Breite"), _zahl(s.get("h_mm"), "Höhe des Schlitzes")
+            elif art in ("schlitz", "rechteck"):
+                b, h = _zahl(s.get("b_mm"), "Breite"), _zahl(s.get("h_mm"), "Höhe der Kontur")
             else:
                 fehler.append("%s: Unbekannte Art „%s“." % (marke, art))
                 continue
         except (ValueError, TypeError) as exc:
             fehler.append("%s: %s" % (marke, exc))
+            continue
+        op = s.get("operation") or "abziehen"
+        if op not in ("abziehen", "aufbauen"):
+            fehler.append("%s: Unbekannte Operation „%s“." % (marke, op))
             continue
         if seite not in SEITEN:
             fehler.append("%s: Unbekannte Seite „%s“." % (marke, seite))
@@ -405,8 +409,11 @@ def _seitenloecher_pruefen(teil: "Eigenteil", name: str, bbox, gesamt: float) ->
         if pos - b / 2 < anfang - 1e-9 or pos + b / 2 > anfang + laenge_wand + 1e-9:
             fehler.append("%s: Die Position liegt nicht an der Wand (%.1f bis %.1f mm)." % (marke, anfang, anfang + laenge_wand))
         if z - h / 2 < -1e-9 or z + h / 2 > gesamt + 1e-9:
-            fehler.append("%s: Das Loch liegt nicht innerhalb der Teilhöhe (0 bis %.1f mm)." % (marke, gesamt))
-        if tiefe < 0 or tiefe > tief_max + 1e-9:
+            fehler.append("%s: Die Kontur liegt nicht innerhalb der Teilhöhe (0 bis %.1f mm)." % (marke, gesamt))
+        if op == "aufbauen":
+            if tiefe < MIN_MASS_MM or tiefe > 256.0:
+                fehler.append("%s: Extrusionshöhe muss zwischen %.1f und 256 mm liegen." % (marke, MIN_MASS_MM))
+        elif tiefe < 0 or tiefe > tief_max + 1e-9:
             fehler.append("%s: Tiefe muss zwischen 0 (durchgehend) und %.1f mm liegen." % (marke, tief_max))
     return fehler
 

@@ -362,21 +362,28 @@ def _seitenloch_werkzeug(s: dict, bb):
     pos = float(s["pos_mm"])
     z = float(s["z_mm"])
     tiefe = float(s.get("tiefe_mm") or 0.0)
+    op = s.get("operation") or "abziehen"
     if (s.get("art") or "rund") == "rund":
         b = h = float(s["d_mm"])
     else:
         b, h = float(s["b_mm"]), float(s["h_mm"])
-    ueber = 1.0
     if seite in ("vorne", "hinten"):
-        laenge = bb.YLength
         a0, a1 = bb.YMin, bb.YMax
     else:
-        laenge = bb.XLength
         a0, a1 = bb.XMin, bb.XMax
-    if seite in ("vorne", "links"):
-        von, bis = a0 - ueber, (a1 + ueber if tiefe <= 0 else a0 + tiefe)
+    if op == "aufbauen":
+        ueber = 0.2
+        eff_tiefe = max(0.4, tiefe)
+        if seite in ("vorne", "links"):
+            von, bis = a0 - eff_tiefe, a0 + ueber
+        else:
+            von, bis = a1 - ueber, a1 + eff_tiefe
     else:
-        von, bis = (a0 - ueber if tiefe <= 0 else a1 - tiefe), a1 + ueber
+        ueber = 1.0
+        if seite in ("vorne", "links"):
+            von, bis = a0 - ueber, (a1 + ueber if tiefe <= 0 else a0 + tiefe)
+        else:
+            von, bis = (a0 - ueber if tiefe <= 0 else a1 - tiefe), a1 + ueber
     rund = (s.get("art") or "rund") == "rund"
     if seite in ("vorne", "hinten"):
         if rund:
@@ -546,8 +553,16 @@ def _eigen_shape(params: dict):
     plus = _kante_bearbeiten(plus, False, 1, float(params.get("KanteUntenMm") or 0.0), "Untere Fase")
     box = _genaue_bbox(plus)
     for seitenloch in params.get("Seitenloecher") or []:
-        plus = plus.cut(_seitenloch_werkzeug(seitenloch, box))
+        wk = _seitenloch_werkzeug(seitenloch, box)
+        if seitenloch.get("operation") == "aufbauen":
+            plus = plus.fuse(wk)
+        else:
+            plus = plus.cut(wk)
     if params.get("Seitenloecher"):
+        if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
+            raise ValueError("Die Flächen-Operation ergibt keinen gültigen Volumenkörper.")
+        if not plus.isValid():
+            raise ValueError("Die Flächen-Operation hat eine ungültige Geometrie erzeugt.")
         plus = plus.removeSplitter()
     return plus
 

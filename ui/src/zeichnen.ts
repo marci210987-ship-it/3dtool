@@ -49,13 +49,14 @@ export type Seite = "vorne" | "hinten" | "links" | "rechts";
 /** Bohrung oder Schlitz durch eine Seitenwand. pos_mm liegt entlang der Wand (x bei vorne/hinten, y bei links/rechts). */
 export interface Seitenloch {
   seite: Seite;
-  art: "rund" | "schlitz";
+  art: "rund" | "schlitz" | "rechteck";
+  operation?: "abziehen" | "aufbauen";
   pos_mm: number;
   z_mm: number;
   d_mm?: number;
   b_mm?: number;
   h_mm?: number;
-  /** 0 = durchgehend */
+  /** 0 = durchgehend (bei abziehen), Extrusionshöhe bei aufbauen */
   tiefe_mm?: number;
 }
 
@@ -989,6 +990,92 @@ export function booleschKombinieren(
     return { ok: true, teile: neuTeile, basisId: basis.id, auswahlIndex: 0 };
   }
   return { ok: false, fehler: "Bitte mindestens zwei Körper auswählen." };
+}
+
+export interface FlaechenSkizze {
+  flaeche: "oben" | Seite;
+  kontur: "rechteck" | "kreis";
+  operation: "aufbauen" | "abziehen";
+  /** Position entlang der Fläche (bei oben = X, bei Seitenwand = pos_mm) */
+  u_mm: number;
+  /** Position quer auf der Fläche (bei oben = Y, bei Seitenwand = z_mm) */
+  v_mm: number;
+  b_mm: number;
+  h_mm: number;
+  d_mm: number;
+  /** Höhe beim Aufbauen, Tiefe beim Ausschneiden (0 = durchgehend) */
+  tiefe_mm: number;
+}
+
+/**
+ * Erzeugt aus einer Flächen-Skizze ein parametrisches Form- oder Seitenfeature auf `teil`,
+ * sodass Maße, Position und Operation nachträglich editierbar und speicherbar bleiben.
+ */
+export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): Eigenteil {
+  const tiefe = skizze.operation === "aufbauen" ? Math.max(MIN_MM, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
+  if (skizze.flaeche === "oben") {
+    const obenZ = gesamthoehe(teil);
+    const z0 =
+      skizze.operation === "aufbauen"
+        ? obenZ
+        : tiefe <= 0
+          ? 0
+          : Math.max(0, bereinigen(obenZ - tiefe));
+    const h0 =
+      skizze.operation === "aufbauen"
+        ? tiefe
+        : tiefe <= 0
+          ? undefined
+          : bereinigen(tiefe + 1);
+    const f: Form =
+      skizze.kontur === "kreis"
+        ? {
+            typ: "kreis",
+            fid: crypto.randomUUID(),
+            x: bereinigen(skizze.u_mm),
+            y: bereinigen(skizze.v_mm),
+            r: bereinigen(Math.max(MIN_MM / 2, skizze.d_mm / 2)),
+            z_mm: z0,
+            ...(h0 !== undefined ? { h_mm: h0 } : {}),
+            loch: skizze.operation === "abziehen",
+            operation: skizze.operation === "aufbauen" ? "vereinigen" : "abziehen",
+          }
+        : {
+            typ: "rechteck",
+            fid: crypto.randomUUID(),
+            x: bereinigen(skizze.u_mm - skizze.b_mm / 2),
+            y: bereinigen(skizze.v_mm - skizze.h_mm / 2),
+            b: bereinigen(Math.max(MIN_MM, skizze.b_mm)),
+            t: bereinigen(Math.max(MIN_MM, skizze.h_mm)),
+            z_mm: z0,
+            ...(h0 !== undefined ? { h_mm: h0 } : {}),
+            loch: skizze.operation === "abziehen",
+            operation: skizze.operation === "aufbauen" ? "vereinigen" : "abziehen",
+          };
+    return { ...teil, formen: [...teil.formen, f] };
+  }
+  const sl: Seitenloch =
+    skizze.kontur === "kreis"
+      ? {
+          seite: skizze.flaeche,
+          art: "rund",
+          operation: skizze.operation,
+          pos_mm: bereinigen(skizze.u_mm),
+          z_mm: bereinigen(skizze.v_mm),
+          d_mm: bereinigen(Math.max(MIN_MM, skizze.d_mm)),
+          tiefe_mm: tiefe,
+        }
+      : {
+          seite: skizze.flaeche,
+          art: "rechteck",
+          operation: skizze.operation,
+          pos_mm: bereinigen(skizze.u_mm),
+          z_mm: bereinigen(skizze.v_mm),
+          b_mm: bereinigen(Math.max(MIN_MM, skizze.b_mm)),
+          h_mm: bereinigen(Math.max(MIN_MM, skizze.h_mm)),
+          tiefe_mm: tiefe,
+        };
+  return { ...teil, seitenloecher: [...(teil.seitenloecher ?? []), sl] };
 }
 
 /** Dupliziert ein vollständiges Bauteil inklusive Formen, Features und neu zugeordneten Abhängigkeiten. */

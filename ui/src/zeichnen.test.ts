@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abstandsvorschlag, bauteileAusrichten, booleschKombinieren, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
+import { abstandsvorschlag, bauteileAusrichten, booleschKombinieren, flaecheSkizzeAnwenden, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
   it("rastet auf das Raster ein", () => {
@@ -483,5 +483,45 @@ describe("Tragende Fläche genau bestimmen", () => {
     };
     const fehler = booleschKombinieren([t1, stl], t1.id, [t1.id, stl.id], [], "vereinigen");
     expect(fehler.ok).toBe(false);
+  });
+
+  it("erzeugt aus Flächen-Skizzen parametrische Extrusionen und Taschen auf Ober- und Seitenflächen", () => {
+    const basis = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck" as const, fid: "b1", x: 0, y: 0, b: 60, t: 40, h_mm: 10, loch: false }],
+    };
+    const obenAufbau = flaecheSkizzeAnwenden(basis, {
+      flaeche: "oben",
+      kontur: "kreis",
+      operation: "aufbauen",
+      u_mm: 30,
+      v_mm: 20,
+      b_mm: 12,
+      h_mm: 12,
+      d_mm: 10,
+      tiefe_mm: 8,
+    });
+    expect(obenAufbau.formen).toHaveLength(2);
+    expect(obenAufbau.formen[1]).toMatchObject({ typ: "kreis", z_mm: 10, h_mm: 8, loch: false, operation: "vereinigen" });
+
+    const seiteAufbau = flaecheSkizzeAnwenden(basis, {
+      flaeche: "vorne",
+      kontur: "rechteck",
+      operation: "aufbauen",
+      u_mm: 30,
+      v_mm: 5,
+      b_mm: 12,
+      h_mm: 6,
+      d_mm: 10,
+      tiefe_mm: 5,
+    });
+    expect(seiteAufbau.seitenloecher).toHaveLength(1);
+    expect(seiteAufbau.seitenloecher?.[0]).toMatchObject({
+      seite: "vorne",
+      art: "rechteck",
+      operation: "aufbauen",
+      tiefe_mm: 5,
+    });
   });
 });

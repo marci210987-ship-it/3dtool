@@ -149,6 +149,46 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
         self.assertFalse(v_leer.get("ok"))
         self.assertTrue(any("Volumenkörper" in f for f in v_leer.get("fehler", [])))
 
+    def test_phase7_flaechen_skizze_aufbauen_ausschneiden_und_export(self):
+        # Platte 40x30x10 mit Seitenwand-Extrusion (aufbauen) + Tasche (abziehen) + Oberseiten-Aufbau
+        teil = Eigenteil(
+            id="E1",
+            name="FlaechenTeil",
+            hoehe_mm=10,
+            formen=[
+                {"typ": "rechteck", "fid": "f1", "x": 0, "y": 0, "b": 40, "t": 30, "h_mm": 10, "loch": False},
+                {"typ": "kreis", "fid": "f2", "x": 20, "y": 15, "r": 5, "z_mm": 10, "h_mm": 8, "loch": False, "operation": "vereinigen"},
+            ],
+            seitenloecher=[
+                {"seite": "vorne", "art": "rechteck", "operation": "aufbauen", "pos_mm": 20, "z_mm": 5, "b_mm": 10, "h_mm": 6, "tiefe_mm": 8},
+                {"seite": "rechts", "art": "rund", "operation": "abziehen", "pos_mm": 15, "z_mm": 5, "d_mm": 4, "tiefe_mm": 6},
+            ],
+        )
+        p = {**_leeres_projekt_dict("Phase7"), "nur_eigene": True, "eigene": [teil.to_dict()]}
+        v = vorschau_bauen(p, teil_ids=["E1"])
+        self.assertTrue(v.get("ok"), v)
+        # Basis (12000) + Zylinder oben (~628) + Seitenaufbau (480) - Seitentasche (~75) > 12800 mm^3
+        self.assertGreater(v["netze"][0]["volumen_mm3"], 12800.0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = generiere(Projekt.from_dict(p), Path(tmp) / "export")
+            self.assertTrue(res.get("ok"), res)
+            d = res["teile"][0]["dateien"][0]
+            self.assertTrue(Path(d["stl"]).is_file())
+            self.assertTrue(Path(d["threemf"]).is_file())
+            self.assertTrue(Path(d["step"]).is_file())
+
+        # Ungültige Position außerhalb der Wand muss abgelehnt werden
+        ungueltig = Eigenteil(
+            id="E2",
+            name="Ungueltig",
+            hoehe_mm=10,
+            formen=[{"typ": "rechteck", "fid": "f1", "x": 0, "y": 0, "b": 40, "t": 30, "h_mm": 10, "loch": False}],
+            seitenloecher=[{"seite": "vorne", "art": "rechteck", "operation": "aufbauen", "pos_mm": 100, "z_mm": 5, "b_mm": 10, "h_mm": 6, "tiefe_mm": 5}],
+        )
+        v_bad = vorschau_bauen({**_leeres_projekt_dict("Phase7Bad"), "nur_eigene": True, "eigene": [ungueltig.to_dict()]}, teil_ids=["E2"])
+        self.assertFalse(v_bad.get("ok"))
+
 
 if __name__ == "__main__":
     unittest.main()
