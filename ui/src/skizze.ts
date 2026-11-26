@@ -1,0 +1,393 @@
+import { bereinigen, polygonSelbstschnitt, type Eigenteil, type Form, type Punkt, type Seite } from "./zeichnen";
+
+export type SkizzeElement =
+  | { id: string; typ: "linie"; x1: number; y1: number; x2: number; y2: number }
+  | { id: string; typ: "kreis"; cx: number; cy: number; r: number }
+  | { id: string; typ: "bogen"; cx: number; cy: number; r: number; startGrad: number; endGrad: number }
+  | { id: string; typ: "rechteck"; x: number; y: number; b: number; t: number };
+
+export type SkizzeBedingung =
+  | { id: string; art: "horizontal" | "vertikal"; ziel: string }
+  | { id: string; art: "parallel" | "rechtwinklig" | "gleiche_laenge"; bezug: string; ziel: string }
+  | { id: string; art: "zusammenfallend"; a: string; endeA: 1 | 2; b: string; endeB: 1 | 2 }
+  | { id: string; art: "laenge" | "radius" | "durchmesser"; ziel: string; wert: number }
+  | { id: string; art: "abstand"; bezug: string; ziel: string; wert: number }
+  | { id: string; art: "winkel"; bezug?: string; ziel: string; wert: number };
+
+export interface SkizzeDaten {
+  id: string;
+  name: string;
+  flaeche: "oben" | Seite;
+  elemente: SkizzeElement[];
+  bedingungen: SkizzeBedingung[];
+  operation: "aufbauen" | "abziehen";
+  tiefe_mm: number;
+  zielFormFids?: string[];
+}
+
+export interface ProfilErgebnis {
+  aussen: Punkt[][] | null;
+  innen: Punkt[][];
+  kreiseAussen: Array<{ cx: number; cy: number; r: number }>;
+  kreiseInnen: Array<{ cx: number; cy: number; r: number }>;
+  offen: boolean;
+  fehler: string[];
+  warnungen: string[];
+}
+
+function dist(ax: number, ay: number, bx: number, by: number): number {
+  return Math.hypot(bx - ax, by - ay);
+}
+
+function polyFlaeche(pts: Punkt[]): number {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    s += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(s) / 2;
+}
+
+function punktInPoly(p: Punkt, poly: Punkt[]): boolean {
+  let drin = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    const schnitt = yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi + 1e-12) + xi;
+    if (schnitt) drin = !drin;
+  }
+  return drin;
+}
+
+function bogenPunkte(el: Extract<SkizzeElement, { typ: "bogen" }>, segmente = 12): Punkt[] {
+  const pts: Punkt[] = [];
+  let span = el.endGrad - el.startGrad;
+  if (Math.abs(span) < 1e-6) span = 90;
+  for (let i = 0; i <= segmente; i++) {
+    const w = ((el.startGrad + (span * i) / segmente) * Math.PI) / 180;
+    pts.push([bereinigen(el.cx + el.r * Math.cos(w)), bereinigen(el.cy + el.r * Math.sin(w))]);
+  }
+  return pts;
+}
+
+/** Erkennt geschlossene Außen- und Innenprofile sowie doppelte Linien, kleine Spalten und Selbstüberschneidungen. */
+export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilErgebnis {
+  const fehler: string[] = [];
+  const warnungen: string[] = [];
+  const polygone: Punkt[][] = [];
+  const kreise: Array<{ cx: number; cy: number; r: number }> = [];
+
+  // 1. Rechtecke und Kreise direkt aufnehmen
+  const segmente: Array<{ start: Punkt; ende: Punkt; punkte: Punkt[]; id: string }> = [];
+  for (const el of elemente) {
+    if (el.typ === "rechteck") {
+      if (el.b >= 0.4 && el.t >= 0.4) {
+        polygone.push([
+          [bereinigen(el.x), bereinigen(el.y)],
+          [bereinigen(el.x + el.b), bereinigen(el.y)],
+          [bereinigen(el.x + el.b), bereinigen(el.y + el.t)],
+          [bereinigen(el.x), bereinigen(el.y + el.t)],
+        ]);
+      } else {
+        fehler.push("Rechteck ist kleiner als 0,4 mm.");
+      }
+    } else if (el.typ === "kreis") {
+      if (el.r * 2 >= 0.4) {
+        kreise.push({ cx: bereinigen(el.cx), cy: bereinigen(el.cy), r: bereinigen(el.r) });
+      } else {
+        fehler.push("Kreisdurchmesser ist kleiner als 0,4 mm.");
+      }
+    } else if (el.typ === "linie") {
+      if (dist(el.x1, el.y1, el.x2, el.y2) < 0.05) {
+        warnungen.push("Sehr kurze Linie (< 0,05 mm) ignoriert.");
+        continue;
+      }
+      segmente.push({ start: [el.x1, el.y1], ende: [el.x2, el.y2], punkte: [[el.x1, el.y1], [el.x2, el.y2]], id: el.id });
+    } else if (el.typ === "bogen") {
+      const pts = bogenPunkte(el);
+      if (pts.length >= 2) segmente.push({ start: pts[0], ende: pts[pts.length - 1], punkte: pts, id: el.id });
+    }
+  }
+
+  // 2. Doppelte Linien prüfen
+  for (let i = 0; i < segmente.length; i++) {
+    for (let j = i + 1; j < segmente.length; j++) {
+      const a = segmente[i];
+      const b = segmente[j];
+      const gleich =
+        (dist(a.start[0], a.start[1], b.start[0], b.start[1]) <= tol && dist(a.ende[0], a.ende[1], b.ende[0], b.ende[1]) <= tol) ||
+        (dist(a.start[0], a.start[1], b.ende[0], b.ende[1]) <= tol && dist(a.ende[0], a.ende[1], b.start[0], b.start[1]) <= tol);
+      if (gleich) {
+        fehler.push("Doppelte Linie in der Skizze erkannt.");
+        break;
+      }
+    }
+  }
+
+  // 3. Geschlossene Linienzüge zusammenhängen
+  const verbraucht = new Set<number>();
+  let offen = false;
+  for (let i = 0; i < segmente.length; i++) {
+    if (verbraucht.has(i)) continue;
+    verbraucht.add(i);
+    const kette: Punkt[] = [...segmente[i].punkte];
+    let aktuellEnde = segmente[i].ende;
+    let geschlossen = false;
+
+    for (let step = 0; step < segmente.length; step++) {
+      if (kette.length >= 3 && dist(aktuellEnde[0], aktuellEnde[1], kette[0][0], kette[0][1]) <= tol) {
+        geschlossen = true;
+        break;
+      }
+      let naechster = -1;
+      let umdrehen = false;
+      for (let j = 0; j < segmente.length; j++) {
+        if (verbraucht.has(j)) continue;
+        if (dist(aktuellEnde[0], aktuellEnde[1], segmente[j].start[0], segmente[j].start[1]) <= tol) {
+          naechster = j;
+          umdrehen = false;
+          break;
+        }
+        if (dist(aktuellEnde[0], aktuellEnde[1], segmente[j].ende[0], segmente[j].ende[1]) <= tol) {
+          naechster = j;
+          umdrehen = true;
+          break;
+        }
+      }
+      if (naechster < 0) {
+        // Prüfe kleinen Spalt zum Anfang oder zu anderem Segment
+        const spaltStart = dist(aktuellEnde[0], aktuellEnde[1], kette[0][0], kette[0][1]);
+        if (spaltStart > tol && spaltStart <= 1.5) {
+          warnungen.push(`Kleiner Spalt zwischen Endpunkten (${bereinigen(spaltStart)} mm).`);
+        }
+        break;
+      }
+      verbraucht.add(naechster);
+      const pts = umdrehen ? [...segmente[naechster].punkte].reverse() : segmente[naechster].punkte;
+      kette.push(...pts.slice(1));
+      aktuellEnde = pts[pts.length - 1];
+      if (kette.length >= 3 && dist(aktuellEnde[0], aktuellEnde[1], kette[0][0], kette[0][1]) <= tol) {
+        geschlossen = true;
+        break;
+      }
+    }
+
+    if (geschlossen) {
+      const bereinigt = kette.slice(0, -1).map(([x, y]) => [bereinigen(x), bereinigen(y)] as Punkt);
+      if (bereinigt.length >= 3) {
+        if (polygonSelbstschnitt(bereinigt)) {
+          fehler.push("Selbstüberschneidung in der Kontur erkannt.");
+        } else if (polyFlaeche(bereinigt) < 0.1) {
+          fehler.push("Geschlossene Kontur hat keine gültige Fläche.");
+        } else {
+          polygone.push(bereinigt);
+        }
+      }
+    } else {
+      offen = true;
+    }
+  }
+
+  if (offen && polygone.length === 0 && kreise.length === 0) {
+    fehler.push("Die Kontur ist noch offen (Endpunkte verbinden, um ein Profil zu schließen).");
+  }
+
+  // 4. Außenkontur (größte Fläche) vs. Innenkonturen bestimmen
+  let aussenPoly: Punkt[] | null = null;
+  const innenPoly: Punkt[][] = [];
+  if (polygone.length > 0) {
+    const sortiert = [...polygone].sort((a, b) => polyFlaeche(b) - polyFlaeche(a));
+    aussenPoly = sortiert[0];
+    for (let k = 1; k < sortiert.length; k++) {
+      if (punktInPoly(sortiert[k][0], aussenPoly)) innenPoly.push(sortiert[k]);
+      else innenPoly.push(sortiert[k]);
+    }
+  }
+  const kreiseAussen: Array<{ cx: number; cy: number; r: number }> = [];
+  const kreiseInnen: Array<{ cx: number; cy: number; r: number }> = [];
+  for (const kr of kreise) {
+    if (aussenPoly && punktInPoly([kr.cx, kr.cy], aussenPoly)) {
+      kreiseInnen.push(kr);
+    } else {
+      kreiseAussen.push(kr);
+    }
+  }
+
+  return {
+    aussen: aussenPoly ? [aussenPoly] : null,
+    innen: innenPoly,
+    kreiseAussen,
+    kreiseInnen,
+    offen,
+    fehler,
+    warnungen,
+  };
+}
+
+/** Löst geometrische Abhängigkeiten und Maßeingaben iterativ auf und meldet Konflikte. */
+export function skizzeLoesen(
+  elemente: SkizzeElement[],
+  bedingungen: SkizzeBedingung[],
+): { ok: boolean; elemente: SkizzeElement[]; fehler: string[] } {
+  const kopie: SkizzeElement[] = elemente.map((e) => ({ ...e }));
+  const byId = new Map<string, SkizzeElement>();
+  for (const e of kopie) byId.set(e.id, e);
+  const fehler: string[] = [];
+
+  // Konflikt-Vorprüfung
+  for (const b of bedingungen) {
+    if ((b.art === "laenge" || b.art === "radius" || b.art === "durchmesser" || b.art === "abstand") && (!Number.isFinite(b.wert) || b.wert < 0.4)) {
+      fehler.push(`Ungültiger Maßwert (${b.wert} mm).`);
+    }
+    if (b.art === "horizontal") {
+      if (bedingungen.some((x) => x.art === "vertikal" && x.ziel === b.ziel)) {
+        fehler.push("Widersprüchliche Bedingungen: Linie kann nicht gleichzeitig horizontal und vertikal sein.");
+      }
+    }
+  }
+  if (fehler.length > 0) return { ok: false, elemente, fehler };
+
+  for (let iter = 0; iter < 12; iter++) {
+    for (const b of bedingungen) {
+      if (b.art === "horizontal") {
+        const l = byId.get(b.ziel);
+        if (l?.typ === "linie") l.y2 = bereinigen(l.y1);
+      } else if (b.art === "vertikal") {
+        const l = byId.get(b.ziel);
+        if (l?.typ === "linie") l.x2 = bereinigen(l.x1);
+      } else if (b.art === "laenge") {
+        const l = byId.get(b.ziel);
+        if (l?.typ === "linie") {
+          const len = dist(l.x1, l.y1, l.x2, l.y2);
+          const ang = len > 1e-6 ? Math.atan2(l.y2 - l.y1, l.x2 - l.x1) : 0;
+          l.x2 = bereinigen(l.x1 + b.wert * Math.cos(ang));
+          l.y2 = bereinigen(l.y1 + b.wert * Math.sin(ang));
+        }
+      } else if (b.art === "radius" || b.art === "durchmesser") {
+        const kr = byId.get(b.ziel);
+        const rNeu = b.art === "durchmesser" ? bereinigen(b.wert / 2) : bereinigen(b.wert);
+        if (kr?.typ === "kreis" || kr?.typ === "bogen") kr.r = rNeu;
+      } else if (b.art === "parallel" || b.art === "rechtwinklig") {
+        const ref = byId.get(b.bezug);
+        const ziel = byId.get(b.ziel);
+        if (ref?.typ === "linie" && ziel?.typ === "linie") {
+          const len = Math.max(0.4, dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2));
+          let ang = Math.atan2(ref.y2 - ref.y1, ref.x2 - ref.x1);
+          if (b.art === "rechtwinklig") ang += Math.PI / 2;
+          ziel.x2 = bereinigen(ziel.x1 + len * Math.cos(ang));
+          ziel.y2 = bereinigen(ziel.y1 + len * Math.sin(ang));
+        }
+      } else if (b.art === "gleiche_laenge") {
+        const ref = byId.get(b.bezug);
+        const ziel = byId.get(b.ziel);
+        if (ref?.typ === "linie" && ziel?.typ === "linie") {
+          const refLen = dist(ref.x1, ref.y1, ref.x2, ref.y2);
+          const len = dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2);
+          const ang = len > 1e-6 ? Math.atan2(ziel.y2 - ziel.y1, ziel.x2 - ziel.x1) : 0;
+          ziel.x2 = bereinigen(ziel.x1 + refLen * Math.cos(ang));
+          ziel.y2 = bereinigen(ziel.y1 + refLen * Math.sin(ang));
+        }
+      } else if (b.art === "winkel") {
+        const ziel = byId.get(b.ziel);
+        if (ziel?.typ === "linie") {
+          const len = Math.max(0.4, dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2));
+          let basisAng = 0;
+          if (b.bezug) {
+            const ref = byId.get(b.bezug);
+            if (ref?.typ === "linie") basisAng = Math.atan2(ref.y2 - ref.y1, ref.x2 - ref.x1);
+          }
+          const ang = basisAng + (b.wert * Math.PI) / 180;
+          ziel.x2 = bereinigen(ziel.x1 + len * Math.cos(ang));
+          ziel.y2 = bereinigen(ziel.y1 + len * Math.sin(ang));
+        }
+      } else if (b.art === "abstand") {
+        const ref = byId.get(b.bezug);
+        const ziel = byId.get(b.ziel);
+        if (ref?.typ === "linie" && ziel?.typ === "linie") {
+          const rdx = ref.x2 - ref.x1;
+          const rdy = ref.y2 - ref.y1;
+          const rlen = Math.hypot(rdx, rdy);
+          if (rlen > 1e-6) {
+            const nx = -rdy / rlen;
+            const ny = rdx / rlen;
+            const zdx = ziel.x2 - ziel.x1;
+            const zdy = ziel.y2 - ziel.y1;
+            const sign = (ziel.x1 - ref.x1) * nx + (ziel.y1 - ref.y1) * ny >= 0 ? 1 : -1;
+            ziel.x1 = bereinigen(ref.x1 + sign * b.wert * nx);
+            ziel.y1 = bereinigen(ref.y1 + sign * b.wert * ny);
+            ziel.x2 = bereinigen(ziel.x1 + zdx);
+            ziel.y2 = bereinigen(ziel.y1 + zdy);
+          }
+        }
+      } else if (b.art === "zusammenfallend") {
+        const ea = byId.get(b.a);
+        const eb = byId.get(b.b);
+        if (ea?.typ === "linie" && eb?.typ === "linie") {
+          const px = b.endeA === 1 ? ea.x1 : ea.x2;
+          const py = b.endeA === 1 ? ea.y1 : ea.y2;
+          if (b.endeB === 1) {
+            eb.x1 = px;
+            eb.y1 = py;
+          } else {
+            eb.x2 = px;
+            eb.y2 = py;
+          }
+        }
+      }
+    }
+  }
+
+  return { ok: true, elemente: kopie, fehler: [] };
+}
+
+/** Wandelt eine gelöste Skizze auf der Oberseite in parametrische Formen (inkl. Innenkonturen) um. */
+export function skizzeZuFormen(skizze: SkizzeDaten, teilHoehe: number): { ok: boolean; formen: Form[]; fehler: string[] } {
+  const geloest = skizzeLoesen(skizze.elemente, skizze.bedingungen);
+  if (!geloest.ok) return { ok: false, formen: [], fehler: geloest.fehler };
+  const prof = profileErkennen(geloest.elemente);
+  if (prof.fehler.length > 0) return { ok: false, formen: [], fehler: prof.fehler };
+
+  const tiefe = skizze.operation === "aufbauen" ? Math.max(0.4, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
+  const z0 = skizze.operation === "aufbauen" ? teilHoehe : tiefe <= 0 ? 0 : Math.max(0, bereinigen(teilHoehe - tiefe));
+  const h0 = skizze.operation === "aufbauen" ? tiefe : tiefe <= 0 ? undefined : bereinigen(tiefe + 1);
+  const op = skizze.operation === "aufbauen" ? "vereinigen" : "abziehen";
+  const loch = skizze.operation === "abziehen";
+
+  const formen: Form[] = [];
+  for (const poly of prof.aussen ?? []) {
+    formen.push({ typ: "polygon", fid: crypto.randomUUID(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
+  }
+  for (const kr of prof.kreiseAussen) {
+    formen.push({ typ: "kreis", fid: crypto.randomUUID(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
+  }
+  // Innenkonturen werden immer ausgeschnitten
+  for (const poly of prof.innen) {
+    formen.push({ typ: "polygon", fid: crypto.randomUUID(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+  }
+  for (const kr of prof.kreiseInnen) {
+    formen.push({ typ: "kreis", fid: crypto.randomUUID(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+  }
+  if (formen.length === 0) return { ok: false, formen: [], fehler: ["Kein geschlossenes Profil gefunden."] };
+  return { ok: true, formen, fehler: [] };
+}
+
+/** Aktualisiert ein Bauteil mit einer gespeicherten Skizze (inkl. Neulösen & Ersetzen der verknüpften Formen). */
+export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten, basisHoehe: number): { ok: boolean; teil: Eigenteil; fehler: string[] } {
+  const geloest = skizzeLoesen(skizze.elemente, skizze.bedingungen);
+  if (!geloest.ok) return { ok: false, teil, fehler: geloest.fehler };
+  const aktualisierteSkizze: SkizzeDaten = { ...skizze, elemente: geloest.elemente };
+  const res = skizzeZuFormen(aktualisierteSkizze, basisHoehe);
+  if (!res.ok) return { ok: false, teil, fehler: res.fehler };
+
+  const alteFids = new Set(skizze.zielFormFids ?? []);
+  const restFormen = teil.formen.filter((f) => !f.fid || !alteFids.has(f.fid));
+  const neueFids = res.formen.map((f) => f.fid!).filter(Boolean);
+  const skizzeMitFids: SkizzeDaten = { ...aktualisierteSkizze, zielFormFids: neueFids };
+  const skizzenListe = [...(teil.skizzen ?? []).filter((s) => s.id !== skizze.id), skizzeMitFids];
+  return {
+    ok: true,
+    teil: { ...teil, formen: [...restFormen, ...res.formen], skizzen: skizzenListe },
+    fehler: [],
+  };
+}

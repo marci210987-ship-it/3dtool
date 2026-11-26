@@ -51,6 +51,7 @@ class Eigenteil:
     mesh_stl: dict | None = None
 
     bedingungen: list = field(default_factory=list)
+    skizzen: list = field(default_factory=list)
 
     @staticmethod
     def from_dict(data: dict) -> "Eigenteil":

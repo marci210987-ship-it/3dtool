@@ -88,6 +88,7 @@ export interface Eigenteil {
   kante_oben_mm: number;
   kante_unten_mm: number;
   seitenloecher?: Seitenloch[];
+  skizzen?: import("./skizze").SkizzeDaten[];
   /** Drehprofil (Radius, Höhe), wird um die senkrechte Achse bei (dreh_x_mm, dreh_y_mm) gedreht */
   profil?: Punkt[];
   dreh_x_mm?: number;
@@ -355,6 +356,7 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     kante_oben_mm: Number(roh.kante_oben_mm ?? 0),
     kante_unten_mm: Number(roh.kante_unten_mm ?? 0),
     seitenloecher: ((roh.seitenloecher as Seitenloch[]) || []).map((l) => ({ ...l })),
+    ...(Array.isArray(roh.skizzen) ? { skizzen: roh.skizzen as import("./skizze").SkizzeDaten[] } : {}),
     profil: ((roh.profil as Punkt[]) || []).map((p) => [Number(p[0]), Number(p[1])] as Punkt),
     dreh_x_mm: Number(roh.dreh_x_mm ?? 0),
     dreh_y_mm: Number(roh.dreh_y_mm ?? 0),

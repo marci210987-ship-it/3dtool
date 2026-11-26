@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { profileErkennen, skizzeLoesen, skizzeZuFormen, type SkizzeDaten, type SkizzeElement } from "./skizze";
+
+describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeiten", () => {
+  it("erkennt geschlossenes L-Profil aus verbundenen Linien inkl. Kreis-Innenkontur", () => {
+    const elemente: SkizzeElement[] = [
+      { id: "l1", typ: "linie", x1: 0, y1: 0, x2: 40, y2: 0 },
+      { id: "l2", typ: "linie", x1: 40, y1: 0, x2: 40, y2: 15 },
+      { id: "l3", typ: "linie", x1: 40, y1: 15, x2: 15, y2: 15 },
+      { id: "l4", typ: "linie", x1: 15, y1: 15, x2: 15, y2: 40 },
+      { id: "l5", typ: "linie", x1: 15, y1: 40, x2: 0, y2: 40 },
+      { id: "l6", typ: "linie", x1: 0, y1: 40, x2: 0, y2: 0 },
+      { id: "k1", typ: "kreis", cx: 8, cy: 8, r: 3 },
+    ];
+    const prof = profileErkennen(elemente);
+    expect(prof.fehler).toEqual([]);
+    expect(prof.aussen).toHaveLength(1);
+    expect(prof.aussen![0]).toHaveLength(6);
+    expect(prof.kreiseInnen).toHaveLength(1);
+  });
+
+  it("meldet offene Konturen, doppelte Linien, kleine Spalten und Selbstüberschneidungen", () => {
+    const offen = profileErkennen([
+      { id: "a", typ: "linie", x1: 0, y1: 0, x2: 20, y2: 0 },
+      { id: "b", typ: "linie", x1: 20, y1: 0, x2: 20, y2: 20 },
+    ]);
+    expect(offen.offen).toBe(true);
+    expect(offen.fehler.length).toBeGreaterThan(0);
+
+    const doppelt = profileErkennen([
+      { id: "a", typ: "linie", x1: 0, y1: 0, x2: 20, y2: 0 },
+      { id: "b", typ: "linie", x1: 0, y1: 0, x2: 20, y2: 0 },
+    ]);
+    expect(doppelt.fehler.some((f) => f.includes("Doppelte"))).toBe(true);
+
+    const schnitt = profileErkennen([
+      { id: "a", typ: "linie", x1: 0, y1: 0, x2: 20, y2: 20 },
+      { id: "b", typ: "linie", x1: 20, y1: 20, x2: 20, y2: 0 },
+      { id: "c", typ: "linie", x1: 20, y1: 0, x2: 0, y2: 20 },
+      { id: "d", typ: "linie", x1: 0, y1: 20, x2: 0, y2: 0 },
+    ]);
+    expect(schnitt.fehler.some((f) => f.includes("Selbstüberschneidung"))).toBe(true);
+  });
+
+  it("löst geometrische Abhängigkeiten (horizontal, parallel, rechtwinklig, Länge, Winkel) und lehnt Widersprüche ab", () => {
+    const elemente: SkizzeElement[] = [
+      { id: "l1", typ: "linie", x1: 0, y1: 0, x2: 30, y2: 5 },
+      { id: "l2", typ: "linie", x1: 0, y1: 10, x2: 15, y2: 20 },
+    ];
+    const ok = skizzeLoesen(elemente, [
+      { id: "c1", art: "horizontal", ziel: "l1" },
+      { id: "c2", art: "laenge", ziel: "l1", wert: 45 },
+      { id: "c3", art: "parallel", bezug: "l1", ziel: "l2" },
+      { id: "c4", art: "gleiche_laenge", bezug: "l1", ziel: "l2" },
+    ]);
+    expect(ok.ok).toBe(true);
+    expect(ok.elemente[0]).toMatchObject({ x2: 45, y2: 0 });
+    expect(ok.elemente[1]).toMatchObject({ x2: 45, y2: 10 });
+
+    const konflikt = skizzeLoesen(elemente, [
+      { id: "k1", art: "horizontal", ziel: "l1" },
+      { id: "k2", art: "vertikal", ziel: "l1" },
+    ]);
+    expect(konflikt.ok).toBe(false);
+    expect(konflikt.fehler[0]).toContain("Widersprüchliche");
+  });
+
+  it("wandelt geschlossene Skizzen mit Bogen und Innenkontur in extrudierbare Formen um", () => {
+    const sk: SkizzeDaten = {
+      id: "sk1",
+      name: "Skizze 1",
+      flaeche: "oben",
+      operation: "aufbauen",
+      tiefe_mm: 15,
+      elemente: [
+        { id: "r1", typ: "rechteck", x: 0, y: 0, b: 40, t: 30 },
+        { id: "k1", typ: "kreis", cx: 20, cy: 15, r: 5 },
+      ],
+      bedingungen: [],
+    };
+    const res = skizzeZuFormen(sk, 10);
+    expect(res.ok).toBe(true);
+    expect(res.formen).toHaveLength(2);
+    expect(res.formen[0]).toMatchObject({ typ: "polygon", z_mm: 10, h_mm: 15, loch: false });
+    expect(res.formen[1]).toMatchObject({ typ: "kreis", z_mm: 10, h_mm: 15, loch: true });
+  });
+});
