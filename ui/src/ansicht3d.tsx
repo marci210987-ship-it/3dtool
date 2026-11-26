@@ -8,7 +8,18 @@ import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
 import { berechneSnap3D, snapToleranzMm, type Achse3D, type Box3D } from "./snap3d";
-import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type MassFeld } from "./zeichnen";
+import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type KantenSignatur, type MassFeld } from "./zeichnen";
+
+export interface NetzKante {
+  id: string;
+  typ: "gerade" | "kreis" | "bogen" | "sonstige";
+  mitte: [number, number, number];
+  p1?: [number, number, number];
+  p2?: [number, number, number];
+  richtung?: [number, number, number];
+  laenge?: number;
+  punkte?: [number, number, number][];
+}
 
 export interface Netz {
   teil: string;
@@ -17,6 +28,7 @@ export interface Netz {
   dreiecke: number[];
   bbox_mm: number[];
   volumen_mm3: number;
+  kanten?: NetzKante[];
 }
 
 interface VorschauAntwort {
@@ -63,7 +75,118 @@ export interface BohrVorschau3D {
   tiefe: number;
 }
 
-export type InteraktionModus3D = "auswahl" | "verschieben" | "drehen" | "flaeche" | "kante";
+export type InteraktionModus3D = "auswahl" | "verschieben" | "drehen" | "flaeche" | "kante" | "kante_bearbeiten";
+
+function weltPunktZuLokal(punkt: [number, number, number], tObj?: Eigenteil): [number, number, number] {
+  if (!tObj) return [...punkt];
+  const gx = tObj.x_mm ?? 0;
+  const gy = tObj.y_mm ?? 0;
+  const gz = tObj.z_mm ?? 0;
+  let lx = punkt[0] - gx;
+  let ly = punkt[1] - gy;
+  const lz = Math.max(0, punkt[2] - gz);
+  const gd = tObj.drehung ?? 0;
+  if (Math.abs(gd) > 1e-6) {
+    const rad = (-gd * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const si = Math.sin(rad);
+    const ab = aussenBox(tObj);
+    const cx = ab ? (ab[0] + ab[2]) / 2 : 0;
+    const cy = ab ? (ab[1] + ab[3]) / 2 : 0;
+    const dx = lx - cx;
+    const dy = ly - cy;
+    lx = bereinigen(cx + dx * c - dy * si);
+    ly = bereinigen(cy + dx * si + dy * c);
+  }
+  return [bereinigen(lx), bereinigen(ly), bereinigen(lz)];
+}
+
+function lokaleKantenFuerTeil(teil: Eigenteil | undefined, netze: Netz[]): NetzKante[] {
+  if (!teil) return [];
+  const netz = netze.find((n) => n.teil === teil.id);
+  if (netz?.kanten?.length) return netz.kanten;
+  const ergebnis: NetzKante[] = [];
+  const hTeil = gesamthoehe(teil);
+  for (const f of teil.formen) {
+    if (f.aktiv === false) continue;
+    if (f.typ === "rechteck") {
+      const z0 = f.z_mm ?? 0;
+      const h0 = Math.max(0.4, f.h_mm ?? hTeil - z0);
+      const z1 = z0 + h0;
+      const x0 = f.x;
+      const y0 = f.y;
+      const x1 = f.x + f.b;
+      const y1 = f.y + f.t;
+      const paare: [[number, number, number], [number, number, number]][] = [
+        [[x0, y0, z1], [x1, y0, z1]],
+        [[x1, y0, z1], [x1, y1, z1]],
+        [[x1, y1, z1], [x0, y1, z1]],
+        [[x0, y1, z1], [x0, y0, z1]],
+        [[x0, y0, z0], [x1, y0, z0]],
+        [[x1, y0, z0], [x1, y1, z0]],
+        [[x1, y1, z0], [x0, y1, z0]],
+        [[x0, y1, z0], [x0, y0, z0]],
+        [[x0, y0, z0], [x0, y0, z1]],
+        [[x1, y0, z0], [x1, y0, z1]],
+        [[x1, y1, z0], [x1, y1, z1]],
+        [[x0, y1, z0], [x0, y1, z1]],
+      ];
+      for (const [p1, p2] of paare) {
+        const dx = p2[0] - p1[0];
+        const dy = p2[1] - p1[1];
+        const dz = p2[2] - p1[2];
+        const laenge = Math.hypot(dx, dy, dz);
+        const mitte: [number, number, number] = [
+          bereinigen((p1[0] + p2[0]) / 2),
+          bereinigen((p1[1] + p2[1]) / 2),
+          bereinigen((p1[2] + p2[2]) / 2),
+        ];
+        ergebnis.push({
+          id: `k_g_${mitte[0].toFixed(2)}_${mitte[1].toFixed(2)}_${mitte[2].toFixed(2)}_${laenge.toFixed(2)}`,
+          typ: "gerade",
+          mitte,
+          p1,
+          p2,
+          richtung: [dx / laenge, dy / laenge, dz / laenge],
+          laenge: bereinigen(laenge),
+          punkte: [p1, p2],
+        });
+      }
+    }
+  }
+  return ergebnis;
+}
+
+function abstandPunktSegment(p: [number, number, number], a: [number, number, number], b: [number, number, number]): number {
+  const vx = b[0] - a[0];
+  const vy = b[1] - a[1];
+  const vz = b[2] - a[2];
+  const l2 = vx * vx + vy * vy + vz * vz;
+  if (l2 <= 1e-9) return Math.hypot(p[0] - a[0], p[1] - a[1], p[2] - a[2]);
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy + (p[2] - a[2]) * vz) / l2));
+  return Math.hypot(p[0] - (a[0] + t * vx), p[1] - (a[1] + t * vy), p[2] - (a[2] + t * vz));
+}
+
+function naechsteKante(lokalPunkt: [number, number, number], kanten: NetzKante[], maxDist = 10): NetzKante | null {
+  let beste: NetzKante | null = null;
+  let bestDist = maxDist;
+  for (const k of kanten) {
+    const pts = k.punkte && k.punkte.length >= 2 ? k.punkte : k.p1 && k.p2 ? [k.p1, k.p2] : [k.mitte];
+    let d = Infinity;
+    if (pts.length === 1) {
+      d = Math.hypot(lokalPunkt[0] - pts[0][0], lokalPunkt[1] - pts[0][1], lokalPunkt[2] - pts[0][2]);
+    } else {
+      for (let i = 0; i < pts.length - 1; i++) {
+        d = Math.min(d, abstandPunktSegment(lokalPunkt, pts[i], pts[i + 1]));
+      }
+    }
+    if (d < bestDist) {
+      bestDist = d;
+      beste = k;
+    }
+  }
+  return beste;
+}
 
 function formGeometrie(f: Form, teilHoehe: number): { geo: THREE.BufferGeometry; mitte: [number, number, number]; rotZ: number } {
   const z = f.z_mm ?? 0;
@@ -401,6 +524,9 @@ export function Ansicht3D({
   formGriffeAktiv = true,
   onFlaecheKlick,
   onKanteKlick,
+  gewaehlteKanten,
+  onKanteWaehlen,
+  kantenAuswahlAktiv = false,
   bohrVorschau,
   boolPreview,
   flaecheSkizzeVorschau,
@@ -444,11 +570,14 @@ export function Ansicht3D({
   formGriffeAktiv?: boolean;
   onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
   onKanteKlick?: (lage: "oben" | "unten") => void;
+  gewaehlteKanten?: KantenSignatur[];
+  onKanteWaehlen?: (kante: KantenSignatur) => void;
+  kantenAuswahlAktiv?: boolean;
   bohrVorschau?: BohrVorschau3D | null;
   boolPreview?: { op: "vereinigen" | "abziehen" | "schnittmenge"; cutterZiele: AuswahlZiel3D[] } | null;
   flaecheSkizzeVorschau?: FlaechenSkizze | null;
   flaecheBlick?: { flaeche: "oben" | "vorne" | "hinten" | "links" | "rechts"; key: number } | null;
-  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number }) => void;
+  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; fehlerText?: string }) => void;
   stlBereich?: {
     teilId: string;
     box: { min: [number, number, number]; max: [number, number, number] };
@@ -557,6 +686,10 @@ export function Ansicht3D({
   onFlaecheRef.current = onFlaecheKlick;
   const onKanteRef = useRef(onKanteKlick);
   onKanteRef.current = onKanteKlick;
+  const onKanteWaehlenRef = useRef(onKanteWaehlen);
+  onKanteWaehlenRef.current = onKanteWaehlen;
+  const kantenAuswahlAktivRef = useRef(kantenAuswahlAktiv);
+  kantenAuswahlAktivRef.current = kantenAuswahlAktiv;
   const stlBereichKlickRef = useRef(stlBereichKlickAktiv);
   stlBereichKlickRef.current = stlBereichKlickAktiv;
   const onStlBereichPunktRef = useRef(onStlBereichPunkt);
@@ -1506,6 +1639,34 @@ export function Ansicht3D({
         return;
       }
 
+      // 1b. Selektive 3D-Kantenauswahl (Phase 9)
+      if ((kantenAuswahlAktivRef.current || interaktionRef.current === "kante_bearbeiten") && onKanteWaehlenRef.current) {
+        const treffer = strahl
+          .intersectObjects(sichtbareNetze, true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        if (!treffer) return;
+        const versatz = (treffer.object.parent as THREE.Object3D).position.x;
+        const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], versatz);
+        const tObj = teileRef.current?.find((t) => t.id === aktivTeilIdRef.current) ?? teileRef.current?.[0];
+        const lokalPunkt = weltPunktZuLokal(modellPunkt, tObj);
+        const kanten = lokaleKantenFuerTeil(tObj, netzeRef.current);
+        const kante = naechsteKante(lokalPunkt, kanten);
+        if (kante) {
+          setAuswahlInfo(`Kante gewählt (${kante.typ}, ${kante.laenge ?? 0} mm).`);
+          onKanteWaehlenRef.current({
+            id: kante.id,
+            typ: kante.typ,
+            mitte: kante.mitte,
+            p1: kante.p1,
+            p2: kante.p2,
+            richtung: kante.richtung,
+            laenge: kante.laenge,
+          });
+        }
+        return;
+      }
+
       // 2. Kantenwahl (nur wenn Kanten-Checkbox aktiv oder in Flächenmodus mit Shift)
       if ((kanteModusRef.current || (e.shiftKey && interaktionRef.current === "flaeche")) && onKanteRef.current) {
         const treffer = strahl
@@ -1722,6 +1883,46 @@ export function Ansicht3D({
       const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       const strahl = new THREE.Raycaster();
       strahl.setFromCamera(mausPos, s.camera);
+
+      if (kantenAuswahlAktivRef.current || interaktionRef.current === "kante_bearbeiten") {
+        const treffer = strahl
+          .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        if (!treffer) {
+          s.renderer.domElement.style.cursor = "grab";
+          s.zeichnen();
+          return;
+        }
+        s.renderer.domElement.style.cursor = "crosshair";
+        const versatz = (treffer.object.parent as THREE.Object3D).position.x;
+        const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], versatz);
+        const tObj = teileRef.current?.find((t) => t.id === aktivTeilIdRef.current) ?? teileRef.current?.[0];
+        const lokalPunkt = weltPunktZuLokal(modellPunkt, tObj);
+        const kante = naechsteKante(lokalPunkt, lokaleKantenFuerTeil(tObj, netzeRef.current));
+        if (kante && tObj) {
+          const box = aussenBox(tObj);
+          const cxLocal = box ? (box[0] + box[2]) / 2 : 0;
+          const cyLocal = box ? (box[1] + box[3]) / 2 : 0;
+          const kGrp = new THREE.Group();
+          kGrp.position.set((tObj.x_mm ?? 0) + cxLocal, (tObj.y_mm ?? 0) + cyLocal, tObj.z_mm ?? 0);
+          kGrp.rotation.z = ((tObj.drehung ?? 0) * Math.PI) / 180;
+          const pts = (kante.punkte && kante.punkte.length >= 2 ? kante.punkte : kante.p1 && kante.p2 ? [kante.p1, kante.p2] : []).map(
+            (p) => new THREE.Vector3(p[0] - cxLocal, p[1] - cyLocal, p[2]),
+          );
+          if (pts.length >= 2) {
+            const line = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints(pts),
+              new THREE.LineBasicMaterial({ color: 0xf59e0b, depthTest: false }),
+            );
+            line.renderOrder = 10;
+            kGrp.add(line);
+            s.hoverGruppe.add(kGrp);
+          }
+        }
+        s.zeichnen();
+        return;
+      }
 
       if (kanteModusRef.current || interaktionRef.current === "flaeche") {
         const treffer = strahl
@@ -1979,8 +2180,36 @@ export function Ansicht3D({
       s.vorschauGruppe.add(flaecheGruppe);
     }
 
+    if (gewaehlteKanten && gewaehlteKanten.length > 0) {
+      const aktivTeil = teile?.find((t) => t.id === aktivTeilId) ?? teile?.[0];
+      if (aktivTeil) {
+        const box = aussenBox(aktivTeil);
+        const cxLocal = box ? (box[0] + box[2]) / 2 : 0;
+        const cyLocal = box ? (box[1] + box[3]) / 2 : 0;
+        const alleKanten = lokaleKantenFuerTeil(aktivTeil, netze);
+        const kGrp = new THREE.Group();
+        kGrp.position.set((aktivTeil.x_mm ?? 0) + cxLocal, (aktivTeil.y_mm ?? 0) + cyLocal, aktivTeil.z_mm ?? 0);
+        kGrp.rotation.z = ((aktivTeil.drehung ?? 0) * Math.PI) / 180;
+        for (const sig of gewaehlteKanten) {
+          const gef = alleKanten.find((k) => k.id === sig.id) ?? naechsteKante(sig.mitte, alleKanten, 2.0);
+          const pts = (gef?.punkte && gef.punkte.length >= 2 ? gef.punkte : sig.p1 && sig.p2 ? [sig.p1, sig.p2] : []).map(
+            (p) => new THREE.Vector3(p[0] - cxLocal, p[1] - cyLocal, p[2]),
+          );
+          if (pts.length >= 2) {
+            const line = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints(pts),
+              new THREE.LineBasicMaterial({ color: 0x00e5ff, depthTest: false }),
+            );
+            line.renderOrder = 11;
+            kGrp.add(line);
+          }
+        }
+        s.vorschauGruppe.add(kGrp);
+      }
+    }
+
     s.zeichnen();
-  }, [bohrVorschau, flaecheSkizzeVorschau, teile, aktivTeilId, teilHoehe, offen]);
+  }, [bohrVorschau, flaecheSkizzeVorschau, gewaehlteKanten, netze, teile, aktivTeilId, teilHoehe, offen]);
 
   useEffect(() => {
     if (!flaecheBlick) return;
@@ -2247,8 +2476,8 @@ export function Ansicht3D({
 
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
-    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10 });
-  }, [status, gesamt, onStatusInfo]);
+    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10, fehlerText: status === "fehler" ? fehler.join(" ") : undefined });
+  }, [status, gesamt, fehler, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
   const messung: Messung | null = messPunkte.length === 2 ? messen(messPunkte[0].modell, messPunkte[1].modell) : null;

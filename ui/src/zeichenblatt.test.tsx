@@ -662,3 +662,65 @@ describe("Phase 8: Freie Skizzen und geometrische Abhängigkeiten", () => {
     expect(screen.getByTestId("skizze-elemente-liste").querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe("Phase 9: Direkte 3D-Bearbeitung und Kantenwerkzeuge", () => {
+  it("Konstruktionshistorie öffnet, deaktiviert und löscht Schritte, bearbeitet Seiten-OP direkt in-place und unterstützt Undo/Redo", async () => {
+    const benutzer = userEvent.setup();
+    const quader: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 15,
+      formen: [{ typ: "rechteck", fid: "q1", x: 0, y: 0, b: 60, t: 40, h_mm: 15, loch: false }],
+      seitenloecher: [
+        { seite: "vorne", art: "rechteck", operation: "aufbauen", pos_mm: 30, z_mm: 7, b_mm: 12, h_mm: 6, tiefe_mm: 8 },
+      ],
+      kanten_ops: [
+        {
+          id: "kop_1",
+          name: "Verrundung 1",
+          art: "rund",
+          wert_mm: 2,
+          aktiv: true,
+          kanten: [{ id: "k_g_30.00_0.00_15.00_60.00", typ: "gerade", mitte: [30, 0, 15], laenge: 60 }],
+        },
+      ],
+    };
+    render(<Huelle start={[quader]} />);
+
+    // Konstruktionshistorie zeigt Grundkörper, Seitenaufbau und Verrundung
+    expect(screen.getByTestId("historie-panel")).toBeTruthy();
+    expect(screen.getByTestId("historie-form-0").textContent).toContain("Grundkörper");
+    expect(screen.getByTestId("historie-seite-0").textContent).toContain("Seitenaufbau 1");
+    expect(screen.getByTestId("historie-kante-0").textContent).toContain("Verrundung 1 (2 mm, 1K)");
+
+    // Bestehende Kantenbearbeitung direkt über Historie öffnen und auf Fase 1.5 mm ändern
+    await benutzer.click(screen.getByTestId("historie-kante-0"));
+    expect(screen.getByTestId("kanten-panel")).toBeTruthy();
+    await benutzer.click(screen.getByTestId("kanten-art-fase"));
+    await benutzer.clear(screen.getByTestId("kanten-wert"));
+    await benutzer.type(screen.getByTestId("kanten-wert"), "1.5");
+    await benutzer.click(screen.getByTestId("kanten-bestaetigen"));
+    expect(screen.getByTestId("historie-kante-0").textContent).toContain("Verrundung 1 (1.5 mm, 1K)");
+
+    // Deaktivieren & Löschen + Undo
+    await benutzer.click(screen.getByTestId("historie-kante-toggle-0"));
+    expect(screen.getByTestId("historie-kante-0").textContent).toContain("(aus)");
+    await benutzer.click(screen.getByTestId("historie-kante-del-0"));
+    expect(screen.queryByTestId("historie-kante-0")).toBeNull();
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect(screen.getByTestId("historie-kante-0")).toBeTruthy();
+
+    // Bestehende Seiten-Operation direkt in-place bearbeiten (kein zweiter Eintrag!)
+    await benutzer.click(screen.getByTestId("historie-seite-0"));
+    expect(screen.getByTestId("flaeche-skizze-panel")).toBeTruthy();
+    await benutzer.clear(screen.getByTestId("flaeche-skizze-tiefe"));
+    await benutzer.type(screen.getByTestId("flaeche-skizze-tiefe"), "12");
+    await benutzer.click(screen.getByTestId("flaeche-skizze-anwenden"));
+    expect(screen.queryByTestId("historie-seite-1")).toBeNull();
+
+    // Kanten-Werkzeug über Toolbar öffnen
+    await benutzer.click(screen.getByTestId("werkzeug-kante_bearbeiten"));
+    expect(screen.getByTestId("kanten-panel")).toBeTruthy();
+    await benutzer.click(screen.getByTestId("kanten-abbrechen"));
+    expect(screen.queryByTestId("kanten-panel")).toBeNull();
+  });
+});

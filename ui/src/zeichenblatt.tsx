@@ -8,6 +8,8 @@ import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
 import { neueLeereSkizze, SkizzePanel } from "./skizze_panel";
 import { teilMitSkizzeAktualisieren, type SkizzeDaten } from "./skizze";
+import { KantenPanel } from "./kanten_panel";
+import { HistoriePanel } from "./historie_panel";
 import {
   IconAuswahl,
   IconBohrung,
@@ -16,6 +18,7 @@ import {
   IconEinpassen,
   IconEllipse,
   IconExport,
+  IconKante,
   IconKegel,
   IconKugel,
   IconLangloch,
@@ -70,6 +73,8 @@ import {
   spiegeln,
   type Seite,
   type Form as FormTyp,
+  type KantenOperation,
+  type KantenSignatur,
   gesamthoehe,
   hoehenanteil,
   Form,
@@ -104,7 +109,7 @@ import {
   verschieben,
 } from "./zeichnen";
 
-type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "skizze" | "lochkreis" | "langloch" | "polygon" | "text";
+type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "skizze" | "kante_bearbeiten" | "lochkreis" | "langloch" | "polygon" | "text";
 type AnsichtModus = "split" | "2d" | "3d";
 
 interface Entwurf {
@@ -222,7 +227,13 @@ export function Zeichnen({
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
   const [vollbild, setVollbild] = useState(false);
   const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
-  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number }>({ status: "leer", volumenCm3: 0 });
+  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string }>({ status: "leer", volumenCm3: 0 });
+  const [gewaehlteKanten, setGewaehlteKanten] = useState<KantenSignatur[]>([]);
+  const [kanteArt, setKanteArt] = useState<"rund" | "fase">("rund");
+  const [kanteWertText, setKanteWertText] = useState("2");
+  const [kanteAktiv, setKanteAktiv] = useState(true);
+  const [bearbeiteKantenOpId, setBearbeiteKantenOpId] = useState<string | null>(null);
+  const [bearbeiteSeitenlochIdx, setBearbeiteSeitenlochIdx] = useState<number | null>(null);
   const [cam, setCam] = useState<{ x0: number; y0: number; w: number; h: number }>({ x0: -10, y0: -10, w: 140, h: 120 });
   const [panZug, setPanZug] = useState<{ clientX: number; clientY: number; x0: number; y0: number } | null>(null);
   const [randSeiteX, setRandSeiteX] = useState<RandSeiteX>("links");
@@ -983,6 +994,13 @@ export function Zeichnen({
       setTeilUmbenennen(null);
       setMehrOffen(false);
       if (werkzeug !== "wahl") {
+        if (werkzeug === "kante_bearbeiten") {
+          if (gewaehlteKanten.length > 0) {
+            setGewaehlteKanten([]);
+            return;
+          }
+          setBearbeiteKantenOpId(null);
+        }
         if (werkzeug === "stl_bereich") {
           setStlBereichBox(null);
           setStlAuswahlTris([]);
@@ -1168,6 +1186,7 @@ export function Zeichnen({
             { id: "bohrung" as const, titel: "Bohrung", icon: <IconBohrung size={17} />, hilfe: "Bohrung auf Fläche setzen" },
             { id: "flaeche_skizze" as const, titel: "Auf Fläche", icon: <IconQuader size={17} />, hilfe: "Auf 3D-Fläche zeichnen (Aufbauen / Ausschneiden)" },
             { id: "skizze" as const, titel: "Skizze", icon: <IconVieleck size={17} />, hilfe: "Freie Skizze mit Linien, Bögen und Bedingungen" },
+            { id: "kante_bearbeiten" as const, titel: "Kanten", icon: <IconKante size={17} />, hilfe: "Einzelne Kanten verrunden oder fasen" },
             { id: "lochkreis" as const, titel: "Lochkreis", icon: <IconLochkreis size={17} />, hilfe: "Kreisförmiges Bohrmuster" },
             ...(toolbarKompakt ? [] : [
               { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={17} />, hilfe: "Langloch / Nut" },
@@ -1792,6 +1811,10 @@ export function Zeichnen({
               <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
                 <span>Klicke eine ebene Fläche am 3D-Modell an und wähle Aufbauen oder Ausschneiden.</span>
               </div>
+            ) : werkzeug === "kante_bearbeiten" ? (
+              <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
+                <span>Klicke Kanten am 3D-Modell an (Mehrfachauswahl möglich) und wähle Verrunden oder Fase. Escape hebt Auswahl auf.</span>
+              </div>
             ) : werkzeug === "stl_bereich" && stlAuswahlTris.length === 0 ? (
               <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
                 <span>Klicke auf eine Fläche am STL-Modell, um den Bereich auszuwählen.</span>
@@ -2053,7 +2076,24 @@ export function Zeichnen({
                   projekt={{
                     eigene: teile
                       .filter((t) => t.sichtbar !== false)
-                      .map((t) => ({ ...t, formen: t.formen.filter((f) => f.sichtbar !== false) })),
+                      .map((t) => {
+                        const base = { ...t, formen: t.formen.filter((f) => f.sichtbar !== false) };
+                        if (t.id !== teil.id || werkzeug !== "kante_bearbeiten" || gewaehlteKanten.length === 0) return base;
+                        const w = Number(kanteWertText.replace(",", "."));
+                        if (!Number.isFinite(w) || w <= 0) return base;
+                        const vorhOps = base.kanten_ops ?? [];
+                        const vorschauOp: KantenOperation = {
+                          id: bearbeiteKantenOpId ?? "preview_kop",
+                          art: kanteArt,
+                          wert_mm: w,
+                          aktiv: bearbeiteKantenOpId ? kanteAktiv : true,
+                          kanten: gewaehlteKanten,
+                        };
+                        const kanten_ops = bearbeiteKantenOpId
+                          ? vorhOps.map((op) => (op.id === bearbeiteKantenOpId ? { ...op, ...vorschauOp } : op))
+                          : [...vorhOps, vorschauOp];
+                        return { ...base, kanten_ops };
+                      }),
                     nur_eigene: true,
                   }}
                   teilIds={teile.filter((t) => t.sichtbar !== false).map((t) => t.id)}
@@ -2061,6 +2101,13 @@ export function Zeichnen({
                   titel="3D-Ansicht"
                   teile={teile}
                   aktivTeilId={teil.id}
+                  kantenAuswahlAktiv={werkzeug === "kante_bearbeiten"}
+                  gewaehlteKanten={werkzeug === "kante_bearbeiten" ? gewaehlteKanten : []}
+                  onKanteWaehlen={(k) => {
+                    setGewaehlteKanten((prev) =>
+                      prev.some((x) => x.id === k.id) ? prev.filter((x) => x.id !== k.id) : [...prev, k],
+                    );
+                  }}
                   auswahlZiele={
                     fremdZiele.length > 1
                       ? fremdZiele
@@ -2575,13 +2622,38 @@ export function Zeichnen({
                       data-testid="flaeche-skizze-anwenden"
                       disabled={Boolean(skFehler)}
                       onClick={() => {
-                        const neu = flaecheSkizzeAnwenden(teil, sk);
-                        onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
-                        if (sk.flaeche === "oben") setAuswahl(neu.formen.length - 1);
+                        if (bearbeiteSeitenlochIdx !== null && sk.flaeche !== "oben") {
+                          const aktualisiert = {
+                            seite: sk.flaeche,
+                            art: sk.kontur === "kreis" ? ("rund" as const) : ("rechteck" as const),
+                            operation: sk.operation,
+                            pos_mm: sk.u_mm,
+                            z_mm: sk.v_mm,
+                            ...(sk.kontur === "kreis" ? { d_mm: sk.d_mm } : { b_mm: sk.b_mm, h_mm: sk.h_mm }),
+                            tiefe_mm: sk.tiefe_mm,
+                          };
+                          onChange(
+                            teile.map((t) =>
+                              t.id === teil.id
+                                ? {
+                                    ...t,
+                                    seitenloecher: (t.seitenloecher ?? []).map((sl, idx) =>
+                                      idx === bearbeiteSeitenlochIdx ? { ...sl, ...aktualisiert } : sl,
+                                    ),
+                                  }
+                                : t,
+                            ),
+                          );
+                          setBearbeiteSeitenlochIdx(null);
+                        } else {
+                          const neu = flaecheSkizzeAnwenden(teil, sk);
+                          onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
+                          if (sk.flaeche === "oben") setAuswahl(neu.formen.length - 1);
+                        }
                         setWerkzeug("wahl");
                       }}
                     >
-                      Fertig / Anwenden
+                      {bearbeiteSeitenlochIdx !== null ? "Änderung übernehmen" : "Fertig / Anwenden"}
                     </button>
                     <button
                       type="button"
@@ -2598,7 +2670,10 @@ export function Zeichnen({
                     <button
                       type="button"
                       data-testid="flaeche-skizze-abbrechen"
-                      onClick={() => setWerkzeug("wahl")}
+                      onClick={() => {
+                        setBearbeiteSeitenlochIdx(null);
+                        setWerkzeug("wahl");
+                      }}
                     >
                       Abbrechen
                     </button>
@@ -2657,6 +2732,83 @@ export function Zeichnen({
                   setSkizzeStartPunkt(null);
                   setWerkzeug("wahl");
                 }}
+              />
+            )}
+            {werkzeug === "kante_bearbeiten" && (
+              <KantenPanel
+                gewaehlteKanten={gewaehlteKanten}
+                art={kanteArt}
+                wertText={kanteWertText}
+                aktiv={kanteAktiv}
+                bearbeiteOp={(teil.kanten_ops ?? []).find((op) => op.id === bearbeiteKantenOpId) ?? null}
+                fehler={
+                  gewaehlteKanten.length > 0 && status3d.status === "fehler"
+                    ? status3d.fehlerText || "Ungültige Kantenbearbeitung (z. B. Radius zu groß oder kollidierende Kanten)."
+                    : null
+                }
+                onArtChange={setKanteArt}
+                onWertChange={setKanteWertText}
+                onAktivChange={setKanteAktiv}
+                onKantenLeeren={() => setGewaehlteKanten([])}
+                onKanteEntfernen={(id) => setGewaehlteKanten((prev) => prev.filter((k) => k.id !== id))}
+                onBestaetigen={() => {
+                  const w = Number(kanteWertText.replace(",", "."));
+                  if (!Number.isFinite(w) || w <= 0 || gewaehlteKanten.length === 0) return;
+                  const vorh = teil.kanten_ops ?? [];
+                  if (bearbeiteKantenOpId) {
+                    onChange(
+                      teile.map((t) =>
+                        t.id === teil.id
+                          ? {
+                              ...t,
+                              kanten_ops: vorh.map((op) =>
+                                op.id === bearbeiteKantenOpId
+                                  ? { ...op, art: kanteArt, wert_mm: w, aktiv: kanteAktiv, kanten: gewaehlteKanten }
+                                  : op,
+                              ),
+                            }
+                          : t,
+                      ),
+                    );
+                  } else {
+                    const neuOp: KantenOperation = {
+                      id: `kop_${Date.now()}`,
+                      name: `${kanteArt === "rund" ? "Verrundung" : "Fase"} ${vorh.length + 1}`,
+                      art: kanteArt,
+                      wert_mm: w,
+                      aktiv: true,
+                      kanten: gewaehlteKanten,
+                    };
+                    onChange(teile.map((t) => (t.id === teil.id ? { ...t, kanten_ops: [...vorh, neuOp] } : t)));
+                  }
+                  setGewaehlteKanten([]);
+                  setBearbeiteKantenOpId(null);
+                  setKanteAktiv(true);
+                  setWerkzeug("wahl");
+                }}
+                onAbbrechen={() => {
+                  setGewaehlteKanten([]);
+                  setBearbeiteKantenOpId(null);
+                  setKanteAktiv(true);
+                  setWerkzeug("wahl");
+                }}
+                onLoeschen={
+                  bearbeiteKantenOpId
+                    ? () => {
+                        onChange(
+                          teile.map((t) =>
+                            t.id === teil.id
+                              ? { ...t, kanten_ops: (t.kanten_ops ?? []).filter((op) => op.id !== bearbeiteKantenOpId) }
+                              : t,
+                          ),
+                        );
+                        setGewaehlteKanten([]);
+                        setBearbeiteKantenOpId(null);
+                        setKanteAktiv(true);
+                        setWerkzeug("wahl");
+                      }
+                    : undefined
+                }
               />
             )}
             {werkzeug === "lochkreis" && (
@@ -3764,6 +3916,124 @@ export function Zeichnen({
                   )}
                 </details>
               </div>
+            )}
+            {!teil.mesh_stl && (
+              <HistoriePanel
+                teil={teil}
+                auswahlForm={auswahl}
+                aktivesSeitenlochIdx={werkzeug === "flaeche_skizze" ? bearbeiteSeitenlochIdx : null}
+                aktiveSkizzeId={werkzeug === "skizze" ? aktiveSkizze.id : null}
+                aktiveKantenOpId={werkzeug === "kante_bearbeiten" ? bearbeiteKantenOpId : null}
+                onFormWaehlen={(idx) => {
+                  setAuswahl(idx);
+                  setMehr([]);
+                  setWerkzeug("wahl");
+                }}
+                onFormToggleAktiv={(idx) => {
+                  formen(
+                    teil.formen.map((f, i) => (i === idx ? { ...f, aktiv: f.aktiv === false ? true : false } : f)),
+                  );
+                }}
+                onFormLoeschen={(idx) => {
+                  formen(teil.formen.filter((_, i) => i !== idx));
+                  if (auswahl === idx) setAuswahl(null);
+                }}
+                onSkizzeOeffnen={(skizzeId) => {
+                  const sk = (teil.skizzen ?? []).find((s) => s.id === skizzeId);
+                  if (!sk) return;
+                  setAktiveSkizze(sk);
+                  setSkizzeStartPunkt(null);
+                  setWerkzeug("skizze");
+                }}
+                onSkizzeLoeschen={(skizzeId) => {
+                  onChange(
+                    teile.map((t) =>
+                      t.id === teil.id
+                        ? {
+                            ...t,
+                            skizzen: (t.skizzen ?? []).filter((s) => s.id !== skizzeId),
+                            formen: t.formen.filter((f) => !f.fid?.startsWith(`${skizzeId}_`)),
+                          }
+                        : t,
+                    ),
+                  );
+                }}
+                onSeitenlochOeffnen={(idx) => {
+                  const sl = (teil.seitenloecher ?? [])[idx];
+                  if (!sl) return;
+                  setFlaecheSkizze({
+                    flaeche: sl.seite,
+                    kontur: sl.art === "rund" ? "kreis" : "rechteck",
+                    operation: sl.operation ?? "abziehen",
+                    u_mm: sl.pos_mm,
+                    v_mm: sl.z_mm,
+                    b_mm: sl.b_mm ?? 10,
+                    h_mm: sl.h_mm ?? 6,
+                    d_mm: sl.d_mm ?? 6,
+                    tiefe_mm: sl.tiefe_mm ?? 0,
+                  });
+                  setBearbeiteSeitenlochIdx(idx);
+                  setWerkzeug("flaeche_skizze");
+                }}
+                onSeitenlochToggleAktiv={(idx) => {
+                  onChange(
+                    teile.map((t) =>
+                      t.id === teil.id
+                        ? {
+                            ...t,
+                            seitenloecher: (t.seitenloecher ?? []).map((sl, i) =>
+                              i === idx ? { ...sl, aktiv: sl.aktiv === false ? true : false } : sl,
+                            ),
+                          }
+                        : t,
+                    ),
+                  );
+                }}
+                onSeitenlochLoeschen={(idx) => {
+                  onChange(
+                    teile.map((t) =>
+                      t.id === teil.id
+                        ? { ...t, seitenloecher: (t.seitenloecher ?? []).filter((_, i) => i !== idx) }
+                        : t,
+                    ),
+                  );
+                  if (bearbeiteSeitenlochIdx === idx) setBearbeiteSeitenlochIdx(null);
+                }}
+                onKantenOpOeffnen={(opId) => {
+                  const op = (teil.kanten_ops ?? []).find((x) => x.id === opId);
+                  if (!op) return;
+                  setBearbeiteKantenOpId(op.id);
+                  setKanteArt(op.art);
+                  setKanteWertText(String(op.wert_mm));
+                  setKanteAktiv(op.aktiv);
+                  setGewaehlteKanten(op.kanten);
+                  setWerkzeug("kante_bearbeiten");
+                }}
+                onKantenOpToggleAktiv={(opId) => {
+                  onChange(
+                    teile.map((t) =>
+                      t.id === teil.id
+                        ? {
+                            ...t,
+                            kanten_ops: (t.kanten_ops ?? []).map((op) =>
+                              op.id === opId ? { ...op, aktiv: !op.aktiv } : op,
+                            ),
+                          }
+                        : t,
+                    ),
+                  );
+                }}
+                onKantenOpLoeschen={(opId) => {
+                  onChange(
+                    teile.map((t) =>
+                      t.id === teil.id
+                        ? { ...t, kanten_ops: (t.kanten_ops ?? []).filter((op) => op.id !== opId) }
+                        : t,
+                    ),
+                  );
+                  if (bearbeiteKantenOpId === opId) setBearbeiteKantenOpId(null);
+                }}
+              />
             )}
             {fehler.length > 0 && (
               <div className="alarm" role="alert" data-testid="zeichnen-fehler">
