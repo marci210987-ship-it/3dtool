@@ -536,6 +536,10 @@ def _eigen_shape(params: dict):
         plus = plus.common(s)
     for loch in minus:
         plus = plus.cut(loch)
+    if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
+        raise ValueError("Die boolesche Operation ergibt keinen gültigen Volumenkörper (z. B. keine Überlappung bei Schnittmenge oder Körper vollständig abgezogen).")
+    if not plus.isValid():
+        raise ValueError("Die boolesche Operation hat eine ungültige Geometrie erzeugt.")
     plus = plus.removeSplitter()
     plus = _form_kanten(plus, params["Formen"], hoehe_gesamt, boden)
     plus = _kante_bearbeiten(plus, True, int(params.get("KanteObenArt") or 0), float(params.get("KanteObenMm") or 0.0), "Obere Kante")

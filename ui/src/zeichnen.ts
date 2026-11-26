@@ -913,6 +913,84 @@ export function bauteileAusrichten(basis: Eigenteil, ziel: Eigenteil, art: Baute
   };
 }
 
+export type BoolKombinierErgebnis =
+  | { ok: true; teile: Eigenteil[]; basisId: string; auswahlIndex: number }
+  | { ok: false; fehler: string };
+
+/**
+ * Kombiniert ausgewählte parametrische Bauteile oder Formen nicht-destruktiv über `operation`
+ * (`vereinigen`, `abziehen`, `schnittmenge`), sodass die Ausgangsformen editierbar bleiben.
+ */
+export function booleschKombinieren(
+  teile: Eigenteil[],
+  aktivTeilId: string,
+  auswahlTeile: string[],
+  gruppe: number[],
+  op: BoolOperation,
+): BoolKombinierErgebnis {
+  if (gruppe.length >= 2) {
+    const aktiv = teile.find((t) => t.id === aktivTeilId) ?? teile[0];
+    if (!aktiv) return { ok: false, fehler: "Kein aktives Bauteil ausgewählt." };
+    if (aktiv.mesh_stl) {
+      return { ok: false, fehler: "Importierte STL-Modelle können nicht direkt boolesch kombiniert werden – nutzen Sie parametrische Grundkörper." };
+    }
+    const [basisIdx, ...werkzeuge] = gruppe;
+    const werkzeugMenge = new Set(werkzeuge);
+    const neuTeile = teile.map((t) =>
+      t.id !== aktiv.id
+        ? t
+        : {
+            ...t,
+            formen: t.formen.map((f, i) => {
+              if (i === basisIdx) return { ...f, operation: f.operation ?? "vereinigen", loch: false };
+              if (werkzeugMenge.has(i)) return { ...f, operation: op, loch: op === "abziehen" };
+              return f;
+            }),
+          },
+    );
+    return { ok: true, teile: neuTeile, basisId: aktiv.id, auswahlIndex: basisIdx };
+  }
+  if (auswahlTeile.length >= 2) {
+    const basis = teile.find((t) => t.id === auswahlTeile[0]);
+    if (!basis) return { ok: false, fehler: "Kein Grundkörper ausgewählt." };
+    const andere = auswahlTeile
+      .slice(1)
+      .map((id) => teile.find((t) => t.id === id))
+      .filter((t): t is Eigenteil => Boolean(t));
+    if (basis.mesh_stl || andere.some((t) => Boolean(t.mesh_stl))) {
+      return {
+        ok: false,
+        fehler: "Importierte STL-Modelle können nicht direkt boolesch kombiniert werden – nutzen Sie parametrische Grundkörper.",
+      };
+    }
+    if (basis.formen.length === 0 || andere.some((t) => t.formen.length === 0)) {
+      return { ok: false, fehler: "Mindestens ein ausgewähltes Bauteil enthält keine parametrischen Formen." };
+    }
+    const importierteFormen: Form[] = [];
+    for (const t of andere) {
+      const dx = (t.x_mm ?? 0) - (basis.x_mm ?? 0);
+      const dy = (t.y_mm ?? 0) - (basis.y_mm ?? 0);
+      const dz = (t.z_mm ?? 0) - (basis.z_mm ?? 0);
+      const relWinkel = bereinigen((t.drehung ?? 0) - (basis.drehung ?? 0));
+      for (const f of t.formen) {
+        const verschoben = formVerschieben3D(f, dx, dy, dz);
+        const mitHoehe = { ...verschoben, h_mm: verschoben.h_mm ?? t.hoehe_mm } as Form;
+        const mitDrehung =
+          Math.abs(relWinkel) > 1e-6 && (mitHoehe.typ === "rechteck" || mitHoehe.typ === "text")
+            ? { ...mitHoehe, winkel: bereinigen((mitHoehe.winkel ?? 0) + relWinkel) }
+            : mitHoehe;
+        importierteFormen.push({ ...mitDrehung, fid: crypto.randomUUID(), operation: op, loch: op === "abziehen" });
+      }
+    }
+    const entfernte = new Set(andere.map((t) => t.id));
+    const neuTeile = teile
+      .filter((t) => !entfernte.has(t.id))
+      .map((t) => (t.id === basis.id ? { ...t, formen: [...t.formen, ...importierteFormen] } : t));
+    return { ok: true, teile: neuTeile, basisId: basis.id, auswahlIndex: 0 };
+  }
+  return { ok: false, fehler: "Bitte mindestens zwei Körper auswählen." };
+}
+
 /** Dupliziert ein vollständiges Bauteil inklusive Formen, Features und neu zugeordneten Abhängigkeiten. */
 export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versatz: [number, number, number] = [20, 0, 0]): Eigenteil {
   const basis = neuesTeil(vorhandene);

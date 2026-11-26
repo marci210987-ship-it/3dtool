@@ -96,6 +96,59 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
             aufsatz_z = [float(v.attrib["z"]) for v in objekte[1].findall(".//m:vertex", ns)]
             self.assertAlmostEqual(min(aufsatz_z), 4.0, delta=0.01)
 
+    def test_boolesche_operationen_vereinen_abziehen_schnittmenge_und_fehler(self):
+        # 1. Vereinen (L-Halterung) + Abziehen (Durchgangsloch) + Export (STL/3MF/STEP)
+        l_teil = Eigenteil(
+            id="E1",
+            name="L-Halter",
+            hoehe_mm=10,
+            formen=[
+                {"typ": "rechteck", "fid": "f1", "x": 0, "y": 0, "b": 40, "t": 15, "h_mm": 10, "loch": False, "operation": "vereinigen"},
+                {"typ": "rechteck", "fid": "f2", "x": 0, "y": 0, "b": 15, "t": 40, "h_mm": 25, "loch": False, "operation": "vereinigen"},
+                {"typ": "kreis", "fid": "f3", "x": 28, "y": 7.5, "r": 4, "loch": True, "operation": "abziehen"},
+            ],
+        )
+        p_ok = {**_leeres_projekt_dict("BoolOk"), "nur_eigene": True, "eigene": [l_teil.to_dict()]}
+        v_ok = vorschau_bauen(p_ok, teil_ids=["E1"])
+        self.assertTrue(v_ok.get("ok"), v_ok)
+        self.assertGreater(v_ok["netze"][0]["volumen_mm3"], 5000)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = generiere(Projekt.from_dict(p_ok), Path(tmp) / "export")
+            self.assertTrue(res.get("ok"), res)
+            d = res["teile"][0]["dateien"][0]
+            self.assertTrue(Path(d["stl"]).is_file())
+            self.assertTrue(Path(d["threemf"]).is_file())
+            self.assertTrue(Path(d["step"]).is_file())
+
+        # 2. Schnittmenge zweier überlappender Quader
+        schnitt_ok = Eigenteil(
+            id="E2",
+            name="Schnitt",
+            hoehe_mm=10,
+            formen=[
+                {"typ": "rechteck", "fid": "s1", "x": 0, "y": 0, "b": 20, "t": 20, "h_mm": 10, "loch": False, "operation": "vereinigen"},
+                {"typ": "rechteck", "fid": "s2", "x": 10, "y": 0, "b": 20, "t": 20, "h_mm": 10, "loch": False, "operation": "schnittmenge"},
+            ],
+        )
+        v_schnitt = vorschau_bauen({**_leeres_projekt_dict("BoolSchnitt"), "nur_eigene": True, "eigene": [schnitt_ok.to_dict()]}, teil_ids=["E2"])
+        self.assertTrue(v_schnitt.get("ok"), v_schnitt)
+        self.assertAlmostEqual(v_schnitt["netze"][0]["volumen_mm3"], 2000.0, delta=20.0)
+
+        # 3. Schnittmenge ohne Überlappung muss sauber abgelehnt werden
+        schnitt_leer = Eigenteil(
+            id="E3",
+            name="Leer",
+            hoehe_mm=10,
+            formen=[
+                {"typ": "rechteck", "fid": "l1", "x": 0, "y": 0, "b": 10, "t": 10, "h_mm": 10, "loch": False, "operation": "vereinigen"},
+                {"typ": "rechteck", "fid": "l2", "x": 50, "y": 0, "b": 10, "t": 10, "h_mm": 10, "loch": False, "operation": "schnittmenge"},
+            ],
+        )
+        v_leer = vorschau_bauen({**_leeres_projekt_dict("BoolLeer"), "nur_eigene": True, "eigene": [schnitt_leer.to_dict()]}, teil_ids=["E3"])
+        self.assertFalse(v_leer.get("ok"))
+        self.assertTrue(any("Volumenkörper" in f for f in v_leer.get("fehler", [])))
+
 
 if __name__ == "__main__":
     unittest.main()

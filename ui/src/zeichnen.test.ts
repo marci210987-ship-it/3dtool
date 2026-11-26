@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abstandsvorschlag, bauteileAusrichten, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
+import { abstandsvorschlag, bauteileAusrichten, booleschKombinieren, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
   it("rastet auf das Raster ein", () => {
@@ -451,5 +451,37 @@ describe("Tragende Fläche genau bestimmen", () => {
     const el: Form = { typ: "ellipse", x: 20, y: 10, rx: 20, ry: 10, loch: false };
     expect(masseSetzen(el, "b", "60")).toMatchObject({ rx: 30 });
     expect(masseSetzen(el, "t", "30")).toMatchObject({ ry: 15 });
+  });
+
+  it("kombiniert zwei Bauteile nicht-destruktiv (inkl. Drehung) und lehnt STL-Modelle ab", () => {
+    const t1 = {
+      ...neuesTeil([]),
+      x_mm: 0,
+      y_mm: 0,
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck" as const, fid: "b1", x: 0, y: 0, b: 40, t: 30, h_mm: 10, loch: false }],
+    };
+    const t2 = {
+      ...neuesTeil([t1]),
+      x_mm: 20,
+      y_mm: 15,
+      hoehe_mm: 12,
+      drehung: 45,
+      formen: [{ typ: "rechteck" as const, fid: "b2", x: 0, y: 0, b: 10, t: 10, loch: false }],
+    };
+    const abzug = booleschKombinieren([t1, t2], t1.id, [t1.id, t2.id], [], "abziehen");
+    expect(abzug.ok).toBe(true);
+    if (abzug.ok) {
+      expect(abzug.teile).toHaveLength(1);
+      expect(abzug.teile[0].formen).toHaveLength(2);
+      expect(abzug.teile[0].formen[1]).toMatchObject({ operation: "abziehen", loch: true, h_mm: 12, winkel: 45 });
+    }
+
+    const stl = {
+      ...neuesTeil([t1]),
+      mesh_stl: { stl_b64: "", dateiname: "a.stl", bbox_mm: [0, 0, 0, 10, 10, 10] as [number, number, number, number, number, number], dreiecke: 12 },
+    };
+    const fehler = booleschKombinieren([t1, stl], t1.id, [t1.id, stl.id], [], "vereinigen");
+    expect(fehler.ok).toBe(false);
   });
 });
