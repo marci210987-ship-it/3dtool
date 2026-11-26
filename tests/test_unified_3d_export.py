@@ -334,6 +334,126 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
         v_bad = vorschau_bauen({**_leeres_projekt_dict("Phase9Bad"), "nur_eigene": True, "eigene": [teil_bad.to_dict()]}, teil_ids=["E1"])
         self.assertFalse(v_bad.get("ok"))
 
+    def test_phase10_codex_fixes_und_organizer_180_auf_170_export(self):
+        # 1. Seiten-BBox-Update: Aufbau (+8 mm vorne) gefolgt von Tasche auf neuer Vorderseite (5 mm tief)
+        teil_seite = Eigenteil(
+            id="E_SEITE",
+            name="SeitenTest",
+            hoehe_mm=20,
+            formen=[{"typ": "rechteck", "fid": "b", "x": 0, "y": 0, "b": 30, "t": 30, "h_mm": 20, "loch": False}],
+            seitenloecher=[
+                {"seite": "vorne", "art": "rechteck", "operation": "aufbauen", "pos_mm": 15, "z_mm": 10, "b_mm": 16, "h_mm": 12, "tiefe_mm": 8},
+                {"seite": "vorne", "art": "rechteck", "operation": "abziehen", "pos_mm": 15, "z_mm": 10, "b_mm": 8, "h_mm": 6, "tiefe_mm": 5},
+            ],
+        )
+        v_s = vorschau_bauen({**_leeres_projekt_dict("P10Seite"), "nur_eigene": True, "eigene": [teil_seite.to_dict()]}, teil_ids=["E_SEITE"])
+        self.assertTrue(v_s.get("ok"), v_s)
+        # Basis (18000) + Boss (16*12*8 = 1536) - Tasche (8*6*5 = 240) = 19296 mm^3
+        self.assertAlmostEqual(v_s["netze"][0]["volumen_mm3"], 19296.0, delta=5.0)
+
+        # 2. Kante darf bei Maßänderung nicht auf gegenüberliegende Kante springen (Flächennormalen-Schutz)
+        teil_kante = Eigenteil(
+            id="E_KANTE",
+            name="KantenSchutz",
+            hoehe_mm=15,
+            formen=[{"typ": "rechteck", "fid": "b", "x": 0, "y": 0, "b": 40, "t": 30, "h_mm": 15, "loch": False}],
+            kanten_ops=[
+                {
+                    "id": "kop_v",
+                    "name": "VorneOben",
+                    "art": "rund",
+                    "wert_mm": 2.0,
+                    "aktiv": True,
+                    "kanten": [
+                        {
+                            "id": "k_vorne",
+                            "typ": "gerade",
+                            "mitte": [20.0, 0.0, 15.0],
+                            "rel_mitte": [0.5, 0.0, 1.0],
+                            "flaechen_normalen": [[0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+                            "richtung": [1.0, 0.0, 0.0],
+                            "laenge": 40.0,
+                        }
+                    ],
+                }
+            ],
+        )
+        # Länge von 30 auf 20 mm ändern -> rel_mitte + flaechen_normalen finden exakt dieselbe vordere Kante (y=0), nicht y=20!
+        teil_kante.formen[0]["t"] = 20
+        v_k = vorschau_bauen({**_leeres_projekt_dict("P10Kante"), "nur_eigene": True, "eigene": [teil_kante.to_dict()]}, teil_ids=["E_KANTE"])
+        self.assertTrue(v_k.get("ok"), v_k)
+
+        # 3. Realistischer Gewürztütchen-Organizer (144 x 180 x 50 mm -> 144 x 170 x 50 mm, 6 Fächer, 5 Trennwände, Verrundung, Export)
+        bed = []
+        formen = [
+            {"typ": "rechteck", "fid": "boden", "x": 0, "y": 0, "b": 144, "t": 180, "z_mm": 0, "h_mm": 2, "loch": False, "operation": "vereinigen"},
+            {"typ": "rechteck", "fid": "wand_v", "x": 0, "y": 0, "b": 144, "t": 2, "z_mm": 2, "h_mm": 48, "loch": False, "operation": "vereinigen"},
+            {"typ": "rechteck", "fid": "wand_h", "x": 0, "y": 178, "b": 144, "t": 2, "z_mm": 2, "h_mm": 48, "loch": False, "operation": "vereinigen"},
+            {"typ": "rechteck", "fid": "wand_l", "x": 0, "y": 0, "b": 2, "t": 180, "z_mm": 2, "h_mm": 48, "loch": False, "operation": "vereinigen"},
+            {"typ": "rechteck", "fid": "wand_r", "x": 142, "y": 0, "b": 2, "t": 180, "z_mm": 2, "h_mm": 48, "loch": False, "operation": "vereinigen"},
+        ]
+        bed.extend([
+            {"art": "breite_gleich", "quelle": "boden", "ziel": "wand_v"},
+            {"art": "breite_gleich", "quelle": "boden", "ziel": "wand_h"},
+            {"art": "randabstand", "quelle": "boden", "ziel": "wand_h", "seite_x": "links", "abstand_x": 0, "seite_y": "oben", "abstand_y": 0},
+            {"art": "tiefe_gleich", "quelle": "boden", "ziel": "wand_l"},
+            {"art": "tiefe_gleich", "quelle": "boden", "ziel": "wand_r"},
+            {"art": "randabstand", "quelle": "boden", "ziel": "wand_r", "seite_x": "rechts", "abstand_x": 0, "seite_y": "unten", "abstand_y": 0},
+        ])
+        for idx in range(1, 6):
+            tid = "trenn_%d" % idx
+            formen.append({"typ": "rechteck", "fid": tid, "x": 2, "y": 20 * idx, "b": 140, "t": 2, "z_mm": 2, "h_mm": 48, "loch": False, "operation": "vereinigen"})
+            bed.append({"art": "breite_gleich", "quelle": "boden", "ziel": tid, "dx": -4})
+            bed.append({"art": "verteilt_y", "quelle": "boden", "ziel": tid, "index": idx, "anzahl": 5, "abstand_y": 2})
+
+        # Länge von 180 mm auf 170 mm verkürzen
+        formen[0]["t"] = 170
+        org = Eigenteil(
+            id="ORG1",
+            name="GewuerzOrganizer",
+            hoehe_mm=50,
+            formen=formen,
+            bedingungen=bed,
+            kanten_ops=[
+                {
+                    "id": "kop_org",
+                    "name": "OberkanteVorne",
+                    "art": "rund",
+                    "wert_mm": 0.8,
+                    "aktiv": True,
+                    "kanten": [
+                        {
+                            "id": "k_v",
+                            "typ": "gerade",
+                            "mitte": [72.0, 0.0, 50.0],
+                            "rel_mitte": [0.5, 0.0, 1.0],
+                            "flaechen_normalen": [[0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+                            "richtung": [1.0, 0.0, 0.0],
+                            "laenge": 144.0,
+                        }
+                    ],
+                }
+            ],
+        )
+        p_org = Projekt.from_dict({**_leeres_projekt_dict("Organizer170"), "nur_eigene": True, "eigene": [org.to_dict()]})
+        # Prüfen, dass Rückwand auf y=168 und 5 Trennwände exakt auf 28, 56, 84, 112, 140 liegen
+        wand_h_gel = next(f for f in p_org.eigene[0].formen if f["fid"] == "wand_h")
+        self.assertAlmostEqual(wand_h_gel["y"], 168.0, delta=0.05)
+        trenns = [f["y"] for f in p_org.eigene[0].formen if str(f["fid"]).startswith("trenn_")]
+        self.assertEqual(trenns, [28.0, 56.0, 84.0, 112.0, 140.0])
+
+        v_org = vorschau_bauen(p_org.to_dict(), teil_ids=["ORG1"])
+        self.assertTrue(v_org.get("ok"), v_org)
+        self.assertAlmostEqual(v_org["netze"][0]["bbox_mm"][4], 170.0, delta=0.1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = generiere(p_org, Path(tmp) / "export")
+            self.assertTrue(res.get("ok"), res)
+            d = res["teile"][0]["dateien"][0]
+            self.assertTrue(Path(d["stl"]).is_file())
+            self.assertTrue(Path(d["threemf"]).is_file())
+            self.assertTrue(Path(d["step"]).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

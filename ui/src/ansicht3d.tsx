@@ -2856,7 +2856,7 @@ export function Ansicht3D({
           <button type="button" data-testid="einpassen-alle" title="Alle sichtbaren Objekte einpassen" onClick={() => einpassen3D(false)}>
             Alle einpassen
           </button>
-          {(auswahlZiele?.length || auswahl !== null) && (
+          {(auswahlZiele?.length || auswahl !== null || Boolean(aktivTeilId)) && (
             <button type="button" data-testid="einpassen-auswahl" title="Ausgewähltes Objekt einpassen" onClick={() => einpassen3D(true)}>
               Auswahl einpassen
             </button>

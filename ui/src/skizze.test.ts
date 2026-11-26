@@ -84,4 +84,40 @@ describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeite
     expect(res.formen[0]).toMatchObject({ typ: "polygon", z_mm: 10, h_mm: 15, loch: false });
     expect(res.formen[1]).toMatchObject({ typ: "kreis", z_mm: 10, h_mm: 15, loch: true });
   });
+
+  it("Phase 10: erkennt konzentrische Kreise als Innenkontur, disjunkte Außenkonturen und Solver-Konflikte", () => {
+    // Zwei konzentrische Kreise -> innerer Kreis wird zu loch: true (abziehen)
+    const ring = profileErkennen([
+      { id: "k_out", typ: "kreis", cx: 25, cy: 25, r: 20 },
+      { id: "k_in", typ: "kreis", cx: 25, cy: 25, r: 10 },
+    ]);
+    expect(ring.kreiseAussen).toHaveLength(1);
+    expect(ring.kreiseInnen).toHaveLength(1);
+    expect(ring.kreiseInnen[0].r).toBe(10);
+
+    // Zwei disjunkte Rechtecke -> beide sind Außenkonturen (keine falsche Innenkontur!)
+    const zwei = profileErkennen([
+      { id: "r1", typ: "rechteck", x: 0, y: 0, b: 20, t: 20 },
+      { id: "r2", typ: "rechteck", x: 30, y: 0, b: 15, t: 15 },
+    ]);
+    expect(zwei.aussen).toHaveLength(2);
+    expect(zwei.innen).toHaveLength(0);
+
+    // Widersprüchliche Längenbedingungen (10 mm und 20 mm) werden abgelehnt
+    const doppel = skizzeLoesen(
+      [{ id: "l1", typ: "linie", x1: 0, y1: 0, x2: 10, y2: 0 }],
+      [
+        { id: "b1", art: "laenge", ziel: "l1", wert: 10 },
+        { id: "b2", art: "laenge", ziel: "l1", wert: 20 },
+      ],
+    );
+    expect(doppel.ok).toBe(false);
+
+    // Fehlende Referenz wird abgelehnt
+    const fehlRef = skizzeLoesen(
+      [{ id: "l1", typ: "linie", x1: 0, y1: 0, x2: 10, y2: 0 }],
+      [{ id: "b1", art: "laenge", ziel: "unbekannt", wert: 10 }],
+    );
+    expect(fehlRef.ok).toBe(false);
+  });
 });

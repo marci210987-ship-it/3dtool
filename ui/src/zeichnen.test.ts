@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bedingungenAnwenden } from "./bedingungen";
 import { abstandsvorschlag, bauteileAusrichten, booleschKombinieren, flaecheSkizzeAnwenden, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
@@ -523,5 +524,56 @@ describe("Tragende Fläche genau bestimmen", () => {
       operation: "aufbauen",
       tiefe_mm: 5,
     });
+  });
+
+  it("Phase 10: erhält Bohrungen beim Booleschen Vereinigen und verkürzt Organizer (180 -> 170 mm) parametrisch", () => {
+    const t1 = {
+      ...neuesTeil([]),
+      id: "E1",
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck" as const, fid: "b1", x: 0, y: 0, b: 30, t: 30, h_mm: 10, loch: false }],
+    };
+    const t2 = {
+      ...neuesTeil([t1]),
+      id: "E2",
+      x_mm: 30,
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck" as const, fid: "b2", x: 0, y: 0, b: 30, t: 30, h_mm: 10, loch: false },
+        { typ: "kreis" as const, fid: "loch2", x: 15, y: 15, r: 5, loch: true, operation: "abziehen" as const },
+      ],
+    };
+    const kombi = booleschKombinieren([t1, t2], "E1", ["E1", "E2"], [], "vereinigen");
+    expect(kombi.ok).toBe(true);
+    if (!kombi.ok) return;
+    const loch = kombi.teile[0].formen.find((f) => f.typ === "kreis");
+    expect(loch).toMatchObject({ loch: true, operation: "abziehen" });
+
+    // Organizer 144 x 170 x 50 mm mit gekoppelten Außenwänden + 5 gleichmäßig verteilten Trennwänden
+    const org = {
+      ...neuesTeil([]),
+      hoehe_mm: 50,
+      formen: [
+        { typ: "rechteck" as const, fid: "boden", x: 0, y: 0, b: 144, t: 170, z_mm: 0, h_mm: 2, loch: false },
+        { typ: "rechteck" as const, fid: "wand_h", x: 0, y: 178, b: 144, t: 2, z_mm: 2, h_mm: 48, loch: false },
+        { typ: "rechteck" as const, fid: "wand_l", x: 0, y: 0, b: 2, t: 180, z_mm: 2, h_mm: 48, loch: false },
+        { typ: "rechteck" as const, fid: "trenn_1", x: 2, y: 30, b: 140, t: 2, z_mm: 2, h_mm: 48, loch: false },
+        { typ: "rechteck" as const, fid: "trenn_5", x: 2, y: 148, b: 140, t: 2, z_mm: 2, h_mm: 48, loch: false },
+      ],
+      bedingungen: [
+        { art: "breite_gleich" as const, quelle: "boden", ziel: "wand_h" },
+        { art: "randabstand" as const, quelle: "boden", ziel: "wand_h", seite_x: "links" as const, abstand_x: 0, seite_y: "oben" as const, abstand_y: 0 },
+        { art: "tiefe_gleich" as const, quelle: "boden", ziel: "wand_l" },
+        { art: "breite_gleich" as const, quelle: "boden", ziel: "trenn_1", dx: -4 },
+        { art: "verteilt_y" as const, quelle: "boden", ziel: "trenn_1", index: 1, anzahl: 5, abstand_y: 2 },
+        { art: "breite_gleich" as const, quelle: "boden", ziel: "trenn_5", dx: -4 },
+        { art: "verteilt_y" as const, quelle: "boden", ziel: "trenn_5", index: 5, anzahl: 5, abstand_y: 2 },
+      ],
+    };
+    const geloest = bedingungenAnwenden(org);
+    expect(geloest.formen[1]).toMatchObject({ y: 168, b: 144, t: 2 });
+    expect(geloest.formen[2]).toMatchObject({ b: 2, t: 170 });
+    expect(geloest.formen[3]).toMatchObject({ y: 28, b: 140, t: 2 });
+    expect(geloest.formen[4]).toMatchObject({ y: 140, b: 140, t: 2 });
   });
 });
