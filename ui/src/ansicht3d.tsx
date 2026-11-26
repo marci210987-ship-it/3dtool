@@ -706,17 +706,23 @@ export function Ansicht3D({
     });
 
     szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, ebene, zeichnen };
-    const beobachter = new ResizeObserver(() => {
-      const b = el.clientWidth || 600;
-      const aktHoehe = Math.max(120, el.clientHeight || hoehe);
-      renderer.setSize(b, aktHoehe);
-      camera.aspect = b / aktHoehe;
+    const groesseAnpassen = () => {
+      const b = el.clientWidth;
+      const h = el.clientHeight;
+      if (b < 20 || h < 20) return;
+      renderer.setSize(b, h);
+      camera.aspect = b / h;
       camera.updateProjectionMatrix();
       zeichnen();
+    };
+    const beobachter = new ResizeObserver(() => {
+      requestAnimationFrame(groesseAnpassen);
     });
     beobachter.observe(el);
+    window.addEventListener("resize", groesseAnpassen);
     zeichnen();
     return () => {
+      window.removeEventListener("resize", groesseAnpassen);
       themeObs?.disconnect();
       beobachter.disconnect();
       transformControls.detach();

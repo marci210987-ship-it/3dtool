@@ -1165,6 +1165,7 @@ export function Zeichnen({
             </button>
             {mehrMenuOffen && (
               <div className="toolbar-mehr-menu" data-testid="toolbar-mehr-menu">
+                <p className="toolbar-mehr-titel">Weitere Formen</p>
                 {[
                   { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={16} /> },
                   { id: "polygon" as const, titel: "Vieleck", icon: <IconVieleck size={16} /> },
@@ -1182,6 +1183,7 @@ export function Zeichnen({
                     {w.icon}<span>{w.titel}</span>
                   </button>
                 ))}
+                <p className="toolbar-mehr-titel">Hilfsmittel &amp; Ansicht</p>
                 <label className="check">
                   <input type="checkbox" data-testid="loch-modus" checked={loch} onChange={(e) => setLoch(e.target.checked)} />
                   Als Loch
@@ -1698,6 +1700,26 @@ export function Zeichnen({
                 einpassen(neu);
               }}
             />
+            {((werkzeug === "langloch" || werkzeug === "polygon" || werkzeug === "text") && ansichtModus === "3d") ? (
+              <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
+                <span>Dieses Werkzeug benötigt die 2D- oder geteilte Ansicht.</span>
+                <button type="button" className="mini-knopf" data-testid="hinweis-zu-2d" onClick={() => setAnsichtModus("split")}>
+                  Geteilte Ansicht öffnen
+                </button>
+              </div>
+            ) : (werkzeug === "verschieben" || werkzeug === "drehen") && auswahl === null && mehr.length === 0 && !teil.mesh_stl ? (
+              <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
+                <span>Zuerst ein Bauteil oder eine Form in der 3D-/2D-Ansicht auswählen.</span>
+              </div>
+            ) : werkzeug === "bohrung" ? (
+              <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
+                <span>Klicke auf eine Fläche im 3D-Modell oder passe die Bohrmaße rechts an.</span>
+              </div>
+            ) : werkzeug === "stl_bereich" && stlAuswahlTris.length === 0 ? (
+              <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
+                <span>Klicke auf eine Fläche am STL-Modell, um den Bereich auszuwählen.</span>
+              </div>
+            ) : null}
           <div className={`zeichenflaeche workbench-mitte modus-${ansichtModus}`}>
             {ansichtModus !== "3d" && (
               <div className="flaeche-2d">
@@ -2295,6 +2317,18 @@ export function Zeichnen({
             </div>
             {!rechtsZu && (
               <>
+            <div className="auswahl-karte" data-testid="auswahl-karte">
+              <strong>{teil.name || "Eigenes Teil"}</strong>
+              <span>
+                {teil.mesh_stl
+                  ? "Importiertes STL-Modell"
+                  : gewaehlt
+                    ? `Ausgewählt: ${gewaehlt.loch ? "Bohrung / Loch" : gewaehlt.typ === "text" ? `3D-Text „${gewaehlt.text}“` : gewaehlt.typ}`
+                    : gruppe.length > 1
+                      ? `${gruppe.length} Formen ausgewählt`
+                      : "Keine einzelne Form ausgewählt"}
+              </span>
+            </div>
             {werkzeug === "bohrung" && (
               <BohrungPanel
                 teil={teil}

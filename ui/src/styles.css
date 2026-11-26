@@ -95,7 +95,7 @@ button.still, button.ghost {
   background: transparent;
 }
 
-.app { min-height: 100vh; }
+.app { min-height: 100vh; max-width: 100vw; overflow-x: hidden; }
 
 header {
   display: flex;
@@ -388,7 +388,7 @@ input, select {
 
 .app:has(.cad-workbench) main {
   max-width: 100%;
-  padding: 0.65rem 0.9rem;
+  padding: 0.35rem 0.55rem;
 }
 
 .app:has(.workbench-host) main {
@@ -435,7 +435,7 @@ input, select {
 }
 
 .workbench-links {
-  width: clamp(170px, var(--links-w, 224px), 22vw);
+  width: clamp(170px, var(--links-w, 212px), 20vw);
   flex-shrink: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -453,7 +453,7 @@ input, select {
 }
 
 .workbench-rechts {
-  width: clamp(230px, var(--rechts-w, 320px), 27vw);
+  width: clamp(230px, var(--rechts-w, 304px), 25vw);
   flex-shrink: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -1068,13 +1068,24 @@ input, select {
 .import-panel ul { padding-left: 1.1rem; margin: 0.3rem 0; font-size: 0.85rem; }
 
 @media (max-width: 1120px) {
-  .workbench-koerper { flex-direction: column; }
-  .workbench-links, .workbench-rechts { width: 100%; max-height: 280px; }
+  .workbench-koerper { flex-direction: column; overflow-y: auto; }
+  .workbench-links, .workbench-rechts { width: 100%; max-width: 100%; max-height: 240px; }
+  .workbench-links.eingeklappt, .workbench-rechts.eingeklappt {
+    width: 100%;
+    max-height: none;
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 0.3rem 0.55rem;
+  }
+  .workbench-mitte-wrap { min-height: 360px; }
   .resizer-v { display: none; }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .editor, .zeichnen { grid-template-columns: 1fr; }
+  .workbench-mitte.modus-split { flex-direction: column; }
+  .workbench-mitte.modus-split .flaeche-2d,
+  .workbench-mitte.modus-split .flaeche-3d { min-height: 220px; }
   header { flex-wrap: wrap; }
   .wortmarke { height: 28px; }
 }
@@ -1088,7 +1099,56 @@ input, select {
 
 .fortsetzen { padding: 0.75rem 1.4rem 0; }
 
+.bedienhinweis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.82rem;
+  background: var(--panel-alt);
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  color: var(--tinte);
+  flex-shrink: 0;
+}
+
+.auswahl-karte {
+  background: var(--panel-alt);
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  margin-bottom: 0.45rem;
+  font-size: 0.83rem;
+}
+
+.auswahl-karte strong { display: block; font-size: 0.86rem; }
+.auswahl-karte span { color: var(--tinte-leise); font-size: 0.78rem; }
+
+.toolbar-mehr-titel {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--tinte-leise);
+  font-weight: 650;
+  margin: 0.2rem 0 0.05rem;
+}
+
+input.eingabe-ungueltig {
+  border-color: #dc2626 !important;
+  background: rgba(220, 38, 38, 0.06) !important;
+}
+
+.feld-fehler {
+  display: block;
+  font-size: 0.74rem;
+  color: #dc2626;
+  margin-top: 0.15rem;
+}
+
 @media (max-width: 1366px) {
-  .grundkoerper-leiste { padding: 0.32rem 0.5rem; gap: 0.28rem; font-size: 0.84rem; }
-  .workbench-toolbar { padding: 0.32rem 0.5rem; gap: 0.32rem; }
+  .grundkoerper-leiste { padding: 0.28rem 0.45rem; gap: 0.25rem; font-size: 0.83rem; }
+  .workbench-toolbar { padding: 0.28rem 0.45rem; gap: 0.28rem; }
+  .viewcube-svg { width: 84px; height: 84px; }
+  .overlay-oben-links { max-width: calc(100% - 104px); }
 }

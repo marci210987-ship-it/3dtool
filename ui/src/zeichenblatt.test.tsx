@@ -342,3 +342,29 @@ describe("Phase 1 UX: Direkter Import-Button", () => {
     expect(screen.getByTestId("import-datei")).toBeTruthy();
   });
 });
+
+describe("Phase 2 UX: Auswahlkarte, Bedienhinweise und Zahlenfelder", () => {
+  it("zeigt aktive Auswahlkarte, kontextabhängige Bedienhinweise und erlaubt Dezimal-/Leer-Eingaben im Zahlenfeld", async () => {
+    const benutzer = userEvent.setup();
+    render(<Huelle start={[neuesTeil([])]} />);
+
+    // Auswahlkarte sichtbar
+    expect(screen.getByTestId("auswahl-karte").textContent).toContain("Eigenes Teil 1");
+
+    // Verschieben ohne Auswahl zeigt Bedienhinweis
+    await benutzer.click(screen.getByTestId("werkzeug-verschieben"));
+    expect(screen.getByTestId("werkzeug-bedienhinweis").textContent).toContain("Zuerst ein Bauteil oder eine Form");
+
+    // Zahlenfeld: Leeren & Dezimalzahl mit Komma, sowie ungültige Eingabe
+    const hoeheInput = screen.getByTestId("teil-hoehe") as HTMLInputElement;
+    await benutzer.clear(hoeheInput);
+    expect(hoeheInput.value).toBe("");
+    await benutzer.type(hoeheInput, "abc");
+    expect(hoeheInput.getAttribute("aria-invalid")).toBe("true");
+    await benutzer.clear(hoeheInput);
+    await benutzer.type(hoeheInput, "12,5");
+    expect(hoeheInput.getAttribute("aria-invalid")).toBeNull();
+    await benutzer.tab();
+    expect(hoeheInput.value).toBe("12.5");
+  });
+});
