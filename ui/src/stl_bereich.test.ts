@@ -145,6 +145,30 @@ describe("stlBereichStrecken", () => {
     expect(res.meshStl.bbox_mm[5]).toBeCloseTo(20, 3);
   });
 
+  it("verbreitert gezielt nur einen schmalen senkrechten Steg an einer U-Halterung", () => {
+    // U-Halterung [0..40, 0..50, 0..20] mit schmalem Steg [40..43, 24..28, 6..20]
+    const tris = [
+      ...baueQuaderDreiecke(0, 0, 0, 40, 10, 20),
+      ...baueQuaderDreiecke(0, 10, 0, 10, 50, 20),
+      ...baueQuaderDreiecke(30, 10, 0, 40, 50, 20),
+      ...baueQuaderDreiecke(40, 24, 6, 43, 28, 20),
+    ];
+    const stl = leseStlBuffer(schreibeTestStl(tris), "u_mit_steg.stl");
+
+    const res = stlBereichStrecken(
+      stl,
+      { min: [38, 24, 6], max: [43, 28, 20] },
+      "x",
+      1,
+      4,
+    );
+
+    expect(res.verschobenBasis).toEqual([0, 0, 0]);
+    expect(res.meshStl.bbox_mm[3]).toBeCloseTo(47, 3);
+    expect(res.meshStl.bbox_mm[4]).toBeCloseTo(50, 3);
+    expect(res.meshStl.bbox_mm[5]).toBeCloseTo(20, 3);
+  });
+
   it("kompensiert bei Erweiterung nach -X die globale Basisposition", () => {
     const stl = leseStlBuffer(schreibeTestStl(baueQuaderDreiecke(0, 0, 0, 20, 20, 10)), "quader.stl");
     const res = stlBereichStrecken(

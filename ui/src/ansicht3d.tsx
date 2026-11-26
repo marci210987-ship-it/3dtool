@@ -114,6 +114,118 @@ export interface AuswahlZiel3D {
   formIndex: number | null;
 }
 
+export interface StlKlickInfo {
+  achse: "x" | "y" | "z";
+  vor: 1 | -1;
+  wandDicke: number;
+  flaechenBox?: { min: [number, number, number]; max: [number, number, number] };
+}
+
+function findeFlaechenBereich(
+  hitMesh: THREE.Mesh,
+  startFace: number,
+  hitNormalWorld: THREE.Vector3,
+  tObj: Eigenteil,
+): { min: [number, number, number]; max: [number, number, number] } | undefined {
+  const geo = hitMesh.geometry;
+  const pos = geo.getAttribute("position");
+  if (!pos) return undefined;
+  const idx = geo.getIndex();
+  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+  if (triCount <= 0 || triCount > 30000 || startFace < 0 || startFace >= triCount) return undefined;
+
+  const gd = tObj.drehung ?? 0;
+  const mb = meshStlBox(tObj);
+  const cx = mb ? (mb[0] + mb[3]) / 2 : 0;
+  const cy = mb ? (mb[1] + mb[4]) / 2 : 0;
+  const rad = (-gd * Math.PI) / 180;
+  const cosR = Math.cos(rad);
+  const sinR = Math.sin(rad);
+  const gx = tObj.x_mm ?? 0;
+  const gy = tObj.y_mm ?? 0;
+  const gz = tObj.z_mm ?? 0;
+
+  const zuLokal = (vi: number): [number, number, number] => {
+    const v = new THREE.Vector3().fromBufferAttribute(pos, vi).applyMatrix4(hitMesh.matrixWorld);
+    let lx = v.x - gx;
+    let ly = -v.z - gy;
+    const lz = Math.max(0, v.y - gz);
+    if (gd % 360 !== 0) {
+      const rx = (lx - cx) * cosR - (ly - cy) * sinR + cx;
+      const ry = (lx - cx) * sinR + (ly - cy) * cosR + cy;
+      lx = rx;
+      ly = ry;
+    }
+    return [lx, ly, lz];
+  };
+
+  const triIndices = (ti: number): [number, number, number] =>
+    idx ? [idx.getX(ti * 3), idx.getX(ti * 3 + 1), idx.getX(ti * 3 + 2)] : [ti * 3, ti * 3 + 1, ti * 3 + 2];
+
+  const vKey = (p: [number, number, number]) => `${Math.round(p[0] * 50)}_${Math.round(p[1] * 50)}_${Math.round(p[2] * 50)}`;
+  const punktZuTris = new Map<string, number[]>();
+  const lokalCache: Array<[number, number, number][]> = new Array(triCount);
+
+  for (let ti = 0; ti < triCount; ti++) {
+    const [i0, i1, i2] = triIndices(ti);
+    const pts = [zuLokal(i0), zuLokal(i1), zuLokal(i2)];
+    lokalCache[ti] = pts;
+    for (const p of pts) {
+      const k = vKey(p);
+      const list = punktZuTris.get(k);
+      if (list) list.push(ti);
+      else punktZuTris.set(k, [ti]);
+    }
+  }
+
+  const nm = new THREE.Matrix3().getNormalMatrix(hitMesh.matrixWorld);
+  const va = new THREE.Vector3();
+  const vb = new THREE.Vector3();
+  const vc = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const triNormWorld = (ti: number): THREE.Vector3 => {
+    const [i0, i1, i2] = triIndices(ti);
+    va.fromBufferAttribute(pos, i0);
+    vb.fromBufferAttribute(pos, i1);
+    vc.fromBufferAttribute(pos, i2);
+    e1.subVectors(vb, va);
+    e2.subVectors(vc, va);
+    return e1.cross(e2).applyMatrix3(nm).normalize();
+  };
+
+  const besucht = new Set<number>([startFace]);
+  const queue: number[] = [startFace];
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+  while (queue.length > 0) {
+    const ti = queue.shift()!;
+    const pts = lokalCache[ti];
+    for (const p of pts) {
+      if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+      if (p[2] < minZ) minZ = p[2]; if (p[2] > maxZ) maxZ = p[2];
+    }
+    for (const p of pts) {
+      const nachbarn = punktZuTris.get(vKey(p)) ?? [];
+      for (const nb of nachbarn) {
+        if (besucht.has(nb)) continue;
+        if (triNormWorld(nb).dot(hitNormalWorld) > 0.96) {
+          besucht.add(nb);
+          queue.push(nb);
+        }
+      }
+    }
+  }
+
+  if (!Number.isFinite(minX)) return undefined;
+  return {
+    min: [bereinigen(Math.max(0, minX)), bereinigen(Math.max(0, minY)), bereinigen(Math.max(0, minZ))],
+    max: [bereinigen(maxX), bereinigen(maxY), bereinigen(maxZ)],
+  };
+}
+
 function teilFormWeltPunkt(t: Eigenteil, f: Form, lokalMitte: [number, number, number]): { mitte: [number, number, number]; rotZ: number } {
   const gx = t.x_mm ?? 0;
   const gy = t.y_mm ?? 0;
@@ -204,7 +316,7 @@ export function Ansicht3D({
   onStlBereichPunkt?: (
     teilId: string,
     lokalPunkt: [number, number, number],
-    info?: { achse: "x" | "y" | "z"; vor: 1 | -1; wandDicke: number },
+    info?: StlKlickInfo,
   ) => void;
   onStlBereichBoxChange?: (box: { min: [number, number, number]; max: [number, number, number] }) => void;
 }) {
@@ -1100,7 +1212,7 @@ export function Ansicht3D({
             lx = rx;
             ly = ry;
           }
-          let info: { achse: "x" | "y" | "z"; vor: 1 | -1; wandDicke: number } | undefined;
+          let info: StlKlickInfo | undefined;
           if (treffer.face) {
             const hitMesh = treffer.object as THREE.Mesh;
             const nm = new THREE.Matrix3().getNormalMatrix(hitMesh.matrixWorld);
@@ -1141,7 +1253,10 @@ export function Ansicht3D({
             } finally {
               mat.side = altSide;
             }
-            info = { achse, vor, wandDicke };
+            const flaechenBox = typeof treffer.faceIndex === "number"
+              ? findeFlaechenBereich(hitMesh, treffer.faceIndex, nWorld, tObj)
+              : undefined;
+            info = { achse, vor, wandDicke, flaechenBox };
           }
           onStlBereichPunktRef.current(tObj.id, [bereinigen(lx), bereinigen(ly), bereinigen(lz)], info);
           return;

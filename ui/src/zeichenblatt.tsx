@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BedingungenPanel, bedingungenAnwenden, bedingungenBereinigen, type Bedingung, type RandSeiteX, type RandSeiteY } from "./bedingungen";
-import { Ansicht3D } from "./ansicht3d";
+import { Ansicht3D, type StlKlickInfo } from "./ansicht3d";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
@@ -221,6 +221,8 @@ export function Zeichnen({
   const [stlBereichBox, setStlBereichBox] = useState<StlBereichBox | null>(null);
   const [stlBereichRichtung, setStlBereichRichtung] = useState<"+x" | "-x" | "+y" | "-y" | "+z" | "-z">("+x");
   const [stlBereichDelta, setStlBereichDelta] = useState(5);
+  const [stlPraeziseModus, setStlPraeziseModus] = useState(false);
+  const [stlErsterPunkt, setStlErsterPunkt] = useState<{ punkt: [number, number, number]; info?: StlKlickInfo } | null>(null);
   const [linksBreite, setLinksBreite] = useState(() => {
     const n = Number(typeof localStorage !== "undefined" ? localStorage.getItem("cadstudio_ui_links") : NaN);
     return Number.isFinite(n) && n >= 170 && n <= 340 ? n : 228;
@@ -288,6 +290,8 @@ export function Zeichnen({
     if (werkzeug === "stl_bereich" && !teil?.mesh_stl) {
       setWerkzeug("wahl");
       setStlBereichBox(null);
+      setStlPraeziseModus(false);
+      setStlErsterPunkt(null);
     }
   }, [werkzeug, teil?.mesh_stl]);
 
@@ -1991,12 +1995,48 @@ export function Zeichnen({
                     }
                     const achse = info?.achse ?? "x";
                     const vor = info?.vor ?? 1;
+                    const tiefe = (maxVal: number) =>
+                      info && info.wandDicke > 0.4 ? Math.min(maxVal, info.wandDicke) : Math.min(12, Math.max(4, maxVal * 0.25));
+
+                    if (stlPraeziseModus) {
+                      if (!stlErsterPunkt) {
+                        setStlErsterPunkt({ punkt: [lx, ly, lz], info });
+                        setStlBereichBox({
+                          min: [bereinigen(Math.max(0, lx - 0.5)), bereinigen(Math.max(0, ly - 0.5)), bereinigen(Math.max(0, lz - 0.5))],
+                          max: [bereinigen(Math.min(maxB, lx + 0.5)), bereinigen(Math.min(maxT, ly + 0.5)), bereinigen(Math.min(maxH, lz + 0.5))],
+                        });
+                        return;
+                      }
+                      const p1 = stlErsterPunkt.punkt;
+                      let x0 = Math.min(p1[0], lx), x1 = Math.max(p1[0], lx);
+                      let y0 = Math.min(p1[1], ly), y1 = Math.max(p1[1], ly);
+                      let z0 = Math.min(p1[2], lz), z1 = Math.max(p1[2], lz);
+                      if (achse === "x" && x1 - x0 < 1) {
+                        const d = tiefe(maxB);
+                        if (vor < 0) x1 = Math.min(maxB, x0 + d);
+                        else x0 = Math.max(0, x1 - d);
+                      } else if (achse === "y" && y1 - y0 < 1) {
+                        const d = tiefe(maxT);
+                        if (vor < 0) y1 = Math.min(maxT, y0 + d);
+                        else y0 = Math.max(0, y1 - d);
+                      } else if (achse === "z" && z1 - z0 < 1) {
+                        const d = tiefe(maxH);
+                        if (vor < 0) z1 = Math.min(maxH, z0 + d);
+                        else z0 = Math.max(0, z1 - d);
+                      }
+                      setStlBereichBox({
+                        min: [bereinigen(Math.max(0, x0)), bereinigen(Math.max(0, y0)), bereinigen(Math.max(0, z0))],
+                        max: [bereinigen(Math.min(maxB, Math.max(x0 + 0.5, x1))), bereinigen(Math.min(maxT, Math.max(y0 + 0.5, y1))), bereinigen(Math.min(maxH, Math.max(z0 + 0.5, z1)))],
+                      });
+                      setStlErsterPunkt(null);
+                      setStlPraeziseModus(false);
+                      return;
+                    }
+
                     const span = (pos: number, maxVal: number, half: number): [number, number] => [
                       bereinigen(Math.max(0, pos - half)),
                       bereinigen(Math.min(maxVal, pos + half)),
                     ];
-                    const tiefe = (maxVal: number) =>
-                      info && info.wandDicke > 0.4 ? Math.min(maxVal, info.wandDicke) : Math.min(12, Math.max(4, maxVal * 0.25));
                     const einseitig = (pos: number, maxVal: number): [number, number] => {
                       const d = tiefe(maxVal);
                       if (vor < 0) {
@@ -2006,9 +2046,22 @@ export function Zeichnen({
                       const x1 = Math.min(maxVal, Math.max(0.5, pos));
                       return [bereinigen(Math.max(0, x1 - d)), bereinigen(x1)];
                     };
-                    const [x0, x1] = achse === "x" ? einseitig(lx, maxB) : span(lx, maxB, Math.max(6, maxB * 0.25));
-                    const [y0, y1] = achse === "y" ? einseitig(ly, maxT) : span(ly, maxT, Math.max(8, maxT * 0.25));
-                    const [z0, z1] = achse === "z" ? einseitig(lz, maxH) : [0, maxH];
+                    const fb = info?.flaechenBox;
+                    const [x0, x1] = achse === "x"
+                      ? einseitig(lx, maxB)
+                      : fb && fb.max[0] - fb.min[0] >= 0.4
+                        ? [bereinigen(Math.max(0, fb.min[0])), bereinigen(Math.min(maxB, fb.max[0]))]
+                        : span(lx, maxB, Math.max(6, maxB * 0.25));
+                    const [y0, y1] = achse === "y"
+                      ? einseitig(ly, maxT)
+                      : fb && fb.max[1] - fb.min[1] >= 0.4
+                        ? [bereinigen(Math.max(0, fb.min[1])), bereinigen(Math.min(maxT, fb.max[1]))]
+                        : span(ly, maxT, Math.max(8, maxT * 0.25));
+                    const [z0, z1] = achse === "z"
+                      ? einseitig(lz, maxH)
+                      : fb && fb.max[2] - fb.min[2] >= 0.4
+                        ? [bereinigen(Math.max(0, fb.min[2])), bereinigen(Math.min(maxH, fb.max[2]))]
+                        : [0, maxH];
                     setStlBereichBox({ min: [x0, y0, z0], max: [x1, y1, z1] });
                   }}
                 />
@@ -2091,8 +2144,28 @@ export function Zeichnen({
                     </button>
                   </div>
                   <p className="leise" style={{ gridColumn: "1 / -1" }}>
-                    Klicken Sie in der 3D-Ansicht auf den gewünschten Modellbereich (z. B. einen Schenkel), wählen Sie Richtung und Maß in mm.
+                    1. Fläche in 3D anklicken (oder <strong>Präzise Auswahl</strong> mit 2 Punkten nutzen). 2. Richtung und Maß festlegen.
                   </p>
+                  <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                    <button
+                      type="button"
+                      className={stlPraeziseModus ? "primaer" : undefined}
+                      data-testid="stl-bereich-praezise"
+                      onClick={() => {
+                        setStlPraeziseModus((p) => !p);
+                        setStlErsterPunkt(null);
+                      }}
+                    >
+                      {stlPraeziseModus ? "Präzise Auswahl aktiv (2 Punkte)" : "Präzise Auswahl (2 Punkte)"}
+                    </button>
+                  </div>
+                  {stlPraeziseModus && (
+                    <p className="hinweis" data-testid="stl-bereich-punkt1-info" style={{ gridColumn: "1 / -1" }}>
+                      {stlErsterPunkt
+                        ? "Startpunkt gesetzt – jetzt zweiten Eckpunkt am Modell in 3D anklicken."
+                        : "Jetzt ersten Eckpunkt des gewünschten Stegs/Bereichs in 3D anklicken."}
+                    </p>
+                  )}
                   <label>
                     Richtung
                     <select
