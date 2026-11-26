@@ -2067,12 +2067,20 @@ export function Zeichnen({
                   onFormDrehen={(idx, dGrad) => {
                     formen(teil.formen.map((f, i) => (i === idx ? formDrehen(f, dGrad) : f)));
                   }}
-                  onFormMasse={(idx, feld, text) => {
+                  onFormMasseStart={() => merke()}
+                  onFormMasse={(idx, feld, text, art = "einmal") => {
                     const f = teil.formen[idx];
                     const neu = f ? masseSetzen(f, feld, text) : null;
                     if (!neu) return false;
-                    formen(teil.formen.map((x, i) => (i === idx ? neu : x)));
+                    formen(teil.formen.map((x, i) => (i === idx ? neu : x)), art);
                     return true;
+                  }}
+                  onFormMasseEnd={(geaendert) => {
+                    if (!geaendert) vergangen.current.pop();
+                  }}
+                  onFormMasseCancel={() => {
+                    const vor = vergangen.current.pop();
+                    if (vor) onChangeProp(vor);
                   }}
                   onFlaecheKlick={(flaeche, punkt) => {
                     if (werkzeug !== "bohrung" || flaeche === "unten") return;

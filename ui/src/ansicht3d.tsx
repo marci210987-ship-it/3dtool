@@ -393,7 +393,10 @@ export function Ansicht3D({
   onFormWaehlen,
   onFormVerschieben,
   onFormDrehen,
+  onFormMasseStart,
   onFormMasse,
+  onFormMasseEnd,
+  onFormMasseCancel,
   onFlaecheKlick,
   onKanteKlick,
   bohrVorschau,
@@ -429,7 +432,10 @@ export function Ansicht3D({
   onFormWaehlen?: (index: number | null) => void;
   onFormVerschieben?: (index: number, dx: number, dy: number, dz: number) => void;
   onFormDrehen?: (index: number, deltaGrad: number) => void;
-  onFormMasse?: (index: number, feld: MassFeld, text: string) => boolean;
+  onFormMasseStart?: () => void;
+  onFormMasse?: (index: number, feld: MassFeld, text: string, art?: "einmal" | "zug") => boolean;
+  onFormMasseEnd?: (geaendert: boolean) => void;
+  onFormMasseCancel?: () => void;
   onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
@@ -471,6 +477,7 @@ export function Ansicht3D({
     hoverGruppe: THREE.Group;
     vorschauGruppe: THREE.Group;
     stlBereichGruppe: THREE.Group;
+    formHandleGruppe: THREE.Group;
     ebene: THREE.Plane;
     zeichnen: () => void;
   } | null>(null);
@@ -509,6 +516,16 @@ export function Ansicht3D({
   onFormVerschiebenRef.current = onFormVerschieben;
   const onFormDrehenRef = useRef(onFormDrehen);
   onFormDrehenRef.current = onFormDrehen;
+  const onFormMasseStartRef = useRef(onFormMasseStart);
+  onFormMasseStartRef.current = onFormMasseStart;
+  const onFormMasseRef = useRef(onFormMasse);
+  onFormMasseRef.current = onFormMasse;
+  const onFormMasseEndRef = useRef(onFormMasseEnd);
+  onFormMasseEndRef.current = onFormMasseEnd;
+  const onFormMasseCancelRef = useRef(onFormMasseCancel);
+  onFormMasseCancelRef.current = onFormMasseCancel;
+  const rasterRef = useRef(raster);
+  rasterRef.current = raster;
   const onZielWaehlenRef = useRef(onZielWaehlen);
   onZielWaehlenRef.current = onZielWaehlen;
   const onZieleVerschiebenRef = useRef(onZieleVerschieben);
@@ -615,6 +632,9 @@ export function Ansicht3D({
     const stlBereichGruppe = new THREE.Group();
     stlBereichGruppe.rotation.x = -Math.PI / 2;
     scene.add(stlBereichGruppe);
+    const formHandleGruppe = new THREE.Group();
+    formHandleGruppe.rotation.x = -Math.PI / 2;
+    scene.add(formHandleGruppe);
     const transformAnker = new THREE.Group();
     transformAnker.rotation.x = -Math.PI / 2;
     scene.add(transformAnker);
@@ -710,7 +730,7 @@ export function Ansicht3D({
       }
     });
 
-    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, ebene, zeichnen };
+    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, formHandleGruppe, ebene, zeichnen };
     const groesseAnpassen = () => {
       const b = el.clientWidth;
       const h = el.clientHeight;
@@ -1169,6 +1189,18 @@ export function Ansicht3D({
       startDelta?: number;
       vor?: 1 | -1;
     } | null = null;
+    let formHandleDrag: {
+      formIndex: number;
+      feld: MassFeld;
+      label: string;
+      startWert: number;
+      aktWert: number;
+      origin: THREE.Vector3;
+      axisWorld: THREE.Vector3;
+      startT: number;
+      faktor: number;
+      vor: 1 | -1;
+    } | null = null;
 
     const rayLineParam = (ray: THREE.Ray, origin: THREE.Vector3, dir: THREE.Vector3): number => {
       const w0 = ray.origin.clone().sub(origin);
@@ -1189,6 +1221,45 @@ export function Ansicht3D({
         return;
       }
       start = { x: e.clientX, y: e.clientY };
+      if (interaktionRef.current === "auswahl" && !stlBereichKlickRef.current && !messModusRef.current && !kanteModusRef.current && s.formHandleGruppe.children.length > 0) {
+        const rect = s.renderer.domElement.getBoundingClientRect();
+        const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+        const strahl = new THREE.Raycaster();
+        strahl.setFromCamera(mausPos, s.camera);
+        const fhHit = strahl.intersectObjects(s.formHandleGruppe.children, false)[0];
+        if (fhHit && fhHit.object.userData?.formHandle) {
+          const fh = fhHit.object.userData.formHandle as {
+            formIndex: number;
+            feld: MassFeld;
+            label: string;
+            wert: number;
+            localAxis: [number, number, number];
+            faktor: number;
+            vor: 1 | -1;
+          };
+          const [lx, ly, lz] = fh.localAxis;
+          const axisWorld = new THREE.Vector3(lx, lz, -ly).normalize();
+          const origin = fhHit.object.getWorldPosition(new THREE.Vector3());
+          const startT = rayLineParam(strahl.ray, origin, axisWorld);
+          s.controls.enabled = false;
+          s.renderer.domElement.style.cursor = "grabbing";
+          onFormMasseStartRef.current?.();
+          formHandleDrag = {
+            formIndex: fh.formIndex,
+            feld: fh.feld,
+            label: fh.label,
+            startWert: fh.wert,
+            aktWert: fh.wert,
+            origin,
+            axisWorld,
+            startT,
+            faktor: fh.faktor,
+            vor: fh.vor,
+          };
+          e.stopPropagation();
+          return;
+        }
+      }
       if (stlBereichKlickRef.current && stlBereichRef.current && onStlBereichBoxChangeRef.current) {
         const rect = s.renderer.domElement.getBoundingClientRect();
         const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -1239,6 +1310,23 @@ export function Ansicht3D({
 
     const bewegenHandle = (e: PointerEvent) => {
       const s = szene.current;
+      if (s && formHandleDrag) {
+        const rect = s.renderer.domElement.getBoundingClientRect();
+        const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+        const strahl = new THREE.Raycaster();
+        strahl.setFromCamera(mausPos, s.camera);
+        const curT = rayLineParam(strahl.ray, formHandleDrag.origin, formHandleDrag.axisWorld);
+        const delta = (curT - formHandleDrag.startT) * formHandleDrag.vor * formHandleDrag.faktor;
+        const schritt = e.altKey ? 0.1 : rasterRef.current > 0 ? rasterRef.current : 1;
+        const gerastet = Math.round((formHandleDrag.startWert + delta) / schritt) * schritt;
+        const neuWert = bereinigen(Math.max(MIN_MM, Math.min(500, gerastet)));
+        if (neuWert !== formHandleDrag.aktWert) {
+          formHandleDrag.aktWert = neuWert;
+          onFormMasseRef.current?.(formHandleDrag.formIndex, formHandleDrag.feld, String(neuWert), "zug");
+        }
+        setTransformInfo(`${formHandleDrag.label}: ${String(neuWert).replace(".", ",")} mm`);
+        return;
+      }
       if (!s || !handleDrag || !onStlBereichBoxChangeRef.current) return;
       const rect = s.renderer.domElement.getBoundingClientRect();
       const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -1265,6 +1353,18 @@ export function Ansicht3D({
 
     const hoch = (e: PointerEvent) => {
       const s = szene.current;
+      if (formHandleDrag) {
+        const geaendert = formHandleDrag.aktWert !== formHandleDrag.startWert;
+        formHandleDrag = null;
+        if (s) {
+          s.controls.enabled = true;
+          s.renderer.domElement.style.cursor = "grab";
+        }
+        setTransformInfo("");
+        onFormMasseEndRef.current?.(geaendert);
+        start = null;
+        return;
+      }
       if (handleDrag) {
         const gezogen = start ? Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4 : false;
         handleDrag = null;
@@ -1519,18 +1619,47 @@ export function Ansicht3D({
         return;
       }
 
+      const fhTreffer = interaktionRef.current === "auswahl" && s.formHandleGruppe.children.length > 0
+        ? strahl.intersectObjects(s.formHandleGruppe.children, false)[0]
+        : undefined;
+      for (const c of s.formHandleGruppe.children) {
+        const mat = (c as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+        if (mat && c.userData?.baseColor) mat.color.setHex(fhTreffer?.object === c ? 0x38bdf8 : c.userData.baseColor);
+      }
+      if (fhTreffer?.object.userData?.formHandle) {
+        const fh = fhTreffer.object.userData.formHandle as { label: string };
+        s.renderer.domElement.style.cursor = "grab";
+        s.renderer.domElement.title = `${fh.label} ziehen (Alt = 0,1 mm)`;
+        s.zeichnen();
+        return;
+      }
+      s.renderer.domElement.title = "";
       const formTreffer = strahl.intersectObjects(s.formGruppe.children, false);
       s.renderer.domElement.style.cursor = formTreffer.length > 0 ? "pointer" : "grab";
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !formHandleDrag) return;
+      const s = szene.current;
+      formHandleDrag = null;
+      if (s) {
+        s.controls.enabled = true;
+        s.renderer.domElement.style.cursor = "grab";
+      }
+      setTransformInfo("");
+      onFormMasseCancelRef.current?.();
+      start = null;
     };
     el.addEventListener("pointerdown", runter);
     el.addEventListener("pointermove", bewegen);
     window.addEventListener("pointermove", bewegenHandle);
     window.addEventListener("pointerup", hoch);
+    window.addEventListener("keydown", handleEsc);
     return () => {
       el.removeEventListener("pointerdown", runter);
       el.removeEventListener("pointermove", bewegen);
       window.removeEventListener("pointermove", bewegenHandle);
       window.removeEventListener("pointerup", hoch);
+      window.removeEventListener("keydown", handleEsc);
     };
   }, [offen]);
 
@@ -1963,6 +2092,118 @@ export function Ansicht3D({
   useEffect(() => {
     setDimEdit(null);
   }, [aktivTeilId, auswahl]);
+
+  useEffect(() => {
+    const s = szene.current;
+    if (!s) return;
+    disposeGroup(s.formHandleGruppe);
+    if (
+      !offen ||
+      interaktionModus !== "auswahl" ||
+      !dim3dDaten ||
+      dim3dDaten.stlText ||
+      dim3dDaten.formIndex < 0 ||
+      !onFormMasse
+    ) {
+      if (host.current) host.current.dataset.formHandles = "0";
+      s.zeichnen();
+      return;
+    }
+    const aktivTeil = teile?.find((t) => t.id === aktivTeilId) ?? teile?.[0] ?? null;
+    const f = (aktivTeil?.formen ?? formen ?? [])[dim3dDaten.formIndex];
+    if (!f || f.loch) return;
+    const [fx0, fy0, fx1, fy1] = formBox(f);
+    const gx = aktivTeil?.x_mm ?? 0;
+    const gy = aktivTeil?.y_mm ?? 0;
+    const gz = aktivTeil?.z_mm ?? 0;
+    const z0 = gz + (f.z_mm ?? 0);
+    const h = f.h_mm ?? aktivTeil?.hoehe_mm ?? teilHoehe;
+    const gd = ((aktivTeil?.drehung ?? 0) * Math.PI) / 180;
+    const cxLocal = (fx0 + fx1) / 2;
+    const cyLocal = (fy0 + fy1) / 2;
+    const rotPunkt = (lx: number, ly: number, lz: number): [number, number, number] => {
+      if (Math.abs(gd) <= 1e-6) return [gx + lx, gy + ly, lz];
+      const dx = lx - cxLocal;
+      const dy = ly - cyLocal;
+      return [
+        gx + cxLocal + dx * Math.cos(gd) - dy * Math.sin(gd),
+        gy + cyLocal + dx * Math.sin(gd) + dy * Math.cos(gd),
+        lz,
+      ];
+    };
+    const rotAchse = (ax: number, ay: number, az: number): [number, number, number] => {
+      if (Math.abs(gd) <= 1e-6) return [ax, ay, az];
+      return [ax * Math.cos(gd) - ay * Math.sin(gd), ax * Math.sin(gd) + ay * Math.cos(gd), az];
+    };
+    const skaliert = f.typ === "kreis" || f.typ === "kugel" || f.typ === "ellipse";
+    const griffe: Array<{
+      feld: MassFeld;
+      label: string;
+      wert: number;
+      pos: [number, number, number];
+      localAxis: [number, number, number];
+      faktor: number;
+      vor: 1 | -1;
+      farbe: number;
+    }> = [];
+    for (const e of dim3dDaten.eintraege) {
+      if (e.feld === "b" || e.feld === "d") {
+        griffe.push({
+          feld: e.feld,
+          label: e.label,
+          wert: e.wert,
+          pos: rotPunkt(fx1 + 2.2, cyLocal, z0 + h / 2),
+          localAxis: rotAchse(1, 0, 0),
+          faktor: skaliert ? 2 : 1,
+          vor: 1,
+          farbe: 0x0284c7,
+        });
+      } else if (e.feld === "t") {
+        griffe.push({
+          feld: "t",
+          label: e.label,
+          wert: e.wert,
+          pos: rotPunkt(cxLocal, fy0 - 2.2, z0 + h / 2),
+          localAxis: rotAchse(0, 1, 0),
+          faktor: skaliert ? 2 : 1,
+          vor: -1,
+          farbe: 0x00ae42,
+        });
+      } else if (e.feld === "h") {
+        griffe.push({
+          feld: "h",
+          label: e.label,
+          wert: e.wert,
+          pos: rotPunkt(cxLocal, cyLocal, z0 + h + 2.2),
+          localAxis: [0, 0, 1],
+          faktor: 1,
+          vor: 1,
+          farbe: 0xf59e0b,
+        });
+      }
+    }
+    for (const g of griffe) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 3.2, 3.2),
+        new THREE.MeshBasicMaterial({ color: g.farbe, depthTest: false }),
+      );
+      mesh.position.set(g.pos[0], g.pos[1], g.pos[2]);
+      mesh.renderOrder = 11;
+      mesh.userData.baseColor = g.farbe;
+      mesh.userData.formHandle = {
+        formIndex: dim3dDaten.formIndex,
+        feld: g.feld,
+        label: g.label,
+        wert: g.wert,
+        localAxis: g.localAxis,
+        faktor: g.faktor,
+        vor: g.vor,
+      };
+      s.formHandleGruppe.add(mesh);
+    }
+    if (host.current) host.current.dataset.formHandles = String(griffe.length);
+    s.zeichnen();
+  }, [offen, interaktionModus, dim3dDaten, teile, aktivTeilId, formen, teilHoehe, onFormMasse]);
 
   useEffect(() => {
     dim3dSyncRef.current = () => {

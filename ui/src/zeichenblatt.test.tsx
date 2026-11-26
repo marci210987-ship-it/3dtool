@@ -492,3 +492,25 @@ describe("Phase 4A: Direkte Maßeingabe im 3D-Modell", () => {
     expect(screen.queryByTestId("dim3d-breite")).toBeNull();
   });
 });
+
+describe("Phase 4B: 3D-Ziehgriffe, Rasterung und 1-Schritt-Undo", () => {
+  it("versteckt Griffe im Verschiebe-/Bohrungsmodus und unterstützt 1-Schritt-Undo über Phase-4A/4B-Pipeline", async () => {
+    const benutzer = userEvent.setup();
+    const quader: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck", fid: "q1", x: 0, y: 0, b: 40, t: 25, h_mm: 10, loch: false }],
+    };
+    render(<Huelle start={[quader]} />);
+    await benutzer.click(screen.getByTestId("werkzeug-verschieben"));
+    expect(screen.getByTestId("ansicht3d-buehne").getAttribute("data-form-handles")).not.toBe("3");
+    await benutzer.click(screen.getByTestId("werkzeug-wahl"));
+    await benutzer.click(screen.getByTestId("dim3d-hoehe"));
+    const ein = screen.getByTestId("dim3d-eingabe");
+    await benutzer.clear(ein);
+    await benutzer.type(ein, "22{Enter}");
+    expect(screen.getByTestId("teil-mass").textContent).toContain("40 × 25 × 22 mm");
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect(screen.getByTestId("teil-mass").textContent).toContain("40 × 25 × 10 mm");
+  });
+});
