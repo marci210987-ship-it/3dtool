@@ -167,6 +167,7 @@ export function Ansicht3D({
   stlBereich,
   stlBereichKlickAktiv = false,
   onStlBereichPunkt,
+  onStlBereichBoxChange,
 }: {
   projekt: unknown;
   teilIds?: string[];
@@ -200,7 +201,12 @@ export function Ansicht3D({
     deltaMm?: number;
   } | null;
   stlBereichKlickAktiv?: boolean;
-  onStlBereichPunkt?: (teilId: string, lokalPunkt: [number, number, number]) => void;
+  onStlBereichPunkt?: (
+    teilId: string,
+    lokalPunkt: [number, number, number],
+    info?: { achse: "x" | "y" | "z"; vor: 1 | -1; wandDicke: number },
+  ) => void;
+  onStlBereichBoxChange?: (box: { min: [number, number, number]; max: [number, number, number] }) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const szene = useRef<{
@@ -264,6 +270,8 @@ export function Ansicht3D({
   onZieleDrehenRef.current = onZieleDrehen;
   const teileRef = useRef<Eigenteil[] | undefined>(teile);
   teileRef.current = teile;
+  const netzeRef = useRef<Netz[]>(netze);
+  netzeRef.current = netze;
   const onFlaecheRef = useRef(onFlaecheKlick);
   onFlaecheRef.current = onFlaecheKlick;
   const onKanteRef = useRef(onKanteKlick);
@@ -272,6 +280,10 @@ export function Ansicht3D({
   stlBereichKlickRef.current = stlBereichKlickAktiv;
   const onStlBereichPunktRef = useRef(onStlBereichPunkt);
   onStlBereichPunktRef.current = onStlBereichPunkt;
+  const onStlBereichBoxChangeRef = useRef(onStlBereichBoxChange);
+  onStlBereichBoxChangeRef.current = onStlBereichBoxChange;
+  const stlBereichRef = useRef(stlBereich);
+  stlBereichRef.current = stlBereich;
   const aktivTeilIdRef = useRef(aktivTeilId);
   aktivTeilIdRef.current = aktivTeilId;
   const transformZiehenRef = useRef(false);
@@ -886,6 +898,28 @@ export function Ansicht3D({
     const el = host.current;
     if (!el || !offen) return;
     let start: { x: number; y: number } | null = null;
+    let handleDrag: {
+      achse: "x" | "y" | "z";
+      seite: "min" | "max";
+      startBox: { min: [number, number, number]; max: [number, number, number] };
+      origin: THREE.Vector3;
+      axisWorld: THREE.Vector3;
+      startT: number;
+      maxBounds: [number, number, number];
+    } | null = null;
+
+    const rayLineParam = (ray: THREE.Ray, origin: THREE.Vector3, dir: THREE.Vector3): number => {
+      const w0 = ray.origin.clone().sub(origin);
+      const a = ray.direction.dot(ray.direction);
+      const b = ray.direction.dot(dir);
+      const c = dir.dot(dir);
+      const d = ray.direction.dot(w0);
+      const e = dir.dot(w0);
+      const denom = a * c - b * b;
+      if (Math.abs(denom) < 1e-8) return 0;
+      return (a * e - b * d) / denom;
+    };
+
     const runter = (e: PointerEvent) => {
       const s = szene.current;
       if (!s || e.target !== s.renderer.domElement) {
@@ -893,9 +927,78 @@ export function Ansicht3D({
         return;
       }
       start = { x: e.clientX, y: e.clientY };
+      if (stlBereichKlickRef.current && stlBereichRef.current && onStlBereichBoxChangeRef.current) {
+        const rect = s.renderer.domElement.getBoundingClientRect();
+        const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+        const strahl = new THREE.Raycaster();
+        strahl.setFromCamera(mausPos, s.camera);
+        const handles = s.stlBereichGruppe.children.filter((c) => Boolean(c.userData?.stlHandle));
+        const hHit = strahl.intersectObjects(handles, false)[0];
+        if (hHit) {
+          const { achse, seite } = hHit.object.userData.stlHandle as { achse: "x" | "y" | "z"; seite: "min" | "max" };
+          const tObj = teileRef.current?.find((t) => t.id === stlBereichRef.current?.teilId);
+          const mb = tObj ? meshStlBox(tObj) : null;
+          if (tObj && mb) {
+            const gd = ((tObj.drehung ?? 0) * Math.PI) / 180;
+            const localDir = achse === "x"
+              ? new THREE.Vector3(Math.cos(gd), Math.sin(gd), 0)
+              : achse === "y"
+                ? new THREE.Vector3(-Math.sin(gd), Math.cos(gd), 0)
+                : new THREE.Vector3(0, 0, 1);
+            // Modell -> Szene (-PI/2 um X): (x, y, z) -> (x, z, -y)
+            const axisWorld = new THREE.Vector3(localDir.x, localDir.z, -localDir.y).normalize();
+            const origin = hHit.object.getWorldPosition(new THREE.Vector3());
+            const startT = rayLineParam(strahl.ray, origin, axisWorld);
+            s.controls.enabled = false;
+            handleDrag = {
+              achse,
+              seite,
+              startBox: {
+                min: [...stlBereichRef.current.box.min] as [number, number, number],
+                max: [...stlBereichRef.current.box.max] as [number, number, number],
+              },
+              origin,
+              axisWorld,
+              startT,
+              maxBounds: [bereinigen(mb[3] - mb[0]), bereinigen(mb[4] - mb[1]), bereinigen(mb[5] - mb[2])],
+            };
+            e.stopPropagation();
+          }
+        }
+      }
     };
+
+    const bewegenHandle = (e: PointerEvent) => {
+      const s = szene.current;
+      if (!s || !handleDrag || !onStlBereichBoxChangeRef.current) return;
+      const rect = s.renderer.domElement.getBoundingClientRect();
+      const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      const strahl = new THREE.Raycaster();
+      strahl.setFromCamera(mausPos, s.camera);
+      const curT = rayLineParam(strahl.ray, handleDrag.origin, handleDrag.axisWorld);
+      const delta = bereinigen(curT - handleDrag.startT);
+      const ai = handleDrag.achse === "x" ? 0 : handleDrag.achse === "y" ? 1 : 2;
+      const neuMin = [...handleDrag.startBox.min] as [number, number, number];
+      const neuMax = [...handleDrag.startBox.max] as [number, number, number];
+      if (handleDrag.seite === "min") {
+        neuMin[ai] = bereinigen(Math.max(0, Math.min(neuMax[ai] - 0.5, handleDrag.startBox.min[ai] + delta)));
+      } else {
+        neuMax[ai] = bereinigen(Math.min(handleDrag.maxBounds[ai], Math.max(neuMin[ai] + 0.5, handleDrag.startBox.max[ai] + delta)));
+      }
+      onStlBereichBoxChangeRef.current({ min: neuMin, max: neuMax });
+    };
+
     const hoch = (e: PointerEvent) => {
       const s = szene.current;
+      if (handleDrag) {
+        const gezogen = start ? Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4 : false;
+        handleDrag = null;
+        if (s) s.controls.enabled = true;
+        if (gezogen) {
+          start = null;
+          return;
+        }
+      }
       if (!s || !start || e.target !== s.renderer.domElement) return;
       if (transformZiehenRef.current || gizmoWarAktivRef.current || s.transformControls.dragging || s.transformControls.axis !== null) return;
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return; // gezogen = gedreht, nicht geklickt
@@ -966,35 +1069,82 @@ export function Ansicht3D({
         return;
       }
 
-      // 3b. STL-Bereich per Klick markieren
+      // 3b. STL-Bereich per Klick markieren (inkl. Flächennormale & Wandstärke)
       if (stlBereichKlickRef.current && onStlBereichPunktRef.current) {
+        const tObj = teileRef.current?.find((t) => t.id === aktivTeilIdRef.current && Boolean(t.mesh_stl));
+        const zielNetze = tObj
+          ? sichtbareNetze.filter((obj) => {
+              if (obj.userData?.teilId === tObj.id) return true;
+              if (typeof obj.userData?.teil === "number" && netzeRef.current[obj.userData.teil]?.teil === tObj.id) return true;
+              return false;
+            })
+          : sichtbareNetze;
+        const suchListe = zielNetze.length > 0 ? zielNetze : sichtbareNetze;
         const treffer = strahl
-          .intersectObjects(sichtbareNetze, true)
+          .intersectObjects(suchListe, true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
           .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
-        if (treffer) {
-          const tObj = teileRef.current?.find((t) => t.id === aktivTeilIdRef.current && Boolean(t.mesh_stl));
-          if (tObj && tObj.mesh_stl) {
-            const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], 0);
-            let lx = modellPunkt[0] - (tObj.x_mm ?? 0);
-            let ly = modellPunkt[1] - (tObj.y_mm ?? 0);
-            const lz = Math.max(0, modellPunkt[2] - (tObj.z_mm ?? 0));
-            const gd = tObj.drehung ?? 0;
-            if (gd % 360 !== 0) {
-              const mb = meshStlBox(tObj);
-              if (mb) {
-                const cx = (mb[0] + mb[3]) / 2;
-                const cy = (mb[1] + mb[4]) / 2;
-                const rad = (-gd * Math.PI) / 180;
-                const rx = (lx - cx) * Math.cos(rad) - (ly - cy) * Math.sin(rad) + cx;
-                const ry = (lx - cx) * Math.sin(rad) + (ly - cy) * Math.cos(rad) + cy;
-                lx = rx;
-                ly = ry;
-              }
-            }
-            onStlBereichPunktRef.current(tObj.id, [bereinigen(lx), bereinigen(ly), bereinigen(lz)]);
-            return;
+        if (treffer && tObj && tObj.mesh_stl) {
+          const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], 0);
+          let lx = modellPunkt[0] - (tObj.x_mm ?? 0);
+          let ly = modellPunkt[1] - (tObj.y_mm ?? 0);
+          const lz = Math.max(0, modellPunkt[2] - (tObj.z_mm ?? 0));
+          const gd = tObj.drehung ?? 0;
+          const mb = meshStlBox(tObj);
+          if (gd % 360 !== 0 && mb) {
+            const cx = (mb[0] + mb[3]) / 2;
+            const cy = (mb[1] + mb[4]) / 2;
+            const rad = (-gd * Math.PI) / 180;
+            const rx = (lx - cx) * Math.cos(rad) - (ly - cy) * Math.sin(rad) + cx;
+            const ry = (lx - cx) * Math.sin(rad) + (ly - cy) * Math.cos(rad) + cy;
+            lx = rx;
+            ly = ry;
           }
+          let info: { achse: "x" | "y" | "z"; vor: 1 | -1; wandDicke: number } | undefined;
+          if (treffer.face) {
+            const hitMesh = treffer.object as THREE.Mesh;
+            const nm = new THREE.Matrix3().getNormalMatrix(hitMesh.matrixWorld);
+            const nWorld = treffer.face.normal.clone().applyMatrix3(nm).normalize();
+            let lnx = nWorld.x;
+            let lny = -nWorld.z;
+            const lnz = nWorld.y;
+            if (gd % 360 !== 0) {
+              const rad = (-gd * Math.PI) / 180;
+              const rnx = lnx * Math.cos(rad) - lny * Math.sin(rad);
+              const rny = lnx * Math.sin(rad) + lny * Math.cos(rad);
+              lnx = rnx;
+              lny = rny;
+            }
+            const ax = Math.abs(lnx);
+            const ay = Math.abs(lny);
+            const az = Math.abs(lnz);
+            const achse: "x" | "y" | "z" = az >= ax && az >= ay ? "z" : ay >= ax ? "y" : "x";
+            const vor: 1 | -1 = achse === "z" ? (lnz >= 0 ? 1 : -1) : achse === "y" ? (lny >= 0 ? 1 : -1) : lnx >= 0 ? 1 : -1;
+
+            // Wandstärke entlang der negierten Flächennormale messen
+            let wandDicke = 0;
+            const mat = hitMesh.material as THREE.MeshStandardMaterial;
+            const altSide = mat.side;
+            try {
+              mat.side = THREE.DoubleSide;
+              const innenStrahl = new THREE.Raycaster(
+                treffer.point.clone().addScaledVector(nWorld, -0.05),
+                nWorld.clone().negate(),
+              );
+              const achsenLaenge = mb ? (achse === "x" ? mb[3] - mb[0] : achse === "y" ? mb[4] - mb[1] : mb[5] - mb[2]) : 40;
+              const innenTreffer = innenStrahl
+                .intersectObject(hitMesh, false)
+                .find((t) => t.distance > 0.4 && t.distance <= achsenLaenge * 0.6);
+              if (innenTreffer) {
+                wandDicke = bereinigen(innenTreffer.distance + 0.05);
+              }
+            } finally {
+              mat.side = altSide;
+            }
+            info = { achse, vor, wandDicke };
+          }
+          onStlBereichPunktRef.current(tObj.id, [bereinigen(lx), bereinigen(ly), bereinigen(lz)], info);
+          return;
         }
       }
 
@@ -1086,11 +1236,13 @@ export function Ansicht3D({
     };
     el.addEventListener("pointerdown", runter);
     el.addEventListener("pointermove", bewegen);
-    el.addEventListener("pointerup", hoch);
+    window.addEventListener("pointermove", bewegenHandle);
+    window.addEventListener("pointerup", hoch);
     return () => {
       el.removeEventListener("pointerdown", runter);
       el.removeEventListener("pointermove", bewegen);
-      el.removeEventListener("pointerup", hoch);
+      window.removeEventListener("pointermove", bewegenHandle);
+      window.removeEventListener("pointerup", hoch);
     };
   }, [offen]);
 
@@ -1199,6 +1351,7 @@ export function Ansicht3D({
     });
     s.stlBereichGruppe.clear();
     if (!stlBereich) {
+      if (host.current) host.current.dataset.stlBereichBox = "";
       s.zeichnen();
       return;
     }
@@ -1229,6 +1382,30 @@ export function Ansicht3D({
     rahmen.rotation.z = rotZ;
     rahmen.renderOrder = 10;
     s.stlBereichGruppe.add(fuellung, rahmen);
+    if (stlBereichKlickAktiv) {
+      const handleRadius = Math.max(1.2, Math.min(3.2, Math.max(bx, by, bz) * 0.055));
+      const handleGeo = new THREE.SphereGeometry(handleRadius, 12, 12);
+      const handleMat = new THREE.MeshBasicMaterial({ color: 0xd97706, depthTest: false });
+      const seiten: Array<{ achse: "x" | "y" | "z"; seite: "min" | "max"; lokal: [number, number, number] }> = [
+        { achse: "x", seite: "min", lokal: [min[0], (min[1] + max[1]) / 2, (min[2] + max[2]) / 2] },
+        { achse: "x", seite: "max", lokal: [max[0], (min[1] + max[1]) / 2, (min[2] + max[2]) / 2] },
+        { achse: "y", seite: "min", lokal: [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2] },
+        { achse: "y", seite: "max", lokal: [(min[0] + max[0]) / 2, max[1], (min[2] + max[2]) / 2] },
+        { achse: "z", seite: "min", lokal: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, min[2]] },
+        { achse: "z", seite: "max", lokal: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, max[2]] },
+      ];
+      for (const h of seiten) {
+        const w = teilFormWeltPunkt(tObj, { typ: "rechteck", x: min[0], y: min[1], b: bx, t: by, z_mm: min[2], h_mm: bz, loch: false }, h.lokal);
+        const griff = new THREE.Mesh(handleGeo, handleMat);
+        griff.position.set(w.mitte[0], w.mitte[1], w.mitte[2]);
+        griff.renderOrder = 11;
+        griff.userData.stlHandle = { achse: h.achse, seite: h.seite };
+        s.stlBereichGruppe.add(griff);
+      }
+    }
+    if (host.current) {
+      host.current.dataset.stlBereichBox = JSON.stringify(stlBereich.box);
+    }
     if (stlBereich.richtung && stlBereich.deltaMm && Math.abs(stlBereich.deltaMm) >= 0.1) {
       const d = stlBereich.deltaMm;
       const r = stlBereich.richtung;

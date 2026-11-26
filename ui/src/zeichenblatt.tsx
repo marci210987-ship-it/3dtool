@@ -1978,16 +1978,38 @@ export function Zeichnen({
                       : null
                   }
                   stlBereichKlickAktiv={werkzeug === "stl_bereich" && Boolean(teil.mesh_stl)}
-                  onStlBereichPunkt={(tid, [lx, ly, lz]) => {
+                  onStlBereichBoxChange={setStlBereichBox}
+                  onStlBereichPunkt={(tid, [lx, ly, lz], info) => {
                     const tObj = teile.find((x) => x.id === tid);
                     const mb = tObj ? meshStlBox(tObj) : null;
                     if (!mb) return;
-                    const hx = Math.max(4, (mb[3] - mb[0]) * 0.18);
-                    const hy = Math.max(4, (mb[4] - mb[1]) * 0.25);
-                    setStlBereichBox({
-                      min: [bereinigen(Math.max(0, lx - hx)), bereinigen(Math.max(0, ly - hy)), bereinigen(Math.max(0, Math.min(mb[5], lz - 15)))],
-                      max: [bereinigen(Math.min(mb[3], lx + hx)), bereinigen(Math.min(mb[4], ly + hy)), bereinigen(Math.min(mb[5], Math.max(mb[5], lz + 15)))],
-                    });
+                    const maxB = bereinigen(mb[3] - mb[0]);
+                    const maxT = bereinigen(mb[4] - mb[1]);
+                    const maxH = bereinigen(mb[5] - mb[2]);
+                    if (info) {
+                      setStlBereichRichtung(`${info.vor < 0 ? "-" : "+"}${info.achse}` as typeof stlBereichRichtung);
+                    }
+                    const achse = info?.achse ?? "x";
+                    const vor = info?.vor ?? 1;
+                    const span = (pos: number, maxVal: number, half: number): [number, number] => [
+                      bereinigen(Math.max(0, pos - half)),
+                      bereinigen(Math.min(maxVal, pos + half)),
+                    ];
+                    const tiefe = (maxVal: number) =>
+                      info && info.wandDicke > 0.4 ? Math.min(maxVal, info.wandDicke) : Math.min(12, Math.max(4, maxVal * 0.25));
+                    const einseitig = (pos: number, maxVal: number): [number, number] => {
+                      const d = tiefe(maxVal);
+                      if (vor < 0) {
+                        const x0 = Math.max(0, Math.min(maxVal - 0.5, pos));
+                        return [bereinigen(x0), bereinigen(Math.min(maxVal, x0 + d))];
+                      }
+                      const x1 = Math.min(maxVal, Math.max(0.5, pos));
+                      return [bereinigen(Math.max(0, x1 - d)), bereinigen(x1)];
+                    };
+                    const [x0, x1] = achse === "x" ? einseitig(lx, maxB) : span(lx, maxB, Math.max(6, maxB * 0.25));
+                    const [y0, y1] = achse === "y" ? einseitig(ly, maxT) : span(ly, maxT, Math.max(8, maxT * 0.25));
+                    const [z0, z1] = achse === "z" ? einseitig(lz, maxH) : [0, maxH];
+                    setStlBereichBox({ min: [x0, y0, z0], max: [x1, y1, z1] });
                   }}
                 />
               </div>

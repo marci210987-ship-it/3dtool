@@ -101,6 +101,50 @@ describe("stlBereichStrecken", () => {
     expect(offene).toEqual([]);
   });
 
+  it("verbreitert auch den gegenüberliegenden linken Schenkel in -X ohne den rechten Schenkel zu verändern", () => {
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => [
+      [a, b, c],
+      [a, c, d],
+    ];
+    const H = 20;
+    const boden = (x0: number, y0: number, x1: number, y1: number) =>
+      quad([x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [x1, y0, 0]);
+    const deckel = (x0: number, y0: number, x1: number, y1: number) =>
+      quad([x0, y0, H], [x1, y0, H], [x1, y1, H], [x0, y1, H]);
+    const wand = (p0: number[], p1: number[]) =>
+      quad([p0[0], p0[1], 0], [p1[0], p1[1], 0], [p1[0], p1[1], H], [p0[0], p0[1], H]);
+    const kontur = [
+      [0, 0], [10, 0], [30, 0], [40, 0], [40, 10], [40, 50], [30, 50], [30, 10], [10, 10], [10, 50], [0, 50], [0, 10],
+    ];
+    const tris = [
+      ...boden(0, 0, 10, 10),
+      ...boden(10, 0, 30, 10),
+      ...boden(30, 0, 40, 10),
+      ...boden(0, 10, 10, 50),
+      ...boden(30, 10, 40, 50),
+      ...deckel(0, 0, 10, 10),
+      ...deckel(10, 0, 30, 10),
+      ...deckel(30, 0, 40, 10),
+      ...deckel(0, 10, 10, 50),
+      ...deckel(30, 10, 40, 50),
+      ...kontur.flatMap((p, i) => wand(p, kontur[(i + 1) % kontur.length])),
+    ];
+    const stl = leseStlBuffer(schreibeTestStl(tris), "u_halter_links.stl");
+
+    const res = stlBereichStrecken(
+      stl,
+      { min: [0, 10, 0], max: [10, 50, 20] },
+      "x",
+      -1,
+      5,
+    );
+
+    expect(res.verschobenBasis).toEqual([-5, 0, 0]);
+    expect(res.meshStl.bbox_mm[3]).toBeCloseTo(45, 3);
+    expect(res.meshStl.bbox_mm[4]).toBeCloseTo(50, 3);
+    expect(res.meshStl.bbox_mm[5]).toBeCloseTo(20, 3);
+  });
+
   it("kompensiert bei Erweiterung nach -X die globale Basisposition", () => {
     const stl = leseStlBuffer(schreibeTestStl(baueQuaderDreiecke(0, 0, 0, 20, 20, 10)), "quader.stl");
     const res = stlBereichStrecken(

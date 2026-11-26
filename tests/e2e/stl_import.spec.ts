@@ -294,4 +294,88 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("STL-Bereichsauswahl auf gegenüberliegenden Seiten einer U-Halterung (Klick auf linke vs. rechte Wand)", async ({ page }) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cad-stl-seiten-"));
+    const uPfad = path.join(tmpDir, "u_halter_seiten.stl");
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => [
+      [a, b, c],
+      [a, c, d],
+    ];
+    const H = 20;
+    const boden = (x0: number, y0: number, x1: number, y1: number) =>
+      quad([x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [x1, y0, 0]);
+    const deckel = (x0: number, y0: number, x1: number, y1: number) =>
+      quad([x0, y0, H], [x1, y0, H], [x1, y1, H], [x0, y1, H]);
+    const wand = (p0: number[], p1: number[]) =>
+      quad([p0[0], p0[1], 0], [p1[0], p1[1], 0], [p1[0], p1[1], H], [p0[0], p0[1], H]);
+    const kontur = [
+      [0, 0], [10, 0], [30, 0], [40, 0], [40, 10], [40, 50], [30, 50], [30, 10], [10, 10], [10, 50], [0, 50], [0, 10],
+    ];
+    const tris = [
+      ...boden(0, 0, 10, 10),
+      ...boden(10, 0, 30, 10),
+      ...boden(30, 0, 40, 10),
+      ...boden(0, 10, 10, 50),
+      ...boden(30, 10, 40, 50),
+      ...deckel(0, 0, 10, 10),
+      ...deckel(10, 0, 30, 10),
+      ...deckel(30, 0, 40, 10),
+      ...deckel(0, 10, 10, 50),
+      ...deckel(30, 10, 40, 50),
+      ...kontur.flatMap((p, i) => wand(p, kontur[(i + 1) % kontur.length])),
+    ];
+    const buf = Buffer.alloc(84 + tris.length * 50);
+    buf.write("U-Halter-Seiten", 0, "ascii");
+    buf.writeUInt32LE(tris.length, 80);
+    let off = 84;
+    for (const [v0, v1, v2] of tris) {
+      buf.writeFloatLE(v0[0], off + 12); buf.writeFloatLE(v0[1], off + 16); buf.writeFloatLE(v0[2], off + 20);
+      buf.writeFloatLE(v1[0], off + 24); buf.writeFloatLE(v1[1], off + 28); buf.writeFloatLE(v1[2], off + 32);
+      buf.writeFloatLE(v2[0], off + 36); buf.writeFloatLE(v2[1], off + 40); buf.writeFloatLE(v2[2], off + 44);
+      off += 50;
+    }
+    fs.writeFileSync(uPfad, buf);
+
+    try {
+      await page.setViewportSize({ width: 1600, height: 960 });
+      await page.goto("/");
+      await page.getByTestId("neues-bauteil").click();
+      await page.locator("details summary", { hasText: /Import/i }).click();
+      await page.getByTestId("import-stl-datei").setInputFiles(uPfad);
+      await expect(page.getByTestId("teil-mass")).toContainText("40 × 50 × 20 mm");
+
+      await page.getByTestId("werkzeug-stl_bereich").click();
+      const buehne = page.getByTestId("ansicht3d-buehne");
+      const box = await buehne.boundingBox();
+      expect(box).toBeTruthy();
+
+      // 1. Linke Außenwand aus linker Perspektive anklicken -> -X-Richtung & Box bleibt auf linkem Schenkel
+      await page.getByTitle("Ansicht von links").click();
+      await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5);
+      await expect(page.getByTestId("stl-bereich-richtung")).toHaveValue("-x");
+      const linksBox = JSON.parse((await buehne.getAttribute("data-stl-bereich-box")) || "{}");
+      expect(linksBox.min[0]).toBeLessThanOrEqual(1);
+      expect(linksBox.max[0]).toBeLessThanOrEqual(11);
+
+      // 2. Rechte Außenwand aus rechter Perspektive anklicken -> +X-Richtung & Box bleibt auf rechtem Schenkel
+      await page.locator('[data-testid="ansichten-wuerfel"] .viewcube-right').click();
+      await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5);
+      await expect(page.getByTestId("stl-bereich-richtung")).toHaveValue("+x");
+      const rechtsBox = JSON.parse((await buehne.getAttribute("data-stl-bereich-box")) || "{}");
+      expect(rechtsBox.min[0]).toBeGreaterThanOrEqual(29);
+      expect(rechtsBox.max[0]).toBeGreaterThanOrEqual(39);
+
+      // 3. Linken Schenkel erneut anklicken und um 4 mm in -X verbreitern
+      await page.getByTitle("Ansicht von links").click();
+      await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5);
+      await expect(page.getByTestId("stl-bereich-richtung")).toHaveValue("-x");
+      await page.getByTestId("stl-bereich-delta").fill("4");
+      await page.getByTestId("stl-bereich-anwenden").click();
+      await page.getByTestId("stl-bereich-beenden").click();
+      await expect(page.getByTestId("teil-mass")).toContainText("44 × 50 × 20 mm");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
