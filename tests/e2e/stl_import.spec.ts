@@ -936,6 +936,44 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
 
       if (FREECAD) {
         await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+        await page.getByTestId("weiter-export").click();
+        await expect(page.getByTestId("erzeugen")).toBeEnabled({ timeout: 15000 });
+        await page.getByTestId("erzeugen").click();
+        await expect(page.getByText(/Alle Teile sind erzeugt/i)).toBeVisible({ timeout: 90000 });
+        await expect(page.getByRole("link", { name: "3MF" }).first()).toBeVisible();
+
+        const stlHref = await page.getByRole("link", { name: "STL" }).first().getAttribute("href");
+        const stlResp = await page.request.get(stlHref!);
+        const stlBytes = await stlResp.body();
+        fs.writeFileSync(exportPfad, stlBytes);
+
+        const triCount = stlBytes.readUInt32LE(80);
+        let stegMinX = Infinity, stegMaxX = -Infinity;
+        let gesamtMinX = Infinity, gesamtMaxX = -Infinity;
+        for (let i = 0; i < triCount; i++) {
+          const base = 84 + i * 50;
+          const zAvg = (stlBytes.readFloatLE(base + 20) + stlBytes.readFloatLE(base + 32) + stlBytes.readFloatLE(base + 44)) / 3;
+          const xAvg = (stlBytes.readFloatLE(base + 12) + stlBytes.readFloatLE(base + 24) + stlBytes.readFloatLE(base + 36)) / 3;
+          for (let v = 0; v < 3; v++) {
+            const x = stlBytes.readFloatLE(base + 12 + v * 12);
+            if (x < gesamtMinX) gesamtMinX = x;
+            if (x > gesamtMaxX) gesamtMaxX = x;
+            if (zAvg >= 44.3 && zAvg < 53.5 && xAvg < 0) {
+              if (x < stegMinX) stegMinX = x;
+              if (x > stegMaxX) stegMaxX = x;
+            }
+          }
+        }
+        expect(gesamtMaxX - gesamtMinX).toBeCloseTo(46.3, 1);
+        expect(stegMinX).toBeCloseTo(gesamtMinX, 1);
+        expect(stegMaxX - stegMinX).toBeCloseTo(1.6, 1);
+
+        // 5. Exportierte STL erneut importieren und Abmessungen prüfen
+        await page.getByRole("button", { name: /Zurück zur Workbench/i }).click();
+        await page.getByTestId("teil-neu").click();
+        await page.locator("details summary", { hasText: /Import/i }).click();
+        await page.getByTestId("import-stl-datei").setInputFiles(exportPfad);
+        await expect(page.getByTestId("teil-mass")).toContainText("46.3 × 80 × 57 mm");
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
