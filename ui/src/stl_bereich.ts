@@ -204,6 +204,10 @@ export function stlBereichStrecken(
     ],
   };
 
+  if (deltaRaw < 0 && -deltaRaw >= (boxRaw.max[ai] - boxRaw.min[ai]) - 0.2) {
+    throw new Error("Die Verkürzung ist größer als der ausgewählte Bereich.");
+  }
+
   const splitEbene = (boxRaw.min[ai] + boxRaw.max[ai]) / 2;
   const rohDreiecke = leseBinaerDreiecke(meshStl.stl_b64);
 

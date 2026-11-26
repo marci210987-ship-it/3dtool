@@ -418,21 +418,39 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       await expect(page.getByTestId("teil-mass")).toContainText("43 × 50 × 20 mm");
 
       await page.getByTestId("werkzeug-stl_bereich").click();
-      await page.getByTestId("stl-bereich-praezise").click();
-      await expect(page.getByTestId("stl-bereich-punkt1-info")).toContainText("ersten Eckpunkt");
+      await expect(page.getByTestId("stl-modus-auswaehlen")).toBeVisible();
+      await expect(page.getByTestId("stl-modus-strecken")).toBeVisible();
 
       const buehne = page.getByTestId("ansicht3d-buehne");
       const box = await buehne.boundingBox();
       expect(box).toBeTruthy();
 
+      // 1-Klick auf den schmalen Steg wählt dessen Dreiecke direkt aus
       await page.locator('[data-testid="ansichten-wuerfel"] .viewcube-right').click();
-      // 1. Klick auf obere Hälfte des Stegs, 2. Klick auf untere Hälfte des Stegs
+      await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.46);
+      const triAnzahl = Number(await buehne.getAttribute("data-stl-auswahl-dreiecke"));
+      expect(triAnzahl).toBeGreaterThan(0);
+
+      // Manuelles Hinzufügen / Entfernen einzelner Flächen prüfen
+      await page.getByTestId("stl-auswahl-multi").click();
+      await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.46);
+      await expect(buehne).toHaveAttribute("data-stl-auswahl-dreiecke", "0");
+      await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.46);
+      expect(Number(await buehne.getAttribute("data-stl-auswahl-dreiecke"))).toBeGreaterThan(0);
+      await page.getByTestId("stl-auswahl-multi").click();
+
+      // Optional: Präzise Auswahl (2 Punkte) aus Erweiterten Einstellungen
+      await page.locator('[data-testid="stl-bereich-erweitert"] > summary').click();
+      await page.getByTestId("stl-bereich-praezise").click();
+      await expect(page.getByTestId("stl-bereich-punkt1-info")).toContainText("ersten Eckpunkt");
+
       await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.45);
       await expect(page.getByTestId("stl-bereich-punkt1-info")).toContainText("zweiten Eckpunkt");
       await page.mouse.click(box!.x + box!.width * 0.52, box!.y + box!.height * 0.53);
       await expect(page.getByTestId("stl-bereich-punkt1-info")).toBeHidden();
 
-      // Steg um +4 mm in +X verbreitern -> 47 × 50 × 20 mm
+      // In Strecken-Modus: Steg um +4 mm in +X verbreitern -> 47 × 50 × 20 mm
+      await page.getByTestId("stl-modus-strecken").click();
       await page.getByTestId("stl-bereich-delta").fill("4");
       await expect(page.getByTestId("stl-bereich-vorschau")).toContainText("47 × 50 × 20 mm");
       await page.getByTestId("stl-bereich-anwenden").click();

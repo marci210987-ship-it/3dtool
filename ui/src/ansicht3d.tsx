@@ -119,6 +119,8 @@ export interface StlKlickInfo {
   vor: 1 | -1;
   wandDicke: number;
   flaechenBox?: { min: [number, number, number]; max: [number, number, number] };
+  triIndices?: number[];
+  multi?: boolean;
 }
 
 function findeFlaechenBereich(
@@ -126,7 +128,7 @@ function findeFlaechenBereich(
   startFace: number,
   hitNormalWorld: THREE.Vector3,
   tObj: Eigenteil,
-): { min: [number, number, number]; max: [number, number, number] } | undefined {
+): { min: [number, number, number]; max: [number, number, number]; triIndices: number[] } | undefined {
   const geo = hitMesh.geometry;
   const pos = geo.getAttribute("position");
   if (!pos) return undefined;
@@ -223,6 +225,7 @@ function findeFlaechenBereich(
   return {
     min: [bereinigen(Math.max(0, minX)), bereinigen(Math.max(0, minY)), bereinigen(Math.max(0, minZ))],
     max: [bereinigen(maxX), bereinigen(maxY), bereinigen(maxZ)],
+    triIndices: [...besucht],
   };
 }
 
@@ -280,6 +283,9 @@ export function Ansicht3D({
   stlBereichKlickAktiv = false,
   onStlBereichPunkt,
   onStlBereichBoxChange,
+  stlAuswahlTris,
+  stlStreckenAktiv = false,
+  onStlDeltaChange,
 }: {
   projekt: unknown;
   teilIds?: string[];
@@ -319,6 +325,9 @@ export function Ansicht3D({
     info?: StlKlickInfo,
   ) => void;
   onStlBereichBoxChange?: (box: { min: [number, number, number]; max: [number, number, number] }) => void;
+  stlAuswahlTris?: number[];
+  stlStreckenAktiv?: boolean;
+  onStlDeltaChange?: (deltaMm: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const szene = useRef<{
@@ -394,6 +403,8 @@ export function Ansicht3D({
   onStlBereichPunktRef.current = onStlBereichPunkt;
   const onStlBereichBoxChangeRef = useRef(onStlBereichBoxChange);
   onStlBereichBoxChangeRef.current = onStlBereichBoxChange;
+  const onStlDeltaChangeRef = useRef(onStlDeltaChange);
+  onStlDeltaChangeRef.current = onStlDeltaChange;
   const stlBereichRef = useRef(stlBereich);
   stlBereichRef.current = stlBereich;
   const aktivTeilIdRef = useRef(aktivTeilId);
@@ -1018,6 +1029,9 @@ export function Ansicht3D({
       axisWorld: THREE.Vector3;
       startT: number;
       maxBounds: [number, number, number];
+      istDelta?: boolean;
+      startDelta?: number;
+      vor?: 1 | -1;
     } | null = null;
 
     const rayLineParam = (ray: THREE.Ray, origin: THREE.Vector3, dir: THREE.Vector3): number => {
@@ -1044,10 +1058,14 @@ export function Ansicht3D({
         const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
         const strahl = new THREE.Raycaster();
         strahl.setFromCamera(mausPos, s.camera);
-        const handles = s.stlBereichGruppe.children.filter((c) => Boolean(c.userData?.stlHandle));
+        const handles = s.stlBereichGruppe.children.filter((c) => Boolean(c.userData?.stlHandle || c.userData?.stlDeltaHandle));
         const hHit = strahl.intersectObjects(handles, false)[0];
         if (hHit) {
-          const { achse, seite } = hHit.object.userData.stlHandle as { achse: "x" | "y" | "z"; seite: "min" | "max" };
+          const istDelta = Boolean(hHit.object.userData?.stlDeltaHandle);
+          const rStr = stlBereichRef.current.richtung ?? "+x";
+          const { achse, seite } = istDelta
+            ? { achse: rStr.slice(1) as "x" | "y" | "z", seite: (rStr.startsWith("-") ? "min" : "max") as "min" | "max" }
+            : (hHit.object.userData.stlHandle as { achse: "x" | "y" | "z"; seite: "min" | "max" });
           const tObj = teileRef.current?.find((t) => t.id === stlBereichRef.current?.teilId);
           const mb = tObj ? meshStlBox(tObj) : null;
           if (tObj && mb) {
@@ -1073,6 +1091,9 @@ export function Ansicht3D({
               axisWorld,
               startT,
               maxBounds: [bereinigen(mb[3] - mb[0]), bereinigen(mb[4] - mb[1]), bereinigen(mb[5] - mb[2])],
+              istDelta,
+              startDelta: stlBereichRef.current.deltaMm ?? 0,
+              vor: seite === "min" ? -1 : 1,
             };
             e.stopPropagation();
           }
@@ -1089,6 +1110,12 @@ export function Ansicht3D({
       strahl.setFromCamera(mausPos, s.camera);
       const curT = rayLineParam(strahl.ray, handleDrag.origin, handleDrag.axisWorld);
       const delta = bereinigen(curT - handleDrag.startT);
+      if (handleDrag.istDelta && onStlDeltaChangeRef.current) {
+        const vor = handleDrag.vor ?? 1;
+        const neuDelta = bereinigen(Math.round(((handleDrag.startDelta ?? 0) + vor * delta) * 2) / 2);
+        onStlDeltaChangeRef.current(neuDelta);
+        return;
+      }
       const ai = handleDrag.achse === "x" ? 0 : handleDrag.achse === "y" ? 1 : 2;
       const neuMin = [...handleDrag.startBox.min] as [number, number, number];
       const neuMax = [...handleDrag.startBox.max] as [number, number, number];
@@ -1253,10 +1280,17 @@ export function Ansicht3D({
             } finally {
               mat.side = altSide;
             }
-            const flaechenBox = typeof treffer.faceIndex === "number"
+            const flaechenInfo = typeof treffer.faceIndex === "number"
               ? findeFlaechenBereich(hitMesh, treffer.faceIndex, nWorld, tObj)
               : undefined;
-            info = { achse, vor, wandDicke, flaechenBox };
+            info = {
+              achse,
+              vor,
+              wandDicke,
+              flaechenBox: flaechenInfo ? { min: flaechenInfo.min, max: flaechenInfo.max } : undefined,
+              triIndices: flaechenInfo?.triIndices,
+              multi: e.ctrlKey || e.metaKey || e.shiftKey,
+            };
           }
           onStlBereichPunktRef.current(tObj.id, [bereinigen(lx), bereinigen(ly), bereinigen(lz)], info);
           return;
@@ -1466,7 +1500,10 @@ export function Ansicht3D({
     });
     s.stlBereichGruppe.clear();
     if (!stlBereich) {
-      if (host.current) host.current.dataset.stlBereichBox = "";
+      if (host.current) {
+        host.current.dataset.stlBereichBox = "";
+        host.current.dataset.stlAuswahlDreiecke = String(stlAuswahlTris?.length ?? 0);
+      }
       s.zeichnen();
       return;
     }
@@ -1474,6 +1511,67 @@ export function Ansicht3D({
     if (!tObj) {
       s.zeichnen();
       return;
+    }
+    // Ausgewählte STL-Dreiecke direkt auf dem Modell hervorheben
+    if (stlAuswahlTris && stlAuswahlTris.length > 0) {
+      const kandidaten = [...s.gruppe.children, ...s.stlGruppe.children].filter((obj) => {
+        if (obj.userData?.teilId === tObj.id) return true;
+        if (typeof obj.userData?.teil === "number" && netze[obj.userData.teil]?.teil === tObj.id) return true;
+        return false;
+      });
+      let zielMesh: THREE.Mesh | null = null;
+      for (const k of kandidaten) {
+        k.traverse((o) => {
+          if (!zielMesh && (o as THREE.Mesh).isMesh && (o as THREE.Mesh).material instanceof THREE.MeshStandardMaterial) {
+            zielMesh = o as THREE.Mesh;
+          }
+        });
+      }
+      if (zielMesh) {
+        const m = zielMesh as THREE.Mesh;
+        m.updateMatrixWorld(true);
+        const pos = m.geometry.getAttribute("position");
+        const idx = m.geometry.getIndex();
+        if (pos) {
+          const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+          const pts: number[] = [];
+          const v = new THREE.Vector3();
+          const invGroup = new THREE.Matrix4().copy(s.stlBereichGruppe.matrixWorld).invert();
+          const toGroup = new THREE.Matrix4().multiplyMatrices(invGroup, m.matrixWorld);
+          for (const ti of stlAuswahlTris) {
+            if (ti < 0 || ti >= triCount) continue;
+            const i0 = idx ? idx.getX(ti * 3) : ti * 3;
+            const i1 = idx ? idx.getX(ti * 3 + 1) : ti * 3 + 1;
+            const i2 = idx ? idx.getX(ti * 3 + 2) : ti * 3 + 2;
+            for (const vi of [i0, i1, i2]) {
+              v.fromBufferAttribute(pos, vi).applyMatrix4(toGroup);
+              pts.push(v.x, v.y, v.z);
+            }
+          }
+          if (pts.length >= 9) {
+            const hlGeo = new THREE.BufferGeometry();
+            hlGeo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+            const hlMesh = new THREE.Mesh(
+              hlGeo,
+              new THREE.MeshBasicMaterial({
+                color: 0x0ea5e9,
+                transparent: true,
+                opacity: 0.48,
+                side: THREE.DoubleSide,
+                depthTest: true,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2,
+              }),
+            );
+            hlMesh.renderOrder = 8;
+            s.stlBereichGruppe.add(hlMesh);
+          }
+        }
+      }
+    }
+    if (host.current) {
+      host.current.dataset.stlAuswahlDreiecke = String(stlAuswahlTris?.length ?? 0);
     }
     const { min, max } = stlBereich.box;
     const bx = Math.max(0.4, Math.abs(max[0] - min[0]));
@@ -1497,6 +1595,21 @@ export function Ansicht3D({
     rahmen.rotation.z = rotZ;
     rahmen.renderOrder = 10;
     s.stlBereichGruppe.add(fuellung, rahmen);
+    if (stlStreckenAktiv && stlBereich.richtung) {
+      const r = stlBereich.richtung;
+      const ai = r.endsWith("x") ? 0 : r.endsWith("y") ? 1 : 2;
+      const vor = r.startsWith("-") ? -1 : 1;
+      const d = stlBereich.deltaMm ?? 0;
+      const lokalGriff: [number, number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+      lokalGriff[ai] = (vor === 1 ? max[ai] : min[ai]) + vor * d;
+      const wGriff = teilFormWeltPunkt(tObj, { typ: "rechteck", x: min[0], y: min[1], b: bx, t: by, z_mm: min[2], h_mm: bz, loch: false }, lokalGriff);
+      const griffGeo = new THREE.SphereGeometry(Math.max(1.8, Math.min(4.0, Math.max(bx, by, bz) * 0.08)), 14, 14);
+      const griffMesh = new THREE.Mesh(griffGeo, new THREE.MeshBasicMaterial({ color: 0x059669, depthTest: false }));
+      griffMesh.position.set(wGriff.mitte[0], wGriff.mitte[1], wGriff.mitte[2]);
+      griffMesh.renderOrder = 12;
+      griffMesh.userData.stlDeltaHandle = true;
+      s.stlBereichGruppe.add(griffMesh);
+    }
     if (stlBereichKlickAktiv) {
       const handleRadius = Math.max(1.2, Math.min(3.2, Math.max(bx, by, bz) * 0.055));
       const handleGeo = new THREE.SphereGeometry(handleRadius, 12, 12);
@@ -1558,7 +1671,7 @@ export function Ansicht3D({
       s.stlBereichGruppe.add(vFuellung, vRahmen);
     }
     s.zeichnen();
-  }, [stlBereich, teile, offen]);
+  }, [stlBereich, stlBereichKlickAktiv, stlAuswahlTris, stlStreckenAktiv, teile, netze, offen]);
 
   useEffect(() => {
     const s = szene.current;

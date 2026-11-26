@@ -223,6 +223,10 @@ export function Zeichnen({
   const [stlBereichDelta, setStlBereichDelta] = useState(5);
   const [stlPraeziseModus, setStlPraeziseModus] = useState(false);
   const [stlErsterPunkt, setStlErsterPunkt] = useState<{ punkt: [number, number, number]; info?: StlKlickInfo } | null>(null);
+  const [stlUntermodus, setStlUntermodus] = useState<"auswaehlen" | "strecken">("auswaehlen");
+  const [stlAuswahlTris, setStlAuswahlTris] = useState<number[]>([]);
+  const [stlFlaechenGruppen, setStlFlaechenGruppen] = useState<Array<{ tris: number[]; min: [number, number, number]; max: [number, number, number] }>>([]);
+  const [stlMultiModus, setStlMultiModus] = useState(false);
   const [linksBreite, setLinksBreite] = useState(() => {
     const n = Number(typeof localStorage !== "undefined" ? localStorage.getItem("cadstudio_ui_links") : NaN);
     return Number.isFinite(n) && n >= 170 && n <= 340 ? n : 228;
@@ -292,6 +296,10 @@ export function Zeichnen({
       setStlBereichBox(null);
       setStlPraeziseModus(false);
       setStlErsterPunkt(null);
+      setStlAuswahlTris([]);
+      setStlFlaechenGruppen([]);
+      setStlMultiModus(false);
+      setStlUntermodus("auswaehlen");
     }
   }, [werkzeug, teil?.mesh_stl]);
 
@@ -1982,6 +1990,9 @@ export function Zeichnen({
                       : null
                   }
                   stlBereichKlickAktiv={werkzeug === "stl_bereich" && Boolean(teil.mesh_stl)}
+                  stlAuswahlTris={werkzeug === "stl_bereich" ? stlAuswahlTris : []}
+                  stlStreckenAktiv={werkzeug === "stl_bereich" && stlUntermodus === "strecken"}
+                  onStlDeltaChange={setStlBereichDelta}
                   onStlBereichBoxChange={setStlBereichBox}
                   onStlBereichPunkt={(tid, [lx, ly, lz], info) => {
                     const tObj = teile.find((x) => x.id === tid);
@@ -2001,6 +2012,8 @@ export function Zeichnen({
                     if (stlPraeziseModus) {
                       if (!stlErsterPunkt) {
                         setStlErsterPunkt({ punkt: [lx, ly, lz], info });
+                        setStlAuswahlTris([]);
+                        setStlFlaechenGruppen([]);
                         setStlBereichBox({
                           min: [bereinigen(Math.max(0, lx - 0.5)), bereinigen(Math.max(0, ly - 0.5)), bereinigen(Math.max(0, lz - 0.5))],
                           max: [bereinigen(Math.min(maxB, lx + 0.5)), bereinigen(Math.min(maxT, ly + 0.5)), bereinigen(Math.min(maxH, lz + 0.5))],
@@ -2030,6 +2043,7 @@ export function Zeichnen({
                       });
                       setStlErsterPunkt(null);
                       setStlPraeziseModus(false);
+                      setStlUntermodus("strecken");
                       return;
                     }
 
@@ -2062,7 +2076,37 @@ export function Zeichnen({
                       : fb && fb.max[2] - fb.min[2] >= 0.4
                         ? [bereinigen(Math.max(0, fb.min[2])), bereinigen(Math.min(maxH, fb.max[2]))]
                         : [0, maxH];
-                    setStlBereichBox({ min: [x0, y0, z0], max: [x1, y1, z1] });
+
+                    const neueTris = info?.triIndices ?? [];
+                    const istMulti = Boolean(stlMultiModus || info?.multi);
+                    if (istMulti && neueTris.length > 0) {
+                      const trefferSet = new Set(neueTris);
+                      const existiert = stlFlaechenGruppen.some((g) => g.tris.some((t) => trefferSet.has(t)));
+                      const naechsteGruppen = existiert
+                        ? stlFlaechenGruppen.filter((g) => !g.tris.some((t) => trefferSet.has(t)))
+                        : [...stlFlaechenGruppen, { tris: neueTris, min: [x0, y0, z0] as [number, number, number], max: [x1, y1, z1] as [number, number, number] }];
+                      setStlFlaechenGruppen(naechsteGruppen);
+                      const alleTris = [...new Set(naechsteGruppen.flatMap((g) => g.tris))];
+                      setStlAuswahlTris(alleTris);
+                      if (naechsteGruppen.length > 0) {
+                        setStlBereichBox({
+                          min: [
+                            Math.min(...naechsteGruppen.map((g) => g.min[0])),
+                            Math.min(...naechsteGruppen.map((g) => g.min[1])),
+                            Math.min(...naechsteGruppen.map((g) => g.min[2])),
+                          ],
+                          max: [
+                            Math.max(...naechsteGruppen.map((g) => g.max[0])),
+                            Math.max(...naechsteGruppen.map((g) => g.max[1])),
+                            Math.max(...naechsteGruppen.map((g) => g.max[2])),
+                          ],
+                        });
+                      }
+                    } else {
+                      setStlFlaechenGruppen(neueTris.length ? [{ tris: neueTris, min: [x0, y0, z0], max: [x1, y1, z1] }] : []);
+                      setStlAuswahlTris(neueTris);
+                      setStlBereichBox({ min: [x0, y0, z0], max: [x1, y1, z1] });
+                    }
                   }}
                 />
               </div>
@@ -2133,31 +2177,67 @@ export function Zeichnen({
               const neuH = ai === 2 ? bereinigen(Math.max(0.4, altH + stlBereichDelta)) : altH;
               const beendenOhneAenderung = () => {
                 setStlBereichBox(null);
+                setStlAuswahlTris([]);
+                setStlFlaechenGruppen([]);
+                setStlPraeziseModus(false);
+                setStlErsterPunkt(null);
+                setStlMultiModus(false);
+                setStlUntermodus("auswaehlen");
                 setWerkzeug("wahl");
               };
+              const kuerzungZuGross = stlBereichDelta < 0 && -stlBereichDelta >= (stlBereichBox.max[ai] - stlBereichBox.min[ai]) - 0.2;
               return (
                 <div className="prop-gruppe" data-testid="stl-bereich-panel">
                   <div className="baum-kopf-zeile" style={{ gridColumn: "1 / -1" }}>
-                    <h2>Bereich bearbeiten</h2>
+                    <h2>STL bearbeiten</h2>
                     <button type="button" className="mini-knopf" data-testid="stl-bereich-beenden" onClick={beendenOhneAenderung}>
                       Beenden
                     </button>
                   </div>
+                  <div className="knopfzeile" style={{ gridColumn: "1 / -1" }} role="group" aria-label="STL-Bearbeitungsmodus">
+                    <button
+                      type="button"
+                      className={stlUntermodus === "auswaehlen" ? "primaer" : undefined}
+                      data-testid="stl-modus-auswaehlen"
+                      onClick={() => setStlUntermodus("auswaehlen")}
+                    >
+                      1. Auswählen
+                    </button>
+                    <button
+                      type="button"
+                      className={stlUntermodus === "strecken" ? "primaer" : undefined}
+                      data-testid="stl-modus-strecken"
+                      onClick={() => setStlUntermodus("strecken")}
+                    >
+                      2. Strecken
+                    </button>
+                  </div>
                   <p className="leise" style={{ gridColumn: "1 / -1" }}>
-                    1. Fläche in 3D anklicken (oder <strong>Präzise Auswahl</strong> mit 2 Punkten nutzen). 2. Richtung und Maß festlegen.
+                    {stlUntermodus === "auswaehlen"
+                      ? "Fläche in 3D anklicken. Mit „Flächen hinzufügen / entfernen“ (oder Strg+Klick) lässt sich die Auswahl korrigieren."
+                      : "Richtung und Millimeter eingeben oder am grünen 3D-Pfeil ziehen."}
                   </p>
                   <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
                     <button
                       type="button"
-                      className={stlPraeziseModus ? "primaer" : undefined}
-                      data-testid="stl-bereich-praezise"
-                      onClick={() => {
-                        setStlPraeziseModus((p) => !p);
-                        setStlErsterPunkt(null);
-                      }}
+                      className={stlMultiModus ? "primaer" : undefined}
+                      data-testid="stl-auswahl-multi"
+                      onClick={() => setStlMultiModus((m) => !m)}
                     >
-                      {stlPraeziseModus ? "Präzise Auswahl aktiv (2 Punkte)" : "Präzise Auswahl (2 Punkte)"}
+                      {stlMultiModus ? "Flächen hinzufügen/entfernen: AN" : "Flächen hinzufügen / entfernen"}
                     </button>
+                    {stlAuswahlTris.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="stl-auswahl-leeren"
+                        onClick={() => {
+                          setStlAuswahlTris([]);
+                          setStlFlaechenGruppen([]);
+                        }}
+                      >
+                        Auswahl leeren
+                      </button>
+                    )}
                   </div>
                   {stlPraeziseModus && (
                     <p className="hinweis" data-testid="stl-bereich-punkt1-info" style={{ gridColumn: "1 / -1" }}>
@@ -2187,14 +2267,33 @@ export function Zeichnen({
                     testid="stl-bereich-delta"
                     onChange={(v) => setStlBereichDelta(v)}
                   />
+                  {kuerzungZuGross && (
+                    <p className="alarm" data-testid="stl-bereich-fehler" style={{ gridColumn: "1 / -1" }}>
+                      Verkürzung ist größer als der ausgewählte Bereich ({bereinigen(stlBereichBox.max[ai] - stlBereichBox.min[ai])} mm).
+                    </p>
+                  )}
                   <div className="hinweis" data-testid="stl-bereich-vorschau" style={{ gridColumn: "1 / -1" }}>
                     <strong>Vorschau:</strong>{" "}
+                    {stlAuswahlTris.length > 0 ? `${stlAuswahlTris.length} Dreiecke gewählt · ` : ""}
                     {achse.toUpperCase()}-Bereich {stlBereichBox.min[ai]}–{stlBereichBox.max[ai]} mm wird um{" "}
                     {stlBereichDelta >= 0 ? `+${stlBereichDelta}` : stlBereichDelta} mm {richtungText} verändert →{" "}
                     neue Größe <strong>{neuB} × {neuT} × {neuH} mm</strong> (grün in 3D markiert).
                   </div>
                   <details className="erweitert-box" data-testid="stl-bereich-erweitert" style={{ gridColumn: "1 / -1" }}>
-                    <summary>Erweiterte Einstellungen (X/Y/Z-Koordinaten)</summary>
+                    <summary>Erweiterte Einstellungen (Präzisionsbox &amp; 2-Punkt-Auswahl)</summary>
+                    <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
+                      <button
+                        type="button"
+                        className={stlPraeziseModus ? "primaer" : undefined}
+                        data-testid="stl-bereich-praezise"
+                        onClick={() => {
+                          setStlPraeziseModus((p) => !p);
+                          setStlErsterPunkt(null);
+                        }}
+                      >
+                        {stlPraeziseModus ? "Präzise Auswahl aktiv (2 Punkte)" : "Präzise Auswahl (2 Punkte)"}
+                      </button>
+                    </div>
                     <Zahlfeld
                       label="X von (mm)"
                       wert={stlBereichBox.min[0]}

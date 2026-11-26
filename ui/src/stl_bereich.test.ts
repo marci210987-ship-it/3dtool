@@ -145,6 +145,13 @@ describe("stlBereichStrecken", () => {
     expect(res.meshStl.bbox_mm[5]).toBeCloseTo(20, 3);
   });
 
+  it("lehnt eine zu große Verkürzung mit verständlicher Fehlermeldung ab", () => {
+    const stl = leseStlBuffer(schreibeTestStl(baueQuaderDreiecke(0, 0, 0, 10, 10, 10)), "klein.stl");
+    expect(() =>
+      stlBereichStrecken(stl, { min: [5, 0, 0], max: [10, 10, 10] }, "x", 1, -6),
+    ).toThrow(/Verkürzung/);
+  });
+
   it("verbreitert gezielt nur einen schmalen senkrechten Steg an einer U-Halterung", () => {
     // U-Halterung [0..40, 0..50, 0..20] mit schmalem Steg [40..43, 24..28, 6..20]
     const tris = [
@@ -167,6 +174,13 @@ describe("stlBereichStrecken", () => {
     expect(res.meshStl.bbox_mm[3]).toBeCloseTo(47, 3);
     expect(res.meshStl.bbox_mm[4]).toBeCloseTo(50, 3);
     expect(res.meshStl.bbox_mm[5]).toBeCloseTo(20, 3);
+  });
+
+  it("lehnt eine zu große Verkürzung mit verständlicher Fehlermeldung ab", () => {
+    const stl = leseStlBuffer(schreibeTestStl(baueQuaderDreiecke(0, 0, 0, 10, 10, 10)), "klein.stl");
+    expect(() =>
+      stlBereichStrecken(stl, { min: [5, 0, 0], max: [10, 10, 10] }, "x", 1, -6),
+    ).toThrow(/Verkürzung/);
   });
 
   it("kompensiert bei Erweiterung nach -X die globale Basisposition", () => {
