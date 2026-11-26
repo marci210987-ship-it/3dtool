@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { leseStlBuffer } from "./stl_import";
-import { stlBereichStrecken } from "./stl_bereich";
+import { pruefeDreieckeWasserdicht, stlBereichStrecken, stlBereichVerschieben } from "./stl_bereich";
 
 function baueQuaderDreiecke(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) {
   return [
@@ -194,5 +194,90 @@ describe("stlBereichStrecken", () => {
     );
     expect(res.verschobenBasis).toEqual([-5, 0, 0]);
     expect(res.meshStl.bbox_mm[3]).toBeCloseTo(25, 3);
+  });
+});
+
+function pruefeStlWasserdicht(stlB64: string): { ok: boolean; offeneKanten: number; dreiecke: { a: number[]; b: number[]; c: number[] }[] } {
+  const raw = atob(stlB64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const view = new DataView(bytes.buffer);
+  const n = view.getUint32(80, true);
+  const dreiecke: { a: [number, number, number]; b: [number, number, number]; c: [number, number, number] }[] = [];
+  for (let i = 0; i < n; i++) {
+    const off = 84 + i * 50;
+    dreiecke.push({
+      a: [view.getFloat32(off + 12, true), view.getFloat32(off + 16, true), view.getFloat32(off + 20, true)],
+      b: [view.getFloat32(off + 24, true), view.getFloat32(off + 28, true), view.getFloat32(off + 32, true)],
+      c: [view.getFloat32(off + 36, true), view.getFloat32(off + 40, true), view.getFloat32(off + 44, true)],
+    });
+  }
+  return { ...pruefeDreieckeWasserdicht(dreiecke), dreiecke };
+}
+
+function baueBasisplatteMitSteg(): number[][][] {
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => [
+    [a, b, c],
+    [a, c, d],
+  ];
+  const xs = [0, 30, 34, 40];
+  const ys = [0, 2, 6, 10];
+  const tris: number[][][] = [];
+  for (let ix = 0; ix < xs.length - 1; ix++) {
+    const x0 = xs[ix], x1 = xs[ix + 1];
+    tris.push(...quad([x0, 0, 0], [x1, 0, 0], [x1, 0, 4], [x0, 0, 4]));
+    tris.push(...quad([x1, 10, 0], [x0, 10, 0], [x0, 10, 4], [x1, 10, 4]));
+    for (let iy = 0; iy < ys.length - 1; iy++) {
+      const y0 = ys[iy], y1 = ys[iy + 1];
+      tris.push(...quad([x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [x1, y0, 0]));
+      if (!(ix === 1 && iy === 1)) {
+        tris.push(...quad([x0, y0, 4], [x1, y0, 4], [x1, y1, 4], [x0, y1, 4]));
+      }
+    }
+  }
+  for (let iy = 0; iy < ys.length - 1; iy++) {
+    const y0 = ys[iy], y1 = ys[iy + 1];
+    tris.push(...quad([40, y0, 0], [40, y1, 0], [40, y1, 4], [40, y0, 4]));
+    tris.push(...quad([0, y1, 0], [0, y0, 0], [0, y0, 4], [0, y1, 4]));
+  }
+  // Steg-Wände z=4..18 und Steg-Deckel z=18
+  tris.push(...quad([30, 2, 4], [34, 2, 4], [34, 2, 18], [30, 2, 18]));
+  tris.push(...quad([34, 2, 4], [34, 6, 4], [34, 6, 18], [34, 2, 18]));
+  tris.push(...quad([34, 6, 4], [30, 6, 4], [30, 6, 18], [34, 6, 18]));
+  tris.push(...quad([30, 6, 4], [30, 2, 4], [30, 2, 18], [30, 6, 18]));
+  tris.push(...quad([30, 2, 18], [34, 2, 18], [34, 6, 18], [30, 6, 18]));
+  return tris;
+}
+
+describe("stlBereichVerschieben", () => {
+  it("verschiebt einen aufgesetzten Steg im geschlossenen Einzel-Mesh an die Außenkante und bleibt wasserdicht", () => {
+    const stl = leseStlBuffer(schreibeTestStl(baueBasisplatteMitSteg()), "steg_einzelmesh.stl");
+    expect(pruefeStlWasserdicht(stl.stl_b64).ok).toBe(true);
+
+    // Steg [30..34, 2..6, 4..18] um +6 mm nach X=36..40 (bündig an Außenkante 40) verschieben
+    const res = stlBereichVerschieben(stl, { min: [30, 2, 4], max: [34, 6, 18] }, "x", 6);
+    expect(res.verschobenBasis).toEqual([0, 0, 0]);
+    expect(res.meshStl.bbox_mm[3]).toBeCloseTo(40, 3);
+    expect(res.meshStl.bbox_mm[4]).toBeCloseTo(10, 3);
+    expect(res.meshStl.bbox_mm[5]).toBeCloseTo(18, 3);
+
+    const check = pruefeStlWasserdicht(res.meshStl.stl_b64);
+    expect(check.ok).toBe(true);
+    expect(check.offeneKanten).toBe(0);
+
+    // Prüfen, dass der Steg bei z > 5 nun exakt in X=[36..40] liegt (Breite unverändert 4 mm)
+    const stegXs = check.dreiecke
+      .filter((d) => (d.a[2] + d.b[2] + d.c[2]) / 3 > 5)
+      .flatMap((d) => [d.a[0], d.b[0], d.c[0]]);
+    expect(Math.min(...stegXs)).toBeCloseTo(36, 3);
+    expect(Math.max(...stegXs)).toBeCloseTo(40, 3);
+  });
+
+  it("lehnt das Ablösen eines seitlich verwachsenen Stegs mit verständlicher Fehlermeldung ab", () => {
+    const stl = leseStlBuffer(schreibeTestStl(baueBasisplatteMitSteg()), "steg_abloesen.stl");
+    // Steg um +10 mm in +Z abheben (weg von z=4) -> muss abgelehnt werden, da er sich von der Wand ablöst
+    expect(() => stlBereichVerschieben(stl, { min: [30, 2, 4], max: [34, 6, 18] }, "z", 10)).toThrow(
+      /verwachsen|offen|verschoben|Anschlusskanten/i,
+    );
   });
 });
