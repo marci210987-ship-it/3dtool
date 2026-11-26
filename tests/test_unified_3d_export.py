@@ -189,6 +189,75 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
         v_bad = vorschau_bauen({**_leeres_projekt_dict("Phase7Bad"), "nur_eigene": True, "eigene": [ungueltig.to_dict()]}, teil_ids=["E2"])
         self.assertFalse(v_bad.get("ok"))
 
+    def test_phase8_skizze_persistenz_und_innenkontur_export(self):
+        # Eigenteil mit gespeicherter Phase-8-Skizze, L-Profil-Polygon + Innenkreis-Ausschnitt
+        skizze_daten = {
+            "id": "sk_1",
+            "name": "L-Profil mit Bohrung",
+            "flaeche": "oben",
+            "operation": "aufbauen",
+            "tiefe_mm": 8,
+            "elemente": [
+                {"id": "e1", "typ": "linie", "x1": 5, "y1": 5, "x2": 35, "y2": 5},
+                {"id": "e2", "typ": "linie", "x1": 35, "y1": 5, "x2": 35, "y2": 18},
+                {"id": "e3", "typ": "linie", "x1": 35, "y1": 18, "x2": 20, "y2": 18},
+                {"id": "e4", "typ": "linie", "x1": 20, "y1": 18, "x2": 20, "y2": 25},
+                {"id": "e5", "typ": "linie", "x1": 20, "y1": 25, "x2": 5, "y2": 25},
+                {"id": "e6", "typ": "linie", "x1": 5, "y1": 25, "x2": 5, "y2": 5},
+                {"id": "e7", "typ": "kreis", "cx": 12, "cy": 12, "r": 3},
+            ],
+            "bedingungen": [
+                {"id": "b1", "typ": "horizontal", "elementIds": ["e1"]},
+                {"id": "b2", "typ": "laenge", "elementIds": ["e1"], "wert": 30},
+            ],
+        }
+        teil = Eigenteil(
+            id="E1",
+            name="Phase8Teil",
+            hoehe_mm=10,
+            formen=[
+                {"typ": "rechteck", "fid": "f1", "x": 0, "y": 0, "b": 40, "t": 30, "h_mm": 10, "loch": False},
+                {
+                    "typ": "polygon",
+                    "fid": "sk_1_p0",
+                    "punkte": [[5, 5], [35, 5], [35, 18], [20, 18], [20, 25], [5, 25]],
+                    "z_mm": 10,
+                    "h_mm": 8,
+                    "loch": False,
+                    "operation": "vereinigen",
+                },
+                {
+                    "typ": "kreis",
+                    "fid": "sk_1_i0",
+                    "x": 12,
+                    "y": 12,
+                    "r": 3,
+                    "z_mm": 10,
+                    "h_mm": 8,
+                    "loch": True,
+                    "operation": "abziehen",
+                },
+            ],
+            skizzen=[skizze_daten],
+        )
+        projekt_dict = {**_leeres_projekt_dict("Phase8"), "nur_eigene": True, "eigene": [teil.to_dict()]}
+        projekt_geladen = Projekt.from_dict(projekt_dict)
+        self.assertEqual(len(projekt_geladen.eigene[0].skizzen), 1)
+        self.assertEqual(projekt_geladen.eigene[0].skizzen[0]["name"], "L-Profil mit Bohrung")
+
+        v = vorschau_bauen(projekt_geladen.to_dict(), teil_ids=["E1"])
+        self.assertTrue(v.get("ok"), v)
+        # Basis (12000) + L-Profil-Aufbau (> 2000) - Innenkreis (~226) > 13500 mm^3
+        self.assertGreater(v["netze"][0]["volumen_mm3"], 13500.0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = generiere(projekt_geladen, Path(tmp) / "export")
+            self.assertTrue(res.get("ok"), res)
+            d = res["teile"][0]["dateien"][0]
+            self.assertTrue(Path(d["stl"]).is_file())
+            self.assertTrue(Path(d["threemf"]).is_file())
+            self.assertTrue(Path(d["step"]).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

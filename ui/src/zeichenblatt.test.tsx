@@ -598,3 +598,67 @@ describe("Phase 7: Direkt auf Flächen konstruieren", () => {
     expect(document.querySelectorAll(".formliste li")).toHaveLength(2);
   });
 });
+
+describe("Phase 8: Freie Skizzen und geometrische Abhängigkeiten", () => {
+  it("Freie Skizze zeichnen, schließen, bemaßen, mit Innenkontur extrudieren, neu laden und Undo/Redo", async () => {
+    const benutzer = userEvent.setup();
+    const quader: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck", fid: "q1", x: 0, y: 0, b: 60, t: 40, h_mm: 10, loch: false }],
+    };
+    render(<Huelle start={[quader]} />);
+    expect(document.querySelectorAll(".formliste li")).toHaveLength(1);
+
+    // Skizzen-Modus öffnen und 40 x 30 mm Kontur aus Linien + Schlusslinie zeichnen
+    await benutzer.click(screen.getByTestId("werkzeug-skizze"));
+    expect(screen.getByTestId("skizze-panel")).toBeTruthy();
+
+    await benutzer.click(screen.getByTestId("skizze-add-linie"));
+    await benutzer.clear(screen.getByLabelText("X2"));
+    await benutzer.type(screen.getByLabelText("X2"), "40");
+
+    await benutzer.click(screen.getByTestId("skizze-add-linie"));
+    await benutzer.clear(screen.getByLabelText("X2"));
+    await benutzer.type(screen.getByLabelText("X2"), "40");
+    await benutzer.clear(screen.getByLabelText("Y2"));
+    await benutzer.type(screen.getByLabelText("Y2"), "30");
+
+    await benutzer.click(screen.getByTestId("skizze-add-linie"));
+    await benutzer.clear(screen.getByLabelText("X2"));
+    await benutzer.type(screen.getByLabelText("X2"), "0");
+    await benutzer.clear(screen.getByLabelText("Y2"));
+    await benutzer.type(screen.getByLabelText("Y2"), "30");
+
+    await benutzer.click(screen.getByTestId("skizze-kontur-schliessen"));
+
+    // Erste Linie auswählen, Horizontal + Längenmaß setzen
+    await benutzer.click(screen.getByTestId("skizze-elemente-liste").querySelectorAll("button")[0]);
+    await benutzer.click(screen.getByTestId("skizze-bed-horizontal"));
+    await benutzer.clear(screen.getByTestId("skizze-mass-wert"));
+    await benutzer.type(screen.getByTestId("skizze-mass-wert"), "40");
+    await benutzer.click(screen.getByTestId("skizze-bed-laenge"));
+    expect(screen.getByTestId("skizze-bedingungen-liste").textContent).toContain("horizontal");
+
+    // Innenkreis hinzufügen und auf Oberseite extrudieren
+    await benutzer.click(screen.getByTestId("skizze-add-kreis"));
+    expect(screen.getByTestId("skizze-profil-status").textContent).toContain("Geschlossenes Profil");
+    await benutzer.click(screen.getByTestId("skizze-anwenden"));
+
+    // Basisrechteck + Polygon + Innenkreis = 3 Formen
+    expect(document.querySelectorAll(".formliste li")).toHaveLength(3);
+
+    // Undo / Redo prüfen
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect(document.querySelectorAll(".formliste li")).toHaveLength(1);
+    await benutzer.click(screen.getByTestId("wiederholen"));
+    expect(document.querySelectorAll(".formliste li")).toHaveLength(3);
+
+    // Gespeicherte Skizze erneut zum Bearbeiten laden (Skizzen-Modus wieder öffnen)
+    await benutzer.click(screen.getByTestId("werkzeug-skizze"));
+    const ladenSelect = screen.getByTestId("skizze-laden") as HTMLSelectElement;
+    expect(ladenSelect.options.length).toBeGreaterThan(1);
+    await benutzer.selectOptions(ladenSelect, ladenSelect.options[1].value);
+    expect(screen.getByTestId("skizze-elemente-liste").querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
+  });
+});

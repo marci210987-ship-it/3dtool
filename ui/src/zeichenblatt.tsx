@@ -6,6 +6,8 @@ import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, Text
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
+import { neueLeereSkizze, SkizzePanel } from "./skizze_panel";
+import { teilMitSkizzeAktualisieren, type SkizzeDaten } from "./skizze";
 import {
   IconAuswahl,
   IconBohrung,
@@ -102,7 +104,7 @@ import {
   verschieben,
 } from "./zeichnen";
 
-type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "lochkreis" | "langloch" | "polygon" | "text";
+type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "skizze" | "lochkreis" | "langloch" | "polygon" | "text";
 type AnsichtModus = "split" | "2d" | "3d";
 
 interface Entwurf {
@@ -242,6 +244,9 @@ export function Zeichnen({
     tiefe_mm: 6,
   });
   const [flaecheBlick, setFlaecheBlick] = useState<{ flaeche: "oben" | Seite; key: number } | null>(null);
+  const [aktiveSkizze, setAktiveSkizze] = useState<SkizzeDaten>(() => neueLeereSkizze(1, "oben"));
+  const [skizzeZeichenArt, setSkizzeZeichenArt] = useState<"wahl" | "linie" | "kreis" | "bogen" | "rechteck">("linie");
+  const [skizzeStartPunkt, setSkizzeStartPunkt] = useState<Punkt | null>(null);
   const [importOffen, setImportOffen] = useState(false);
   const importDetailsRef = useRef<HTMLDetailsElement>(null);
   const [lochkreisVorschau, setLochkreisVorschau] = useState<LochkreisVorschau | null>(null);
@@ -525,6 +530,21 @@ export function Zeichnen({
       setEntwurf({ typ: werkzeug, a: p, b: p });
     } else if (werkzeug === "text") {
       textSetzen(p);
+    } else if (werkzeug === "skizze" && skizzeZeichenArt === "linie") {
+      if (!skizzeStartPunkt) {
+        setSkizzeStartPunkt(p);
+      } else if (Math.hypot(p[0] - skizzeStartPunkt[0], p[1] - skizzeStartPunkt[1]) >= 0.4) {
+        const neueLinie = {
+          id: crypto.randomUUID(),
+          typ: "linie" as const,
+          x1: skizzeStartPunkt[0],
+          y1: skizzeStartPunkt[1],
+          x2: p[0],
+          y2: p[1],
+        };
+        setAktiveSkizze((prev) => ({ ...prev, elemente: [...prev.elemente, neueLinie] }));
+        setSkizzeStartPunkt(p);
+      }
     } else if (werkzeug === "polygon") {
       const erster = polyPunkte[0];
       if (erster && polyPunkte.length >= 3 && Math.hypot(p[0] - erster[0], p[1] - erster[1]) <= Math.max(raster, 2)) {
@@ -1147,6 +1167,7 @@ export function Zeichnen({
             { id: "kreis" as const, titel: "Zylinder", icon: <IconZylinder size={17} />, hilfe: "Zylinder / Kreis zeichnen" },
             { id: "bohrung" as const, titel: "Bohrung", icon: <IconBohrung size={17} />, hilfe: "Bohrung auf Fläche setzen" },
             { id: "flaeche_skizze" as const, titel: "Auf Fläche", icon: <IconQuader size={17} />, hilfe: "Auf 3D-Fläche zeichnen (Aufbauen / Ausschneiden)" },
+            { id: "skizze" as const, titel: "Skizze", icon: <IconVieleck size={17} />, hilfe: "Freie Skizze mit Linien, Bögen und Bedingungen" },
             { id: "lochkreis" as const, titel: "Lochkreis", icon: <IconLochkreis size={17} />, hilfe: "Kreisförmiges Bohrmuster" },
             ...(toolbarKompakt ? [] : [
               { id: "langloch" as const, titel: "Langloch", icon: <IconLangloch size={17} />, hilfe: "Langloch / Nut" },
@@ -1880,6 +1901,17 @@ export function Zeichnen({
                     {formElement(gewaehlt)}
                   </g>
                 )}
+                {werkzeug === "skizze" && (
+                  <g data-testid="skizze-svg-ebene" pointerEvents="none" fill="none" stroke="#0284c7" strokeWidth={0.7}>
+                    {aktiveSkizze.elemente.map((el) => {
+                      if (el.typ === "linie") return <line key={el.id} x1={el.x1} y1={-el.y1} x2={el.x2} y2={-el.y2} />;
+                      if (el.typ === "kreis") return <circle key={el.id} cx={el.cx} cy={-el.cy} r={el.r} />;
+                      if (el.typ === "rechteck") return <rect key={el.id} x={el.x} y={-(el.y + el.t)} width={el.b} height={el.t} />;
+                      return <circle key={el.id} cx={el.cx} cy={-el.cy} r={el.r} strokeDasharray="2 1.5" />;
+                    })}
+                    {skizzeStartPunkt && <circle cx={skizzeStartPunkt[0]} cy={-skizzeStartPunkt[1]} r={1.2} fill="#00ae42" />}
+                  </g>
+                )}
                 {werkzeug === "lochkreis" && lochkreisVorschau && (
                   <g pointerEvents="none" data-testid="lochkreis-vorschau">
                     <circle
@@ -2553,6 +2585,18 @@ export function Zeichnen({
                     </button>
                     <button
                       type="button"
+                      className="mini-knopf"
+                      data-testid="flaeche-zu-skizze"
+                      onClick={() => {
+                        setAktiveSkizze(neueLeereSkizze((teil.skizzen?.length ?? 0) + 1, sk.flaeche));
+                        setSkizzeStartPunkt(null);
+                        setWerkzeug("skizze");
+                      }}
+                    >
+                      Freie Skizze öffnen
+                    </button>
+                    <button
+                      type="button"
                       data-testid="flaeche-skizze-abbrechen"
                       onClick={() => setWerkzeug("wahl")}
                     >
@@ -2562,6 +2606,59 @@ export function Zeichnen({
                 </div>
               );
             })()}
+            {werkzeug === "skizze" && (
+              <SkizzePanel
+                teil={teil}
+                skizze={aktiveSkizze}
+                zeichenArt={skizzeZeichenArt}
+                onZeichenArt={setSkizzeZeichenArt}
+                onSkizzeAendern={setAktiveSkizze}
+                onAnwenden={(sk) => {
+                  if (sk.flaeche === "oben") {
+                    const res = teilMitSkizzeAktualisieren(teil, sk, gesamthoehe(teil));
+                    if (!res.ok) return;
+                    onChange(teile.map((t) => (t.id === teil.id ? res.teil : t)));
+                  } else {
+                    let akt = teil;
+                    for (const el of sk.elemente) {
+                      if (el.typ === "kreis") {
+                        akt = flaecheSkizzeAnwenden(akt, {
+                          flaeche: sk.flaeche,
+                          kontur: "kreis",
+                          operation: sk.operation,
+                          u_mm: el.cx,
+                          v_mm: el.cy,
+                          b_mm: el.r * 2,
+                          h_mm: el.r * 2,
+                          d_mm: el.r * 2,
+                          tiefe_mm: sk.tiefe_mm,
+                        });
+                      } else if (el.typ === "rechteck") {
+                        akt = flaecheSkizzeAnwenden(akt, {
+                          flaeche: sk.flaeche,
+                          kontur: "rechteck",
+                          operation: sk.operation,
+                          u_mm: el.x + el.b / 2,
+                          v_mm: el.y + el.t / 2,
+                          b_mm: el.b,
+                          h_mm: el.t,
+                          d_mm: el.b,
+                          tiefe_mm: sk.tiefe_mm,
+                        });
+                      }
+                    }
+                    const skizzenListe = [...(akt.skizzen ?? []).filter((x) => x.id !== sk.id), sk];
+                    onChange(teile.map((t) => (t.id === teil.id ? { ...akt, skizzen: skizzenListe } : t)));
+                  }
+                  setSkizzeStartPunkt(null);
+                  setWerkzeug("wahl");
+                }}
+                onAbbrechen={() => {
+                  setSkizzeStartPunkt(null);
+                  setWerkzeug("wahl");
+                }}
+              />
+            )}
             {werkzeug === "lochkreis" && (
               <LochkreisPanel
                 teil={teil}
