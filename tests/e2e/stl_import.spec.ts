@@ -554,7 +554,7 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       await page.getByTestId("stl-modus-ausrichten").click();
       await expect(page.getByTestId("stl-ausrichten-buendig")).toBeChecked();
       await page.locator('[data-testid="ansichten-wuerfel"] .viewcube-right').click();
-      await page.mouse.click(bBox!.x + bBox!.width * 0.5, bBox!.y + bBox!.height * 0.65);
+      await page.mouse.click(bBox!.x + bBox!.width * 0.5, bBox!.y + bBox!.height * 0.74);
       await expect(page.getByTestId("stl-ausrichten-ziel-info")).toContainText("Rechte Außenkante");
       await page.getByTestId("stl-bereich-anwenden").click();
       await expect(page.getByTestId("stl-bereich-fehler")).toBeHidden();
@@ -719,6 +719,154 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
         // Steg (4 mm breit) mit 2 mm Abstand zur Außenkante X=46 -> X=[40..44]
         expect(stegMinX).toBeCloseTo(40, 1);
         expect(stegMaxX).toBeCloseTo(44, 1);
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("Regression: Verbreitern nach links (-X) -> Steg per 1-Klick wählen -> an linker Außenkante (X=0) bündig ausrichten -> Export & Re-Import", async ({ page }) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cad-stl-reg-"));
+    const pfad = path.join(tmpDir, "halter_reg_links.stl");
+    const exportPfad = path.join(tmpDir, "exportiert_reimport.stl");
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => [
+      [a, b, c],
+      [a, c, d],
+    ];
+    // U-förmige Halterung mit kleinem Steg bei X=[12..16, 4..8, 4..18]
+    const xs = [0, 12, 16, 40];
+    const ys = [0, 4, 8, 12];
+    const tris: number[][][] = [];
+    for (let ix = 0; ix < xs.length - 1; ix++) {
+      const x0 = xs[ix], x1 = xs[ix + 1];
+      tris.push(...quad([x0, 0, 0], [x1, 0, 0], [x1, 0, 4], [x0, 0, 4]));
+      tris.push(...quad([x1, 12, 0], [x0, 12, 0], [x0, 12, 4], [x1, 12, 4]));
+      for (let iy = 0; iy < ys.length - 1; iy++) {
+        const y0 = ys[iy], y1 = ys[iy + 1];
+        tris.push(...quad([x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [x1, y0, 0]));
+        if (!(ix === 1 && iy === 1)) {
+          tris.push(...quad([x0, y0, 4], [x1, y0, 4], [x1, y1, 4], [x0, y1, 4]));
+        }
+      }
+    }
+    for (let iy = 0; iy < ys.length - 1; iy++) {
+      const y0 = ys[iy], y1 = ys[iy + 1];
+      tris.push(...quad([40, y0, 0], [40, y1, 0], [40, y1, 4], [40, y0, 4]));
+      tris.push(...quad([0, y1, 0], [0, y0, 0], [0, y0, 4], [0, y1, 4]));
+    }
+    tris.push(
+      ...quad([12, 4, 4], [16, 4, 4], [16, 4, 18], [12, 4, 18]),
+      ...quad([16, 4, 4], [16, 8, 4], [16, 8, 18], [16, 4, 18]),
+      ...quad([16, 8, 4], [12, 8, 4], [12, 8, 18], [16, 8, 18]),
+      ...quad([12, 8, 4], [12, 4, 4], [12, 4, 18], [12, 8, 18]),
+      ...quad([12, 4, 18], [16, 4, 18], [16, 8, 18], [12, 8, 18]),
+    );
+    const buf = Buffer.alloc(84 + tris.length * 50);
+    buf.write("Halter-Reg", 0, "ascii");
+    buf.writeUInt32LE(tris.length, 80);
+    let off = 84;
+    for (const [v0, v1, v2] of tris) {
+      buf.writeFloatLE(v0[0], off + 12); buf.writeFloatLE(v0[1], off + 16); buf.writeFloatLE(v0[2], off + 20);
+      buf.writeFloatLE(v1[0], off + 24); buf.writeFloatLE(v1[1], off + 28); buf.writeFloatLE(v1[2], off + 32);
+      buf.writeFloatLE(v2[0], off + 36); buf.writeFloatLE(v2[1], off + 40); buf.writeFloatLE(v2[2], off + 44);
+      off += 50;
+    }
+    fs.writeFileSync(pfad, buf);
+
+    try {
+      await page.setViewportSize({ width: 1600, height: 960 });
+      await page.goto("/");
+      await page.getByTestId("neues-bauteil").click();
+      await page.locator("details summary", { hasText: /Import/i }).click();
+      await page.getByTestId("import-stl-datei").setInputFiles(pfad);
+      await expect(page.getByTestId("teil-mass")).toContainText("40 × 12 × 18 mm");
+
+      // 1. Linken Bereich [0..8, 0..12, 0..4] um +5 mm nach Links (-X) verbreitern -> 45 × 12 × 18 mm
+      await page.getByTestId("werkzeug-stl_bereich").click();
+      await page.locator('[data-testid="stl-bereich-erweitert"] > summary').click();
+      await page.getByTestId("stl-bereich-x0").fill("0");
+      await page.getByTestId("stl-bereich-x1").fill("8");
+      await page.getByTestId("stl-bereich-y0").fill("0");
+      await page.getByTestId("stl-bereich-y1").fill("12");
+      await page.getByTestId("stl-bereich-z0").fill("0");
+      await page.getByTestId("stl-bereich-z1").fill("4");
+      await page.getByTestId("stl-modus-strecken").click();
+      await page.getByTestId("stl-bereich-richtung").selectOption("-x");
+      await page.getByTestId("stl-bereich-delta").fill("5");
+      await expect(page.getByTestId("stl-bereich-vorschau")).toContainText("45 × 12 × 18 mm");
+      await page.getByTestId("stl-bereich-anwenden").click();
+      await expect(page.getByTestId("stl-bereich-fehler")).toBeHidden();
+      if (FREECAD) {
+        await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+      }
+
+      // 2. Steg automatisch per 1-Klick auswählen (Steg liegt nun bei Welt-X=[12..16], lokal [17..21])
+      await page.getByTestId("stl-modus-auswaehlen").click();
+      const buehne = page.getByTestId("ansicht3d-buehne");
+      const bBox = await buehne.boundingBox();
+      expect(bBox).toBeTruthy();
+      await page.getByRole("button", { name: "Alle einpassen" }).click();
+      await page.locator('[data-testid="ansichten-wuerfel"] .viewcube-top').click();
+      await page.mouse.click(bBox!.x + bBox!.width * 0.45, bBox!.y + bBox!.height * 0.5);
+      expect(Number(await buehne.getAttribute("data-stl-auswahl-dreiecke"))).toBeGreaterThan(0);
+      const selBox = JSON.parse((await buehne.getAttribute("data-stl-bereich-box")) || "{}");
+      expect(selBox.max[0] - selBox.min[0]).toBeCloseTo(4, 1);
+      expect(selBox.min[2]).toBeCloseTo(4, 1);
+
+      // 3. Werkzeug "4. Ausrichten" öffnen und linke Außenkante (X = 0 mm) anklicken -> bündig verschieben
+      await page.getByTestId("stl-modus-ausrichten").click();
+      await page.getByTitle("Ansicht von links").click();
+      await page.mouse.click(bBox!.x + bBox!.width * 0.5, bBox!.y + bBox!.height * 0.72);
+      await expect(page.getByTestId("stl-ausrichten-ziel-info")).toContainText("Linke Außenkante");
+      await page.getByTestId("stl-bereich-anwenden").click();
+      await expect(page.getByTestId("stl-bereich-fehler")).toBeHidden();
+
+      // 4. Esc & Undo/Redo prüfen
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("teil-mass")).toContainText("45 × 12 × 18 mm");
+      await page.getByTestId("rueckgaengig").click();
+      await page.getByTestId("wiederholen").click();
+
+      if (FREECAD) {
+        await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+        await page.getByTestId("weiter-export").click();
+        await expect(page.getByTestId("erzeugen")).toBeEnabled({ timeout: 15000 });
+        await page.getByTestId("erzeugen").click();
+        await expect(page.getByText(/Alle Teile sind erzeugt/i)).toBeVisible({ timeout: 90000 });
+        await expect(page.getByRole("link", { name: "3MF" }).first()).toBeVisible();
+
+        const stlHref = await page.getByRole("link", { name: "STL" }).first().getAttribute("href");
+        const stlResp = await page.request.get(stlHref!);
+        const stlBytes = await stlResp.body();
+        fs.writeFileSync(exportPfad, stlBytes);
+
+        const triCount = stlBytes.readUInt32LE(80);
+        let stegMinX = Infinity, stegMaxX = -Infinity;
+        let gesamtMinX = Infinity, gesamtMaxX = -Infinity;
+        for (let i = 0; i < triCount; i++) {
+          const base = 84 + i * 50;
+          const zAvg = (stlBytes.readFloatLE(base + 20) + stlBytes.readFloatLE(base + 32) + stlBytes.readFloatLE(base + 44)) / 3;
+          for (let v = 0; v < 3; v++) {
+            const x = stlBytes.readFloatLE(base + 12 + v * 12);
+            if (x < gesamtMinX) gesamtMinX = x;
+            if (x > gesamtMaxX) gesamtMaxX = x;
+            if (zAvg > 5) {
+              if (x < stegMinX) stegMinX = x;
+              if (x > stegMaxX) stegMaxX = x;
+            }
+          }
+        }
+        // Durch -X-Verbreiterung um 5 mm liegt die linke Außenkante bei Welt-X = -5; der Steg (4 mm) schließt bündig ab (-5..-1)
+        expect(gesamtMaxX - gesamtMinX).toBeCloseTo(45, 1);
+        expect(stegMinX).toBeCloseTo(gesamtMinX, 1);
+        expect(stegMaxX - stegMinX).toBeCloseTo(4, 1);
+
+        // 5. Exportierte STL erneut importieren und Abmessungen prüfen
+        await page.getByRole("button", { name: /Zurück zur Workbench/i }).click();
+        await page.getByTestId("teil-neu").click();
+        await page.locator("details summary", { hasText: /Import/i }).click();
+        await page.getByTestId("import-stl-datei").setInputFiles(exportPfad);
+        await expect(page.getByTestId("teil-mass")).toContainText("45 × 12 × 18 mm");
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

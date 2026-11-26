@@ -288,7 +288,72 @@ describe("stlBereichVerschieben", () => {
     const stl = leseStlBuffer(schreibeTestStl(baueBasisplatteMitSteg()), "steg_abloesen.stl");
     // Steg um +10 mm in +Z abheben (weg von z=4) -> muss abgelehnt werden, da er sich von der Wand ablöst
     expect(() => stlBereichVerschieben(stl, { min: [30, 2, 4], max: [34, 6, 18] }, "z", 10)).toThrow(
-      /verwachsen|offen|verschoben|Anschlusskanten/i,
+      /verwachsen|offen|verschoben|Anschlusskanten|ablösen/i,
     );
+  });
+
+  it("Regression: Obere Fläche nach links verbreitern und Steg (inkl. 2-Dezimal-Rundung) bündig nach X=0 verschieben", () => {
+    // Basisplatte [0..40, 0..10, 0..4.004] mit Steg [0..3, 2..6, 4.004..18]
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => [
+      [a, b, c],
+      [a, c, d],
+    ];
+    const zTop = 4.004;
+    const xs = [0, 3, 20, 40];
+    const ys = [0, 2, 6, 10];
+    const tris: number[][][] = [];
+    for (let ix = 0; ix < xs.length - 1; ix++) {
+      const x0 = xs[ix], x1 = xs[ix + 1];
+      tris.push(...quad([x0, 0, 0], [x1, 0, 0], [x1, 0, zTop], [x0, 0, zTop]));
+      tris.push(...quad([x1, 10, 0], [x0, 10, 0], [x0, 10, zTop], [x1, 10, zTop]));
+      for (let iy = 0; iy < ys.length - 1; iy++) {
+        const y0 = ys[iy], y1 = ys[iy + 1];
+        tris.push(...quad([x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [x1, y0, 0]));
+        if (!(ix === 0 && iy === 1)) {
+          tris.push(...quad([x0, y0, zTop], [x1, y0, zTop], [x1, y1, zTop], [x0, y1, zTop]));
+        }
+      }
+    }
+    for (let iy = 0; iy < ys.length - 1; iy++) {
+      const y0 = ys[iy], y1 = ys[iy + 1];
+      tris.push(...quad([40, y0, 0], [40, y1, 0], [40, y1, zTop], [40, y0, zTop]));
+      if (iy !== 1) {
+        tris.push(...quad([0, y1, 0], [0, y0, 0], [0, y0, zTop], [0, y1, zTop]));
+      } else {
+        tris.push(...quad([0, y1, 0], [0, y0, 0], [0, y0, zTop], [0, y1, zTop]));
+        tris.push(...quad([0, y1, zTop], [0, y0, zTop], [0, y0, 18], [0, y1, 18]));
+      }
+    }
+    tris.push(
+      ...quad([0, 2, zTop], [3, 2, zTop], [3, 2, 18], [0, 2, 18]),
+      ...quad([3, 2, zTop], [3, 6, zTop], [3, 6, 18], [3, 2, 18]),
+      ...quad([3, 6, zTop], [0, 6, zTop], [0, 6, 18], [3, 6, 18]),
+      ...quad([0, 2, 18], [3, 2, 18], [3, 6, 18], [0, 6, 18]),
+    );
+    const stl0 = leseStlBuffer(schreibeTestStl(tris), "u_steg_links.stl");
+    expect(pruefeStlWasserdicht(stl0.stl_b64).ok).toBe(true);
+
+    // 1. Linken Bereich [0..10, 0..10, 0..zTop] um 5 mm nach -X verbreitern -> Steg liegt nun bei X=[5..8]
+    const gestreckt = stlBereichStrecken(stl0, { min: [0, 0, 0], max: [10, 10, zTop] }, "x", -1, 5);
+    expect(gestreckt.meshStl.bbox_mm[3]).toBeCloseTo(45, 3);
+    expect(pruefeStlWasserdicht(gestreckt.meshStl.stl_b64).ok).toBe(true);
+
+    // 2. Steg [5..8, 2..6, 4.00..18] (mit 2-Dezimal-Rundung) um -5 mm zurück an die linke Außenkante (X=0..3) verschieben
+    const verschoben = stlBereichVerschieben(
+      gestreckt.meshStl,
+      { min: [5, 2, 4], max: [8, 6, 18] },
+      "x",
+      -5,
+    );
+    const check = pruefeStlWasserdicht(verschoben.meshStl.stl_b64);
+    expect(check.ok).toBe(true);
+    expect(check.offeneKanten).toBe(0);
+    expect(verschoben.meshStl.bbox_mm[3]).toBeCloseTo(45, 3);
+
+    const stegXs = check.dreiecke
+      .filter((d) => (d.a[2] + d.b[2] + d.c[2]) / 3 > 5)
+      .flatMap((d) => [d.a[0], d.b[0], d.c[0]]);
+    expect(Math.min(...stegXs)).toBeCloseTo(0, 3);
+    expect(Math.max(...stegXs)).toBeCloseTo(3, 3);
   });
 });

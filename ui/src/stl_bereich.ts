@@ -682,6 +682,23 @@ export function stlBereichVerschieben(
     }
   }
 
+  // Auswahlbox auf nahegelegene exakte Mesh-Ebenen einrasten (verhindert Rundungsabweichungen durch UI-2-Dezimal-Rundung)
+  const SNAP_TOL = 0.025;
+  for (let k = 0; k < 3; k++) {
+    let bestMin = boxRaw.min[k], bestMinD = SNAP_TOL;
+    let bestMax = boxRaw.max[k], bestMaxD = SNAP_TOL;
+    for (const d of rohDreiecke) {
+      for (const p of [d.a, d.b, d.c]) {
+        const dm0 = Math.abs(p[k] - boxRaw.min[k]);
+        if (dm0 < bestMinD) { bestMinD = dm0; bestMin = p[k]; }
+        const dm1 = Math.abs(p[k] - boxRaw.max[k]);
+        if (dm1 < bestMaxD) { bestMaxD = dm1; bestMax = p[k]; }
+      }
+    }
+    boxRaw.min[k] = bestMin;
+    boxRaw.max[k] = bestMax;
+  }
+
   const geschnitten = schneideDreieckeAnBox(rohDreiecke, boxRaw);
   const bewegt: Dreieck[] = [];
   let unbewegt: Dreieck[] = [];
@@ -724,21 +741,27 @@ export function stlBereichVerschieben(
   if (grenzKanten.length > 0) {
     // Grenz-Kanten den Ebenen coord[pa] = ebene zuordnen (Ebenen mit den meisten Kanten zuerst,
     // damit Eckkanten nicht auf Seitenebenen zersplittert werden)
+    const PLANE_EPS = 0.015;
     const kandidaten: { pa: number; ebene: number; gk: string; treffer: number }[] = [];
     for (let pa = 0; pa < 3; pa++) {
-      if (pa === ai) continue;
       for (const ebene of [boxRaw.min[pa], boxRaw.max[pa]]) {
-        const treffer = grenzKanten.filter(([u, v]) => Math.abs(u[pa] - ebene) < EPS && Math.abs(v[pa] - ebene) < EPS).length;
+        const treffer = grenzKanten.filter(([u, v]) => Math.abs(u[pa] - ebene) < PLANE_EPS && Math.abs(v[pa] - ebene) < PLANE_EPS).length;
         if (treffer > 0) kandidaten.push({ pa, ebene, gk: `${pa}_${Math.round(ebene * 1000)}`, treffer });
       }
     }
-    kandidaten.sort((a, b) => b.treffer - a.treffer);
+    kandidaten.sort((a, b) => {
+      if (b.treffer !== a.treffer) return b.treffer - a.treffer;
+      // Bei Gleichstand Ebenen parallel zur Bewegungsrichtung bevorzugen
+      if (a.pa !== ai && b.pa === ai) return -1;
+      if (a.pa === ai && b.pa !== ai) return 1;
+      return 0;
+    });
 
     const gruppen = new Map<string, { pa: number; ebene: number; kanten: [[number, number, number], [number, number, number]][] }>();
     for (const [u, v] of grenzKanten) {
-      const match = kandidaten.find((k) => Math.abs(u[k.pa] - k.ebene) < EPS && Math.abs(v[k.pa] - k.ebene) < EPS);
+      const match = kandidaten.find((k) => Math.abs(u[k.pa] - k.ebene) < PLANE_EPS && Math.abs(v[k.pa] - k.ebene) < PLANE_EPS);
       if (!match) {
-        throw new Error("Der ausgewählte Steg ist entlang der Bewegungsrichtung mit einer Wand verwachsen und kann nicht frei verschoben werden.");
+        throw new Error("Der ausgewählte Steg ist nicht eindeutig ebenenbegrenzt mit dem Grundkörper verbunden und kann nicht sicher verschoben werden.");
       }
       const g = gruppen.get(match.gk) ?? { pa: match.pa, ebene: match.ebene, kanten: [] };
       g.kanten.push([u, v]);
@@ -750,7 +773,25 @@ export function stlBereichVerschieben(
       if (loops.length === 0) {
         throw new Error("Die Anschlusskanten des Stegs konnten nicht eindeutig geschlossen werden.");
       }
-      const normalZuBewegt: 1 | -1 = Math.abs(g.ebene - boxRaw.min[g.pa]) < EPS ? 1 : -1;
+      const normalZuBewegt: 1 | -1 = Math.abs(g.ebene - boxRaw.min[g.pa]) < PLANE_EPS ? 1 : -1;
+      if (g.pa === ai) {
+        // Anschluss senkrecht zur Bewegungsrichtung (z. B. Steg in einer Ecke):
+        // Nur zulässig, wenn der Steg zusätzlich auf einer parallelen Fläche aufliegt (nicht frei in der Luft schwebt)
+        // und von der Wand weg bewegt wird (versatzRaw * normalZuBewegt > 0).
+        const hatParalleleAuflage = [...gruppen.values()].some((og) => og.pa !== ai);
+        if (!hatParalleleAuflage) {
+          throw new Error("Der ausgewählte Steg würde sich vollständig von der Wand ablösen.");
+        }
+        if (versatzRaw * normalZuBewegt < 0) {
+          throw new Error("Der ausgewählte Steg würde in die angrenzende Wand hineingeschoben werden.");
+        }
+        for (const loop of loops) {
+          unbewegt.push(...triangulierePolygon3D(loop, g.pa, normalZuBewegt));
+          const movedLoop = loop.map((p) => punktVerschieben(p, ai, versatzRaw));
+          extraKappen.push(...triangulierePolygon3D(movedLoop, g.pa, (normalZuBewegt * -1) as 1 | -1));
+        }
+        continue;
+      }
       for (const loop of loops) {
         // 1. Altes Loch im Restkörper B schließen
         const altKappe = triangulierePolygon3D(loop, g.pa, normalZuBewegt);

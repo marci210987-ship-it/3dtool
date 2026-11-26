@@ -132,6 +132,7 @@ function findeFlaechenBereich(
   tObj: Eigenteil,
   achse?: "x" | "y" | "z",
   vor?: 1 | -1,
+  wandDicke = 0,
 ): {
   min: [number, number, number];
   max: [number, number, number];
@@ -255,7 +256,7 @@ function findeFlaechenBereich(
     const seitenBesucht = new Set<number>();
     for (const startNb of grenzTris) {
       if (seitenBesucht.has(startNb)) continue;
-      const nRef = triNormWorld(startNb);
+      const nRef = triNormWorld(startNb).clone();
       const q = [startNb];
       seitenBesucht.add(startNb);
       const gruppe: number[] = [startNb];
@@ -291,11 +292,18 @@ function findeFlaechenBereich(
       const sortiert = [...seitenEnden].sort((a, b) => a - b);
       const median = sortiert[Math.floor(sortiert.length / 2)];
       const uebereinstimmend = seitenEnden.filter((v) => Math.abs(v - median) < 0.5).length;
-      if (uebereinstimmend >= 3) {
-        const sMin: [number, number, number] = [bereinigen(Math.max(0, minX)), bereinigen(Math.max(0, minY)), bereinigen(Math.max(0, minZ))];
-        const sMax: [number, number, number] = [bereinigen(maxX), bereinigen(maxY), bereinigen(maxZ)];
-        if (vor > 0) sMin[ai] = bereinigen(Math.max(0, median));
-        else sMax[ai] = bereinigen(median);
+      const achsenLaenge = mb ? (ai === 0 ? mb[3] - mb[0] : ai === 1 ? mb[4] - mb[1] : mb[5] - mb[2]) : 40;
+      const tiefe = Math.abs(fCoord - median);
+      if (
+        uebereinstimmend === seitenEnden.length &&
+        (wandDicke <= 0.4 || tiefe <= wandDicke + 0.5) &&
+        tiefe < achsenLaenge * 0.85
+      ) {
+        const r4 = (v: number) => Math.round(v * 10000) / 10000;
+        const sMin: [number, number, number] = [r4(Math.max(0, minX)), r4(Math.max(0, minY)), r4(Math.max(0, minZ))];
+        const sMax: [number, number, number] = [r4(maxX), r4(maxY), r4(maxZ)];
+        if (vor > 0) sMin[ai] = r4(Math.max(0, median));
+        else sMax[ai] = r4(median);
         if (sMax[ai] - sMin[ai] >= 0.4) {
           stegBox = { min: sMin, max: sMax };
           stegTris = [...seitenTris];
@@ -304,9 +312,10 @@ function findeFlaechenBereich(
     }
   }
 
+  const r4 = (v: number) => Math.round(v * 10000) / 10000;
   return {
-    min: [bereinigen(Math.max(0, minX)), bereinigen(Math.max(0, minY)), bereinigen(Math.max(0, minZ))],
-    max: [bereinigen(maxX), bereinigen(maxY), bereinigen(maxZ)],
+    min: [r4(Math.max(0, minX)), r4(Math.max(0, minY)), r4(Math.max(0, minZ))],
+    max: [r4(maxX), r4(maxY), r4(maxZ)],
     triIndices: [...besucht],
     stegBox,
     stegTris,
@@ -1371,7 +1380,7 @@ export function Ansicht3D({
               mat.side = altSide;
             }
             const flaechenInfo = typeof treffer.faceIndex === "number"
-              ? findeFlaechenBereich(hitMesh, treffer.faceIndex, nWorld, tObj, achse, vor)
+              ? findeFlaechenBereich(hitMesh, treffer.faceIndex, nWorld, tObj, achse, vor, wandDicke)
               : undefined;
             info = {
               achse,
