@@ -58,6 +58,7 @@ class StlImportBackendTest(unittest.TestCase):
                 "hoehe_mm": 10,
                 "x_mm": 15,
                 "y_mm": 5,
+                "z_mm": 5,
                 "drehung": 90,
                 "formen": [],
                 "mesh_stl": {
@@ -78,6 +79,7 @@ class StlImportBackendTest(unittest.TestCase):
         self.assertAlmostEqual(bb[3] - bb[0], 20.0, places=1)
         self.assertAlmostEqual(bb[4] - bb[1], 60.0, places=1)
         self.assertAlmostEqual(bb[5] - bb[2], 10.0, places=1)
+        self.assertAlmostEqual(bb[2], 5.0, places=1)
 
         with tempfile.TemporaryDirectory() as tmp:
             res = generiere(projekt_obj, Path(tmp))
@@ -86,6 +88,7 @@ class StlImportBackendTest(unittest.TestCase):
             self.assertTrue(Path(d["stl"]).is_file())
             self.assertTrue(Path(d["threemf"]).is_file())
             self.assertTrue(d["mesh_unabhaengig"]["ok"])
+            self.assertAlmostEqual(d["mesh_freecad"]["zmin"], 5.0, places=1)
 
     def test_offenes_stl_meldet_verstaendliche_warnung(self):
         # Offenes 1-Dreieck-Mesh darf keinen Volume-Absturz auslösen und liefert verständliche Warnung

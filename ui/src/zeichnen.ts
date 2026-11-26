@@ -798,25 +798,75 @@ export function teilWeltBox(teil: Eigenteil): [number, number, number, number, n
     const sin = Math.sin(rad);
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
-    const ecken: Array<[number, number]> = [
-      [x0, y0],
-      [x1, y0],
-      [x1, y1],
-      [x0, y1],
+    const drehen = (x: number, y: number): Punkt => [
+      cx + (x - cx) * cos - (y - cy) * sin,
+      cy + (x - cx) * sin + (y - cy) * cos,
     ];
     let rx0 = Infinity;
     let ry0 = Infinity;
     let rx1 = -Infinity;
     let ry1 = -Infinity;
-    for (const [ex, ey] of ecken) {
-      const dx = ex - cx;
-      const dy = ey - cy;
-      const nx = cx + dx * cos - dy * sin;
-      const ny = cy + dx * sin + dy * cos;
-      if (nx < rx0) rx0 = nx;
-      if (ny < ry0) ry0 = ny;
-      if (nx > rx1) rx1 = nx;
-      if (ny > ry1) ry1 = ny;
+    const aufnehmen = (minX: number, minY: number, maxX: number, maxY: number) => {
+      rx0 = Math.min(rx0, minX);
+      ry0 = Math.min(ry0, minY);
+      rx1 = Math.max(rx1, maxX);
+      ry1 = Math.max(ry1, maxY);
+    };
+    const punktAufnehmen = (x: number, y: number) => {
+      const [px, py] = drehen(x, y);
+      aufnehmen(px, py, px, py);
+    };
+    const eckenAufnehmen = (links: number, unten: number, rechts: number, oben: number) => {
+      punktAufnehmen(links, unten);
+      punktAufnehmen(links, oben);
+      punktAufnehmen(rechts, unten);
+      punktAufnehmen(rechts, oben);
+    };
+
+    if (mb) {
+      const mesh = teil.mesh_stl!;
+      // Der Import normalisiert STL zu binären Facetten. Für gedrehte Netze
+      // liefern deren Eckpunkte die Außenmaße, unabhängig von der lokalen Box.
+      try {
+        const bytes = Uint8Array.from(atob(mesh.stl_b64), (zeichen) => zeichen.charCodeAt(0));
+        const daten = new DataView(bytes.buffer);
+        const anzahl = daten.getUint32(80, true);
+        if (anzahl && bytes.length === 84 + anzahl * 50) {
+          const [sx, sy] = mesh.skala ?? [1, 1, 1];
+          for (let start = 96; start < bytes.length; start += 50) {
+            for (let ecke = start; ecke < start + 36; ecke += 12) {
+              const x = daten.getFloat32(ecke, true) * sx;
+              const y = daten.getFloat32(ecke + 4, true) * sy;
+              if (Number.isFinite(x) && Number.isFinite(y)) punktAufnehmen(x, y);
+            }
+          }
+        }
+      } catch {
+        // Projektdateien ohne auswertbare Facetten behalten ihre gespeicherte Außenbox.
+      }
+      if (!Number.isFinite(rx0 + ry0 + rx1 + ry1)) eckenAufnehmen(x0, y0, x1, y1);
+    } else {
+      for (const form of teil.formen) {
+        if (form.loch) continue;
+        if (form.typ === "polygon") {
+          form.punkte.forEach(([x, y]) => punktAufnehmen(x, y));
+        } else if (form.typ === "rechteck") {
+          const [x, y] = drehen(...rechteckMitte(form));
+          aufnehmen(...formBox({ ...form, x: x - form.b / 2, y: y - form.t / 2, winkel: (form.winkel ?? 0) + grad }));
+        } else if (form.typ === "text") {
+          eckenAufnehmen(...formBox(form));
+        } else {
+          const [x, y] = drehen(form.x, form.y);
+          const gedreht = form.typ === "ellipse" ? { ...form, x, y, winkel: (form.winkel ?? 0) + grad } : { ...form, x, y };
+          aufnehmen(...formBox(gedreht));
+        }
+      }
+      const profil = profilBox(teil);
+      if (profil) {
+        const [x, y] = drehen((profil[0] + profil[2]) / 2, (profil[1] + profil[3]) / 2);
+        const r = (profil[2] - profil[0]) / 2;
+        aufnehmen(x - r, y - r, x + r, y + r);
+      }
     }
     x0 = rx0;
     y0 = ry0;

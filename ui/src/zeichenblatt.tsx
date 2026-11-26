@@ -325,10 +325,12 @@ export function Zeichnen({
   // Verlauf für Rückgängig/Wiederholen: ganze Teilelisten als Schnappschüsse.
   const vergangen = useRef<Eigenteil[][]>([]);
   const zukunft = useRef<Eigenteil[][]>([]);
+  const formMassZugStart = useRef<Eigenteil[] | null>(null);
+  const [, setVerlaufVersion] = useState(0);
   const letzteEingabe = useRef(0);
 
-  function merke() {
-    vergangen.current.push(teile);
+  function merke(stand = teile) {
+    vergangen.current.push(stand);
     if (vergangen.current.length > 100) vergangen.current.shift();
     zukunft.current = [];
   }
@@ -360,6 +362,12 @@ export function Zeichnen({
     onChangeProp(nach);
     setAuswahl(null);
     abbrechen();
+  }
+
+  function formMassZugAbbrechen() {
+    const vor = formMassZugStart.current;
+    formMassZugStart.current = null;
+    if (vor) onChangeProp(vor);
   }
 
   const W = cam.w;
@@ -1036,7 +1044,10 @@ export function Zeichnen({
         <div className="ansicht-schalter" role="group" aria-label="Ansichtsmodus">
           <button type="button" className={ansichtModus === "3d" ? "aktiv" : ""} data-testid="ansicht-modus-3d" onClick={() => setAnsichtModus("3d")}>3D</button>
           <button type="button" className={ansichtModus === "split" ? "aktiv" : ""} data-testid="ansicht-modus-split" onClick={() => setAnsichtModus("split")}>Geteilt</button>
-          <button type="button" className={ansichtModus === "2d" ? "aktiv" : ""} data-testid="ansicht-modus-2d" onClick={() => setAnsichtModus("2d")}>2D</button>
+          <button type="button" className={ansichtModus === "2d" ? "aktiv" : ""} data-testid="ansicht-modus-2d" onClick={() => {
+            formMassZugAbbrechen();
+            setAnsichtModus("2d");
+          }}>2D</button>
         </div>
         <div className="toolbar-gruppe" role="group" aria-label="Transformationswerkzeuge">
           {[
@@ -1990,6 +2001,7 @@ export function Zeichnen({
                   formen={teil.formen}
                   teilHoehe={teil.hoehe_mm}
                   auswahl={auswahl}
+                  formGriffeAktiv={werkzeug === "wahl"}
                   interaktionModus={
                     werkzeug === "bohrung"
                       ? "flaeche"
@@ -2067,21 +2079,29 @@ export function Zeichnen({
                   onFormDrehen={(idx, dGrad) => {
                     formen(teil.formen.map((f, i) => (i === idx ? formDrehen(f, dGrad) : f)));
                   }}
-                  onFormMasseStart={() => merke()}
+                  onFormMasseStart={() => { formMassZugStart.current = teile; }}
                   onFormMasse={(idx, feld, text, art = "einmal") => {
-                    const f = teil.formen[idx];
+                    const start = art === "zug" ? formMassZugStart.current : null;
+                    if (art === "zug" && !start) return false;
+                    const basis = start?.find((t) => t.id === teil.id) ?? teil;
+                    const f = basis.formen[idx];
                     const neu = f ? masseSetzen(f, feld, text) : null;
                     if (!neu) return false;
-                    formen(teil.formen.map((x, i) => (i === idx ? neu : x)), art);
+                    formen(basis.formen.map((x, i) => (i === idx ? neu : x)), art);
                     return true;
                   }}
                   onFormMasseEnd={(geaendert) => {
-                    if (!geaendert) vergangen.current.pop();
+                    const vor = formMassZugStart.current;
+                    formMassZugStart.current = null;
+                    if (!vor) return;
+                    if (geaendert) {
+                      merke(vor);
+                      setVerlaufVersion((version) => version + 1);
+                    } else if (teile !== vor) {
+                      onChangeProp(vor);
+                    }
                   }}
-                  onFormMasseCancel={() => {
-                    const vor = vergangen.current.pop();
-                    if (vor) onChangeProp(vor);
-                  }}
+                  onFormMasseCancel={formMassZugAbbrechen}
                   onFlaecheKlick={(flaeche, punkt) => {
                     if (werkzeug !== "bohrung" || flaeche === "unten") return;
                     setBohrVorgabe({ flaeche, x: punkt[0], y: punkt[1], z: punkt[2], key: Date.now() });

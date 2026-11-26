@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import { aussenBox, bereinigen, formMitte, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bereinigen, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
 
 function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: number; name: string; form?: Form } {
   const gewaehlt = auswahl !== null ? teil.formen[auswahl] : undefined;
@@ -256,7 +256,7 @@ export function BohrungPanel({
 
   function seitenPosition(box: [number, number, number, number]): { pos: number; z: number; fehler: string | null } {
     const [hMin, hMax] = flaeche === "vorne" || flaeche === "hinten" ? [box[0], box[2]] : [box[1], box[3]];
-    const h = teil.hoehe_mm;
+    const h = gesamthoehe(teil);
     let pos: number;
     let z: number;
     if (wandLage === "mittig") {

@@ -398,6 +398,7 @@ export function Ansicht3D({
   onFormMasse,
   onFormMasseEnd,
   onFormMasseCancel,
+  formGriffeAktiv = true,
   onFlaecheKlick,
   onKanteKlick,
   bohrVorschau,
@@ -437,6 +438,7 @@ export function Ansicht3D({
   onFormMasse?: (index: number, feld: MassFeld, text: string, art?: "einmal" | "zug") => boolean;
   onFormMasseEnd?: (geaendert: boolean) => void;
   onFormMasseCancel?: () => void;
+  formGriffeAktiv?: boolean;
   onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
@@ -526,6 +528,9 @@ export function Ansicht3D({
   onFormMasseEndRef.current = onFormMasseEnd;
   const onFormMasseCancelRef = useRef(onFormMasseCancel);
   onFormMasseCancelRef.current = onFormMasseCancel;
+  const formGriffeAktivRef = useRef(formGriffeAktiv);
+  formGriffeAktivRef.current = formGriffeAktiv;
+  const formMassZugAbbrechenRef = useRef<(() => void) | null>(null);
   const rasterRef = useRef(raster);
   rasterRef.current = raster;
   const fangAnRef = useRef(fangAn);
@@ -1090,7 +1095,7 @@ export function Ansicht3D({
     if (gewaehlteEintraege.length > 0) {
       const gesamtBox = new THREE.Box3();
       let ersterRotZ = 0;
-      gewaehlteEintraege.forEach(({ teil: t, form: f }, idx) => {
+      gewaehlteEintraege.forEach(({ teil: t, form: f, index }, idx) => {
         const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
         const { mitte, rotZ } = teilFormWeltPunkt(t, f, lokalMitte);
         if (idx === 0) ersterRotZ = rotZ;
@@ -1116,7 +1121,14 @@ export function Ansicht3D({
         rahmen.renderOrder = 8;
         s.auswahlGruppe.add(huelle, rahmen);
         huelle.updateMatrixWorld(true);
-        gesamtBox.expandByObject(huelle);
+        const meshBox = index === -1 ? teilWeltBox(t) : null;
+        if (meshBox) {
+          const [x0, y0, z0, x1, y1, z1] = meshBox;
+          gesamtBox.expandByPoint(new THREE.Vector3(x0, z0, -y1));
+          gesamtBox.expandByPoint(new THREE.Vector3(x1, z1, -y0));
+        } else {
+          gesamtBox.expandByObject(huelle, true);
+        }
       });
 
       const boxMitte = gesamtBox.getCenter(new THREE.Vector3());
@@ -1260,6 +1272,7 @@ export function Ansicht3D({
       vor?: 1 | -1;
     } | null = null;
     let formHandleDrag: {
+      pointerId: number;
       formIndex: number;
       feld: MassFeld;
       label: string;
@@ -1291,7 +1304,7 @@ export function Ansicht3D({
         return;
       }
       start = { x: e.clientX, y: e.clientY };
-      if (interaktionRef.current === "auswahl" && !stlBereichKlickRef.current && !messModusRef.current && !kanteModusRef.current && s.formHandleGruppe.children.length > 0) {
+      if (formGriffeAktivRef.current && interaktionRef.current === "auswahl" && !stlBereichKlickRef.current && !messModusRef.current && !kanteModusRef.current && s.formHandleGruppe.children.length > 0 && e.button === 0 && !formHandleDrag) {
         const rect = s.renderer.domElement.getBoundingClientRect();
         const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
         const strahl = new THREE.Raycaster();
@@ -1315,6 +1328,7 @@ export function Ansicht3D({
           s.renderer.domElement.style.cursor = "grabbing";
           onFormMasseStartRef.current?.();
           formHandleDrag = {
+            pointerId: e.pointerId,
             formIndex: fh.formIndex,
             feld: fh.feld,
             label: fh.label,
@@ -1381,6 +1395,11 @@ export function Ansicht3D({
     const bewegenHandle = (e: PointerEvent) => {
       const s = szene.current;
       if (s && formHandleDrag) {
+        if (e.pointerId !== formHandleDrag.pointerId) return;
+        if (!formGriffeAktivRef.current || interaktionRef.current !== "auswahl") {
+          formMassZugAbbrechenRef.current?.();
+          return;
+        }
         const rect = s.renderer.domElement.getBoundingClientRect();
         const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
         const strahl = new THREE.Raycaster();
@@ -1424,6 +1443,7 @@ export function Ansicht3D({
     const hoch = (e: PointerEvent) => {
       const s = szene.current;
       if (formHandleDrag) {
+        if (e.pointerId !== formHandleDrag.pointerId) return;
         const geaendert = formHandleDrag.aktWert !== formHandleDrag.startWert;
         formHandleDrag = null;
         if (s) {
@@ -1707,8 +1727,8 @@ export function Ansicht3D({
       const formTreffer = strahl.intersectObjects(s.formGruppe.children, false);
       s.renderer.domElement.style.cursor = formTreffer.length > 0 ? "pointer" : "grab";
     };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !formHandleDrag) return;
+    const formMassZugAbbrechen = () => {
+      if (!formHandleDrag) return;
       const s = szene.current;
       formHandleDrag = null;
       if (s) {
@@ -1719,19 +1739,35 @@ export function Ansicht3D({
       onFormMasseCancelRef.current?.();
       start = null;
     };
+    formMassZugAbbrechenRef.current = formMassZugAbbrechen;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") formMassZugAbbrechen();
+    };
+    const pointerAbbruch = (e: PointerEvent) => {
+      if (e.pointerId === formHandleDrag?.pointerId) formMassZugAbbrechen();
+    };
     el.addEventListener("pointerdown", runter);
     el.addEventListener("pointermove", bewegen);
     window.addEventListener("pointermove", bewegenHandle);
     window.addEventListener("pointerup", hoch);
+    window.addEventListener("pointercancel", pointerAbbruch);
+    window.addEventListener("blur", formMassZugAbbrechen);
     window.addEventListener("keydown", handleEsc);
     return () => {
       el.removeEventListener("pointerdown", runter);
       el.removeEventListener("pointermove", bewegen);
       window.removeEventListener("pointermove", bewegenHandle);
       window.removeEventListener("pointerup", hoch);
+      window.removeEventListener("pointercancel", pointerAbbruch);
+      window.removeEventListener("blur", formMassZugAbbrechen);
       window.removeEventListener("keydown", handleEsc);
+      formMassZugAbbrechenRef.current = null;
     };
   }, [offen]);
+
+  useEffect(() => {
+    if (!formGriffeAktiv || interaktionModus !== "auswahl") formMassZugAbbrechenRef.current?.();
+  }, [formGriffeAktiv, interaktionModus]);
 
   // Berechnen nach kurzer Pause
   useEffect(() => {
@@ -2169,6 +2205,7 @@ export function Ansicht3D({
     disposeGroup(s.formHandleGruppe);
     if (
       !offen ||
+      !formGriffeAktiv ||
       interaktionModus !== "auswahl" ||
       !dim3dDaten ||
       dim3dDaten.stlText ||
@@ -2273,7 +2310,7 @@ export function Ansicht3D({
     }
     if (host.current) host.current.dataset.formHandles = String(griffe.length);
     s.zeichnen();
-  }, [offen, interaktionModus, dim3dDaten, teile, aktivTeilId, formen, teilHoehe, onFormMasse]);
+  }, [offen, formGriffeAktiv, interaktionModus, dim3dDaten, teile, aktivTeilId, formen, teilHoehe, onFormMasse]);
 
   useEffect(() => {
     dim3dSyncRef.current = () => {

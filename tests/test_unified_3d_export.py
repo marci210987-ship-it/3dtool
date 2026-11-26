@@ -62,7 +62,7 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
             hoehe_mm=12,
             x_mm=60.0,
             y_mm=10.0,
-            z_mm=0.0,
+            z_mm=4.0,
             formen=[{"typ": "rechteck", "fid": "q2", "x": 0, "y": 0, "b": 25, "t": 20, "loch": False}],
         )
         projekt_dict = {
@@ -75,15 +75,16 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
         self.assertTrue(vorschau.get("ok"), vorschau)
         netze = vorschau["netze"]
         self.assertEqual(len(netze), 2)
-        # E2 liegt global bei X=60..85, Y=10..30, Z=0..12
+        # E2 liegt global bei X=60..85, Y=10..30, Z=4..16
         self.assertAlmostEqual(netze[1]["bbox_mm"][0], 60.0, delta=0.5)
         self.assertAlmostEqual(netze[1]["bbox_mm"][1], 10.0, delta=0.5)
-        self.assertAlmostEqual(netze[1]["bbox_mm"][2], 0.0, delta=0.5)
+        self.assertAlmostEqual(netze[1]["bbox_mm"][2], 4.0, delta=0.5)
 
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "export"
             res = generiere(Projekt.from_dict(projekt_dict), out_dir)
             self.assertTrue(res.get("ok"), res)
+            self.assertAlmostEqual(res["teile"][1]["dateien"][0]["mesh_freecad"]["zmin"], 4.0, delta=0.01)
             gesamt_3mf = Path(res["gesamt_3mf"])
             self.assertTrue(gesamt_3mf.is_file())
             with zipfile.ZipFile(gesamt_3mf, "r") as zf:
@@ -92,6 +93,8 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
             ns = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
             objekte = root.findall(".//m:object", ns)
             self.assertEqual(len(objekte), 2, "3MF muss beide Bauteile als getrennte Objekte enthalten")
+            aufsatz_z = [float(v.attrib["z"]) for v in objekte[1].findall(".//m:vertex", ns)]
+            self.assertAlmostEqual(min(aufsatz_z), 4.0, delta=0.01)
 
 
 if __name__ == "__main__":

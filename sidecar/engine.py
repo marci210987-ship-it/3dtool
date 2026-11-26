@@ -336,6 +336,11 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
         return ergebnis
 
     gebaut = roh["result"]
+    soll_zmin = {
+        teil["id"]: float((teil.get("global_lage") or {}).get("z_mm") or 0.0)
+        for teil in auftrag["teile"]
+        if teil["rolle"] == "eigen"
+    }
     teile_ausgabe = []
     fehler = []
     if not gebaut.get("ok"):
@@ -352,7 +357,11 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
             stl = datei.get("stl")
             pruefung = None
             if stl and Path(stl).is_file():
-                pruefung = pruefe_stl(stl, soll_groesse=tuple(datei["soll_mm"]) if datei.get("soll_mm") else None)
+                pruefung = pruefe_stl(
+                    stl,
+                    soll_groesse=tuple(datei["soll_mm"]) if datei.get("soll_mm") else None,
+                    soll_zmin=soll_zmin.get(teil["id"], 0.0),
+                )
                 datei["mesh_unabhaengig"] = {k: pruefung.get(k) for k in ("ok", "wasserdicht", "mannigfaltig", "bbox_mm", "volumen_mm3", "fehler", "dreiecke")}
                 if any(mass > grenze + 0.01 for mass, grenze in zip(pruefung.get("bbox_mm") or [], projekt.schublade.bauraum_mm)):
                     datei["ok"] = False

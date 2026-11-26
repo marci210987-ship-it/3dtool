@@ -105,6 +105,8 @@ Der Workflow `.github/workflows/windows.yml` führt in GitHub Actions auf `windo
 
 `tests/test_abnahme.py` legt die Schublade 480 × 420 mm an, prüft das Raster, verschiebt und dreht Boxen, verlangt eine erkannte Überlappung, speichert in einem frischen Prozess, erzeugt STL und FCStd und lädt die Dateien in einem zweiten FreeCAD-Prozess. Erfolg gibt es nur, wenn die Dateien existieren und die Netzprüfung besteht.
 
+Der Export eigener Teile erhält die globale Modellposition, einschließlich eines eingestellten Z-Versatzes. Die STL-Prüfung vergleicht die Höhe der Unterkante mit dieser Sollposition und weist Netze ab, deren Flächen nur an einem einzelnen Eckpunkt zusammenhängen. Für den Einzeldruck eines erhöht platzierten Teils kann es im Slicer auf das Druckbett abgesenkt werden.
+
 Der Prüfbericht steht in [TESTBERICHT.md](TESTBERICHT.md).
 
 ## Installer herunterladen

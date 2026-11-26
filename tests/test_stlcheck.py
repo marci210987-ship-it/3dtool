@@ -51,6 +51,26 @@ def _wuerfel(groesse=10.0):
 
 
 class StlTest(unittest.TestCase):
+    def test_zwei_wuerfel_mit_gemeinsamem_eckpunkt_sind_nicht_mannigfaltig(self):
+        wuerfel = _wuerfel()
+        versetzt = [tuple(tuple(x + 10 for x in p) for p in flaeche) for flaeche in wuerfel]
+        with tempfile.TemporaryDirectory() as tmp:
+            pfad = Path(tmp) / "eckkontakt.stl"
+            pfad.write_bytes(_stl(wuerfel + versetzt))
+            bericht = pruefe_stl(pfad)
+        self.assertTrue(bericht["wasserdicht"])
+        self.assertFalse(bericht["ok"])
+        self.assertFalse(bericht["mannigfaltig"])
+        self.assertEqual(bericht["nicht_mannigfaltige_eckpunkte"], 1)
+
+    def test_z_lage_wird_gegen_das_export_soll_geprueft(self):
+        versetzt = [tuple((x, y, z + 5) for x, y, z in flaeche) for flaeche in _wuerfel()]
+        with tempfile.TemporaryDirectory() as tmp:
+            pfad = Path(tmp) / "versetzt.stl"
+            pfad.write_bytes(_stl(versetzt))
+            self.assertFalse(pruefe_stl(pfad)["ok"])
+            self.assertTrue(pruefe_stl(pfad, soll_zmin=5)["ok"])
+
     def test_wuerfel_bestanden(self):
         with tempfile.TemporaryDirectory() as tmp:
             pfad = Path(tmp) / "wuerfel.stl"

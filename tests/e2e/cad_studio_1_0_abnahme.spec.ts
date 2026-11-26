@@ -105,6 +105,7 @@ test.describe("CAD Studio 1.0 – 10-Objekte-Abnahme & UX-Screenshot-Prüfung", 
     await page.getByTestId("vorlage").selectOption("winkel");
     await page.getByTestId("werkzeug-bohrung").click();
     await page.getByTestId("bohrung-flaeche").selectOption("hinten");
+    await page.getByTestId("bohrung-wand-lage").selectOption("frei");
     await page.getByTestId("bohrung-d").fill("5");
     await page.getByTestId("bohrung-wand-pos").fill("25");
     await page.getByTestId("bohrung-wand-z").fill("18");

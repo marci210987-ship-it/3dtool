@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { berechneSnap3D, snapToleranzMm, type Box3D } from "./snap3d";
-import { neuesTeil, teilWeltBox } from "./zeichnen";
+import { bauteileAusrichten, neuesTeil, teilWeltBox } from "./zeichnen";
 
 describe("snap3d: Intelligentes 3D-Einrasten", () => {
   const fest: Box3D = [0, 0, 0, 80, 40, 20];
@@ -85,5 +85,21 @@ describe("snap3d: Intelligentes 3D-Einrasten", () => {
       toleranzMm: 3,
     });
     expect(res.dx).toBe(-20);
+  });
+
+  it("verwendet bei einem gedrehten Zylinder die Kontur für Snap und Ausrichtung", () => {
+    const basis = neuesTeil([]);
+    basis.drehung = 45;
+    basis.formen = [{ typ: "kreis", x: 0, y: 0, r: 10, h_mm: 5, loch: false }];
+    const ziel = neuesTeil([basis]);
+    ziel.x_mm = 20;
+    ziel.formen = [{ typ: "rechteck", x: 0, y: -5, b: 10, t: 10, h_mm: 5, loch: false }];
+    const box = teilWeltBox(basis)!;
+    expect(box).toEqual([-10, -10, 0, 10, 10, 5]);
+    const res = berechneSnap3D(teilWeltBox(ziel)!, [-9, 0, 0], [{ box }], {
+      fangAn: true, raster: 1, toleranzMm: 2,
+    });
+    expect(res.dx).toBe(-10);
+    expect(bauteileAusrichten(basis, ziel, "abstand_x").x_mm).toBe(10);
   });
 });

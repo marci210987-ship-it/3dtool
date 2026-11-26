@@ -2,13 +2,15 @@
 """STL-Prüfung ohne CAD-Kernel.
 
 Geschlossenes Dreiecksnetz: jede Kante kommt in genau zwei Facetten vor und
-in entgegengesetzter Richtung (konsistente Orientierung). Zusätzlich
-Bounding-Box gegen das Sollmass.
+in entgegengesetzter Richtung. Jeder Eckpunkt gehört zu einem geschlossenen
+Flächenfächer. Zusätzlich prüfen wir Bounding-Box und Sollposition.
 """
 
 from __future__ import annotations
 
 import struct
+from collections import defaultdict
+from math import isfinite
 from pathlib import Path
 
 
@@ -53,11 +55,37 @@ def _key(v: tuple[float, float, float], scale: float = 10000.0) -> tuple[int, in
     return (int(round(v[0] * scale)), int(round(v[1] * scale)), int(round(v[2] * scale)))
 
 
+def _nicht_mannigfaltige_eckpunkte(flaechen):
+    """Jeder Eckpunkt einer geschlossenen Oberfläche hat genau einen Flächenfächer."""
+    faecher = defaultdict(dict)
+    for a, b, c in flaechen:
+        for ecke, u, v in ((a, b, c), (b, c, a), (c, a, b)):
+            nachbarn = faecher[ecke]
+            nachbarn.setdefault(u, []).append(v)
+            nachbarn.setdefault(v, []).append(u)
+
+    fehler = 0
+    for nachbarn in faecher.values():
+        offen = [next(iter(nachbarn))]
+        besucht = set()
+        while offen:
+            punkt = offen.pop()
+            if punkt in besucht:
+                continue
+            besucht.add(punkt)
+            offen.extend(nachbarn[punkt])
+        if len(besucht) != len(nachbarn):
+            fehler += 1
+    return fehler
+
+
 def pruefe_stl(
     path: str | Path,
     soll_groesse: tuple[float, float, float] | None = None,
     tol_mm: float = 0.75,
     min_bytes: int = 200,
+    *,
+    soll_zmin: float = 0.0,
 ) -> dict:
     path = Path(path)
     if not path.is_file():
@@ -74,10 +102,17 @@ def pruefe_stl(
 
     kanten: dict[tuple, int] = {}
     richtung: dict[tuple, int] = {}
+    flaechen = []
     xmin = ymin = zmin = 1e99
     xmax = ymax = zmax = -1e99
     volumen = 0.0
     for a, b, c in tris:
+        if not all(isfinite(zahl) for punkt in (a, b, c) for zahl in punkt):
+            return {"ok": False, "fehler": "STL enthält nicht-endliche Koordinaten.", "bytes": size}
+        ecken = (_key(a), _key(b), _key(c))
+        if len(set(ecken)) != 3:
+            return {"ok": False, "fehler": "STL enthält eine Facette mit zusammenfallenden Eckpunkten.", "bytes": size}
+        flaechen.append(ecken)
         for v in (a, b, c):
             xmin, ymin, zmin = min(xmin, v[0]), min(ymin, v[1]), min(zmin, v[2])
             xmax, ymax, zmax = max(xmax, v[0]), max(ymax, v[1]), max(zmax, v[2])
@@ -86,8 +121,8 @@ def pruefe_stl(
             + b[0] * (c[1] * a[2] - c[2] * a[1])
             + c[0] * (a[1] * b[2] - a[2] * b[1])
         )
-        for u, w in ((a, b), (b, c), (c, a)):
-            ku, kw = _key(u), _key(w)
+        ka, kb, kc = ecken
+        for ku, kw in ((ka, kb), (kb, kc), (kc, ka)):
             kante = (ku, kw) if ku <= kw else (kw, ku)
             kanten[kante] = kanten.get(kante, 0) + 1
             richtung[(ku, kw)] = richtung.get((ku, kw), 0) + 1
@@ -95,19 +130,14 @@ def pruefe_stl(
     offen = sum(1 for n in kanten.values() if n != 2)
     mehrfach = sum(1 for n in kanten.values() if n > 2)
     inkonsistent = 0
-    for (u, w), n in list(richtung.items()):
-        if u >= w:
-            continue
-        hin = n
-        her = richtung.get((w, u), 0)
-        if hin != 1 or her != 1:
-            # Kante, die nicht genau einmal je Richtung vorkommt
-            if kanten.get((u, w), 0) == 2:
-                inkonsistent += 1
+    for (u, w), n in kanten.items():
+        if n == 2 and richtung.get((u, w), 0) != 1:
+            inkonsistent += 1
     bbox = [xmax - xmin, ymax - ymin, zmax - zmin]
     wasserdicht = offen == 0 and mehrfach == 0
     orientierung_ok = inkonsistent == 0
-    mannigfaltig = wasserdicht and orientierung_ok
+    fehlerhafte_eckpunkte = _nicht_mannigfaltige_eckpunkte(flaechen) if wasserdicht else 0
+    mannigfaltig = wasserdicht and orientierung_ok and fehlerhafte_eckpunkte == 0
     groesse_ok = True
     groesse_fehler = ""
     if soll_groesse is not None:
@@ -119,10 +149,10 @@ def pruefe_stl(
                 "%.3f × %.3f × %.3f mm ab (Toleranz %.2f mm)."
                 % (bbox[0], bbox[1], bbox[2], soll_groesse[0], soll_groesse[1], soll_groesse[2], tol_mm)
             )
-    if zmin < -0.2 or zmin > 0.6:
+    if zmin < soll_zmin - 0.2 or zmin > soll_zmin + 0.6:
         groesse_ok = False
         groesse_fehler = (groesse_fehler + " " if groesse_fehler else "") + (
-            "ZMin %.3f mm ist nicht plausibel für eine druckfertige Lage bei Z=0." % zmin
+            "ZMin %.3f mm weicht von der vorgesehenen Lage bei Z=%.3g mm ab." % (zmin, soll_zmin)
         )
     ok = mannigfaltig and groesse_ok and volumen > 1.0
     fehler = []
@@ -130,6 +160,8 @@ def pruefe_stl(
         fehler.append("Netz ist nicht wasserdicht/mannigfaltig (offene oder mehrfache Kanten: %d)." % (offen + mehrfach))
     if not orientierung_ok:
         fehler.append("Dreiecksorientierung ist nicht konsistent (%d Kanten)." % inkonsistent)
+    if fehlerhafte_eckpunkte:
+        fehler.append("Netz hat %d nicht-mannigfaltige Eckpunkte." % fehlerhafte_eckpunkte)
     if not groesse_ok and groesse_fehler:
         fehler.append(groesse_fehler)
     if volumen <= 1.0:
@@ -142,6 +174,7 @@ def pruefe_stl(
         "orientierung_ok": orientierung_ok,
         "mannigfaltig": mannigfaltig,
         "offene_oder_mehrfachkanten": offen + mehrfach,
+        "nicht_mannigfaltige_eckpunkte": fehlerhafte_eckpunkte,
         "volumen_mm3": volumen,
         "bbox_mm": [round(v, 4) for v in bbox],
         "zmin": zmin,
