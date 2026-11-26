@@ -15,13 +15,14 @@ def anwenden(formen, regeln):
             ids[f["fid"]] = f
     belegt = set()
     for r in regeln:
-        if r.get("art") not in ("mittig", "abstand", "randabstand", "gleich", "parallel"):
+        if r.get("art") not in ("mittig", "abstand", "randabstand", "gleich", "parallel", "breite_gleich", "tiefe_gleich", "verteilt_x", "verteilt_y"):
             raise ValueError("Unbekannte Skizzenbedingung.")
         if r.get("quelle") not in ids or r.get("ziel") not in ids:
             raise ValueError("Bezugsform fehlt.")
         if r["quelle"] == r["ziel"]:
             raise ValueError("Eine Form kann nicht ihr eigener Bezug sein.")
-        key = (r["ziel"], "lage" if r["art"] in ("mittig", "abstand", "randabstand") else r["art"])
+        prop = "lage" if r["art"] in ("mittig", "abstand", "randabstand", "verteilt_x", "verteilt_y") else r["art"]
+        key = (r["ziel"], prop)
         if key in belegt:
             raise ValueError("Mehrere Bedingungen für dieselbe Eigenschaft.")
         belegt.add(key)
@@ -50,7 +51,7 @@ def anwenden(formen, regeln):
             raise ValueError("Kreisbezug in Skizzenbedingungen.")
         besucht.add(fid)
         z = ids[fid]
-        for r in sorted((r for r in regeln if r["ziel"] == fid), key=lambda r: r["art"] in ("mittig", "abstand", "randabstand")):
+        for r in sorted((r for r in regeln if r["ziel"] == fid), key=lambda r: r["art"] in ("mittig", "abstand", "randabstand", "verteilt_x", "verteilt_y")):
             loese(r["quelle"])
             q = ids[r["quelle"]]
             mitte(q), mitte(z)
@@ -63,6 +64,34 @@ def anwenden(formen, regeln):
                     z["b"], z["t"] = q["b"], q["t"]
                     if z.get("radius"):
                         z["radius"] = min(z["radius"], z["b"] / 2, z["t"] / 2)
+            elif r["art"] == "breite_gleich":
+                if q["typ"] != "rechteck" or z["typ"] != "rechteck":
+                    raise ValueError("Breite koppeln benötigt zwei Rechtecke.")
+                z["b"] = max(0.4, round(float(q["b"]) + float(r.get("dx") or 0.0), 3))
+                if z.get("radius"):
+                    z["radius"] = min(z["radius"], z["b"] / 2, z["t"] / 2)
+            elif r["art"] == "tiefe_gleich":
+                if q["typ"] != "rechteck" or z["typ"] != "rechteck":
+                    raise ValueError("Tiefe koppeln benötigt zwei Rechtecke.")
+                z["t"] = max(0.4, round(float(q["t"]) + float(r.get("dy") or 0.0), 3))
+                if z.get("radius"):
+                    z["radius"] = min(z["radius"], z["b"] / 2, z["t"] / 2)
+            elif r["art"] in ("verteilt_x", "verteilt_y"):
+                qx0, qy0, qx1, qy1 = box(q)
+                anzahl = max(1, round(float(r.get("anzahl") or 1)))
+                idx = max(1, min(anzahl, round(float(r.get("index") or 1))))
+                if r["art"] == "verteilt_x":
+                    rand = float(r.get("abstand_x") or 0.0)
+                    zb = float(z["b"]) if z["typ"] == "rechteck" else 0.0
+                    innen = (qx1 - qx0) - 2.0 * rand
+                    fach = (innen - anzahl * zb) / (anzahl + 1.0)
+                    z["x"] = round(qx0 + rand + idx * fach + (idx - 1) * zb + (zb / 2.0 if z["typ"] == "kreis" else 0.0), 3)
+                else:
+                    rand = float(r.get("abstand_y") or 0.0)
+                    zt = float(z["t"]) if z["typ"] == "rechteck" else 0.0
+                    innen = (qy1 - qy0) - 2.0 * rand
+                    fach = (innen - anzahl * zt) / (anzahl + 1.0)
+                    z["y"] = round(qy0 + rand + idx * fach + (idx - 1) * zt + (zt / 2.0 if z["typ"] == "kreis" else 0.0), 3)
             elif r["art"] == "parallel":
                 if q["typ"] != "rechteck" or z["typ"] != "rechteck":
                     raise ValueError("Parallel benötigt zwei Rechtecke.")

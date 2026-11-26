@@ -988,6 +988,10 @@ export function Zeichnen({
       return;
     }
     if (e.key === "Escape") {
+      if (masseEdit) {
+        setMasseEdit(null);
+        return;
+      }
       setKontext(null);
       setTeilKontext(null);
       setUmbenennen(null);
@@ -1001,6 +1005,7 @@ export function Zeichnen({
           }
           setBearbeiteKantenOpId(null);
         }
+        if (werkzeug === "flaeche_skizze") setBearbeiteSeitenlochIdx(null);
         if (werkzeug === "stl_bereich") {
           setStlBereichBox(null);
           setStlAuswahlTris([]);
@@ -1017,8 +1022,10 @@ export function Zeichnen({
         abbrechen();
       } else {
         abbrechen();
+        setAuswahl(null);
         setMehr([]);
         setAuswahlTeile([]);
+        setFremdZiele([]);
       }
       return;
     }
@@ -2114,15 +2121,19 @@ export function Zeichnen({
                     );
                   }}
                   auswahlZiele={
-                    fremdZiele.length > 1
-                      ? fremdZiele
-                      : auswahlTeile.length > 1
-                        ? auswahlTeile.map((id) => ({ teilId: id, formIndex: null }))
-                        : gruppeAktiv
-                          ? gruppe.map((i) => ({ teilId: teil.id, formIndex: i }))
-                          : auswahl !== null
-                            ? [{ teilId: teil.id, formIndex: auswahl }]
-                            : [{ teilId: teil.id, formIndex: null }]
+                    werkzeug === "kante_bearbeiten" || werkzeug === "flaeche_skizze" || werkzeug === "skizze" || werkzeug === "bohrung" || werkzeug === "stl_bereich"
+                      ? []
+                      : fremdZiele.length > 1
+                        ? fremdZiele
+                        : auswahlTeile.length > 1
+                          ? auswahlTeile.map((id) => ({ teilId: id, formIndex: null }))
+                          : gruppeAktiv
+                            ? gruppe.map((i) => ({ teilId: teil.id, formIndex: i }))
+                            : auswahl !== null
+                              ? [{ teilId: teil.id, formIndex: auswahl }]
+                              : werkzeug === "verschieben" || werkzeug === "drehen"
+                                ? [{ teilId: teil.id, formIndex: null }]
+                                : []
                   }
                   formen={teil.formen}
                   teilHoehe={teil.hoehe_mm}

@@ -1191,6 +1191,26 @@ export function Ansicht3D({
           s.formGruppe.add(proxy);
         }
       }
+      if (netze.length === 0 && !modus && !t.mesh_stl) {
+        t.formen.forEach((f, i) => {
+          if (f.sichtbar === false || f.aktiv === false || f.loch || f.operation === "abziehen") return;
+          const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
+          const { mitte, rotZ } = teilFormWeltPunkt(t, f, lokalMitte);
+          const fb = new THREE.Mesh(
+            geo,
+            new THREE.MeshStandardMaterial({ color: FARBEN[0], roughness: 0.65, metalness: 0.05 }),
+          );
+          fb.position.set(mitte[0], mitte[1], mitte[2]);
+          fb.rotation.z = rotZ;
+          const fbKanten = new THREE.LineSegments(
+            new THREE.EdgesGeometry(geo, 24),
+            new THREE.LineBasicMaterial({ color: 0x162235 }),
+          );
+          fbKanten.position.copy(fb.position);
+          fbKanten.rotation.z = rotZ;
+          s.formGruppe.add(fb, fbKanten);
+        });
+      }
       t.formen.forEach((f, i) => {
         if (f.sichtbar === false) return;
         const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
@@ -1265,7 +1285,7 @@ export function Ansicht3D({
 
         const rahmen = new THREE.LineSegments(
           new THREE.EdgesGeometry(geo, 15),
-          new THREE.LineBasicMaterial({ color: f.loch ? 0xf43f5e : 0x38bdf8, depthTest: false }),
+          new THREE.LineBasicMaterial({ color: f.loch ? 0xf43f5e : 0x38bdf8, depthTest: !boolPreview }),
         );
         rahmen.position.copy(huelle.position);
         rahmen.rotation.z = rotZ;

@@ -5,7 +5,7 @@ export type RandSeiteX = "links" | "rechts" | "mitte" | "frei";
 export type RandSeiteY = "unten" | "oben" | "mitte" | "frei";
 
 export interface Bedingung {
-  art: "mittig" | "abstand" | "randabstand" | "gleich" | "parallel";
+  art: "mittig" | "abstand" | "randabstand" | "gleich" | "parallel" | "breite_gleich" | "tiefe_gleich" | "verteilt_x" | "verteilt_y";
   quelle: string;
   ziel: string;
   dx?: number;
@@ -14,6 +14,8 @@ export interface Bedingung {
   abstand_x?: number;
   seite_y?: RandSeiteY;
   abstand_y?: number;
+  index?: number;
+  anzahl?: number;
 }
 const mitte = (f: Form): [number, number] => {
   if (f.typ === "kreis") return [f.x, f.y];
@@ -42,12 +44,18 @@ export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
   regeln.forEach((r) => {
     if (!ids.has(r.quelle) || !ids.has(r.ziel)) throw new Error("Bezugsform fehlt.");
     if (r.quelle === r.ziel) throw new Error("Eine Form kann nicht ihr eigener Bezug sein.");
-    if (!["mittig", "abstand", "randabstand", "gleich", "parallel"].includes(r.art)) throw new Error("Unbekannte Bedingung.");
-    const key = `${r.ziel}:${r.art === "mittig" || r.art === "abstand" || r.art === "randabstand" ? "lage" : r.art}`;
+    if (!["mittig", "abstand", "randabstand", "gleich", "parallel", "breite_gleich", "tiefe_gleich", "verteilt_x", "verteilt_y"].includes(r.art)) throw new Error("Unbekannte Bedingung.");
+    const prop =
+      r.art === "mittig" || r.art === "abstand" || r.art === "randabstand" || r.art === "verteilt_x" || r.art === "verteilt_y"
+        ? "lage"
+        : r.art;
+    const key = `${r.ziel}:${prop}`;
     if (felder.has(key)) throw new Error("Für diese Eigenschaft besteht bereits eine Bedingung. Zuerst entfernen.");
     felder.add(key);
   });
   const fertig = new Set<string>(); const besucht = new Set<string>();
+  const istLage = (art: Bedingung["art"]) =>
+    art === "mittig" || art === "abstand" || art === "randabstand" || art === "verteilt_x" || art === "verteilt_y";
   function loese(id: string) {
     if (fertig.has(id)) return;
     if (besucht.has(id)) throw new Error("Kreisbezug: Diese Bedingungen hängen gegenseitig voneinander ab.");
@@ -55,7 +63,7 @@ export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
     const ziel = ids.get(id)!;
     const regelnZiel = regeln.filter((r) => r.ziel === id);
     // Größe und Richtung vor der Lage; Zentrierung bleibt dadurch erhalten.
-    regelnZiel.sort((a, b) => Number(["mittig", "abstand", "randabstand"].includes(a.art)) - Number(["mittig", "abstand", "randabstand"].includes(b.art)));
+    regelnZiel.sort((a, b) => Number(istLage(a.art)) - Number(istLage(b.art)));
     for (const r of regelnZiel) {
       loese(r.quelle);
       const quelle = ids.get(r.quelle)!;
@@ -66,6 +74,31 @@ export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
           ziel.b = quelle.b; ziel.t = quelle.t;
           if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
         } else throw new Error("Gleiche Größe benötigt zwei Kreise oder zwei Rechtecke.");
+      } else if (r.art === "breite_gleich") {
+        if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Breite koppeln benötigt zwei Rechtecke.");
+        ziel.b = Math.max(0.4, Math.round((quelle.b + (r.dx ?? 0)) * 1000) / 1000);
+        if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
+      } else if (r.art === "tiefe_gleich") {
+        if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Tiefe koppeln benötigt zwei Rechtecke.");
+        ziel.t = Math.max(0.4, Math.round((quelle.t + (r.dy ?? 0)) * 1000) / 1000);
+        if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
+      } else if (r.art === "verteilt_x" || r.art === "verteilt_y") {
+        const [qx0, qy0, qx1, qy1] = box(quelle);
+        const anzahl = Math.max(1, Math.round(r.anzahl ?? 1));
+        const idx = Math.max(1, Math.min(anzahl, Math.round(r.index ?? 1)));
+        if (r.art === "verteilt_x" && (ziel.typ === "rechteck" || ziel.typ === "kreis")) {
+          const rand = r.abstand_x ?? 0;
+          const zb = ziel.typ === "rechteck" ? ziel.b : 0;
+          const innen = qx1 - qx0 - 2 * rand;
+          const fach = (innen - anzahl * zb) / (anzahl + 1);
+          ziel.x = Math.round((qx0 + rand + idx * fach + (idx - 1) * zb + (ziel.typ === "kreis" ? zb / 2 : 0)) * 1000) / 1000;
+        } else if (r.art === "verteilt_y" && (ziel.typ === "rechteck" || ziel.typ === "kreis")) {
+          const rand = r.abstand_y ?? 0;
+          const zt = ziel.typ === "rechteck" ? ziel.t : 0;
+          const innen = qy1 - qy0 - 2 * rand;
+          const fach = (innen - anzahl * zt) / (anzahl + 1);
+          ziel.y = Math.round((qy0 + rand + idx * fach + (idx - 1) * zt + (ziel.typ === "kreis" ? zt / 2 : 0)) * 1000) / 1000;
+        }
       } else if (r.art === "parallel") {
         if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Parallel benötigt zwei Rechtecke.");
         ziel.winkel = quelle.winkel || 0;
@@ -121,7 +154,7 @@ export function BedingungenPanel({ teil, onChange }: { teil: Eigenteil; onChange
     <p className="leise">Die abhängige Form folgt der Bezugsform. Unterstützt Rechtecke und Kreise; Abstände gelten zwischen den Mittelpunkten entlang der Zeichenachsen.</p>
     <label>Bezugsform<select value={quelle} onChange={(e) => setQuelle(Number(e.target.value))}>{optionen.map(([f, i]) => <option key={i} value={i}>{i + 1}: {f.typ}{f.loch ? " (Loch)" : ""}</option>)}</select></label>
     <label>Abhängige Form<select value={ziel} onChange={(e) => setZiel(Number(e.target.value))}>{optionen.map(([f, i]) => <option key={i} value={i}>{i + 1}: {f.typ}{f.loch ? " (Loch)" : ""}</option>)}</select></label>
-    <label>Beziehung<select value={art} onChange={(e) => setArt(e.target.value as Bedingung["art"])}><option value="mittig">Mittig</option><option value="randabstand">Randabstand</option><option value="abstand">Fester Abstand</option><option value="gleich">Gleiche Größe</option><option value="parallel">Parallel (Rechtecke)</option></select></label>
+    <label>Beziehung<select value={art} onChange={(e) => setArt(e.target.value as Bedingung["art"])}><option value="mittig">Mittig</option><option value="randabstand">Randabstand</option><option value="abstand">Fester Abstand</option><option value="gleich">Gleiche Größe</option><option value="breite_gleich">Breite koppeln</option><option value="tiefe_gleich">Tiefe koppeln</option><option value="verteilt_y">Gleichmäßig verteilen (Y)</option><option value="verteilt_x">Gleichmäßig verteilen (X)</option><option value="parallel">Parallel (Rechtecke)</option></select></label>
     {art === "abstand" && <><label>Abstand X (mm)<input value={dx} onChange={(e) => setDx(e.target.value)} /></label><label>Abstand Y (mm)<input value={dy} onChange={(e) => setDy(e.target.value)} /></label></>}
     <button type="button" disabled={optionen.length < 2} onClick={() => {
       try {
