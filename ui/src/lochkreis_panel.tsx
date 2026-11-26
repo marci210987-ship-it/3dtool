@@ -228,6 +228,11 @@ export function BohrungPanel({
   const [winkelRund, setWinkelRund] = useState("0");
   const [wandPos, setWandPos] = useState("20");
   const [wandZ, setWandZ] = useState(String(bereinigen(teil.hoehe_mm / 2)));
+  const [wandLage, setWandLage] = useState<"mittig" | "rand" | "frei">("mittig");
+  const [wandSeiteH, setWandSeiteH] = useState<"links" | "rechts" | "mitte">("links");
+  const [wandAbstandH, setWandAbstandH] = useState("10");
+  const [wandSeiteV, setWandSeiteV] = useState<"unten" | "oben" | "mitte">("mitte");
+  const [wandAbstandV, setWandAbstandV] = useState("5");
 
   useEffect(() => {
     if (!vorgabeFlaeche) return;
@@ -236,6 +241,7 @@ export function BohrungPanel({
       const pos = vorgabeFlaeche.flaeche === "vorne" || vorgabeFlaeche.flaeche === "hinten" ? vorgabeFlaeche.x : vorgabeFlaeche.y;
       setWandPos(String(bereinigen(pos)));
       setWandZ(String(bereinigen(Math.max(1, vorgabeFlaeche.z))));
+      setWandLage("frei");
     }
   }, [vorgabeFlaeche]);
 
@@ -247,6 +253,38 @@ export function BohrungPanel({
     m4: { d: 4.5, senk: 8.4 },
     m5: { d: 5.5, senk: 10.4 },
   };
+
+  function seitenPosition(box: [number, number, number, number]): { pos: number; z: number; fehler: string | null } {
+    const [hMin, hMax] = flaeche === "vorne" || flaeche === "hinten" ? [box[0], box[2]] : [box[1], box[3]];
+    const h = teil.hoehe_mm;
+    let pos: number;
+    let z: number;
+    if (wandLage === "mittig") {
+      pos = (hMin + hMax) / 2;
+      z = h / 2;
+    } else if (wandLage === "rand") {
+      const ah = Number(wandAbstandH.replace(",", "."));
+      const av = Number(wandAbstandV.replace(",", "."));
+      if ((wandSeiteH !== "mitte" && !Number.isFinite(ah)) || (wandSeiteV !== "mitte" && !Number.isFinite(av))) {
+        return { pos: NaN, z: NaN, fehler: "Bitte gültige Zahlen für die Randabstände eingeben." };
+      }
+      pos = wandSeiteH === "links" ? hMin + ah : wandSeiteH === "rechts" ? hMax - ah : (hMin + hMax) / 2;
+      z = wandSeiteV === "unten" ? av : wandSeiteV === "oben" ? h - av : h / 2;
+    } else {
+      pos = Number(wandPos.replace(",", "."));
+      z = Number(wandZ.replace(",", "."));
+      if (!Number.isFinite(pos) || !Number.isFinite(z)) {
+        return { pos: NaN, z: NaN, fehler: "Bitte gültige Zahlen für Position und Höhe eingeben." };
+      }
+    }
+    if (pos < hMin || pos > hMax || z < 0 || z > h) {
+      return { pos, z, fehler: "Position liegt außerhalb der ausgewählten Seitenfläche." };
+    }
+    return { pos: bereinigen(pos), z: bereinigen(z), fehler: null };
+  }
+
+  const seitenBox = aussenBox(teil) ?? [0, 0, 90, 90];
+  const seitenErgebnis = flaeche !== "oben" ? seitenPosition(seitenBox) : null;
 
   useEffect(() => {
     if (!onVorschau) return;
@@ -260,8 +298,11 @@ export function BohrungPanel({
     const gz = teil.z_mm ?? 0;
     const box = aussenBox(teil) ?? [0, 0, 90, 90];
     if (flaeche !== "oben") {
-      const pos = Number(wandPos.replace(",", ".")) || 10;
-      const z = Number(wandZ.replace(",", ".")) || 5;
+      const { pos, z, fehler } = seitenPosition(box);
+      if (fehler || !Number.isFinite(pos) || !Number.isFinite(z)) {
+        onVorschau(null);
+        return;
+      }
       const tTiefe = bohrArt === "sackloch" ? Math.max(2, Number(tiefe.replace(",", ".")) || 4) : Math.max(6, (box[2] - box[0]) * 0.4);
       const x = flaeche === "links" ? gx + box[0] : flaeche === "rechts" ? gx + box[2] : gx + pos;
       const y = flaeche === "vorne" ? gy + box[1] : flaeche === "hinten" ? gy + box[3] : gy + pos;
@@ -289,7 +330,7 @@ export function BohrungPanel({
     const h = bohrArt === "sackloch" ? Math.max(0.4, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, teil.hoehe_mm + 2);
     const zStart = bohrArt === "sackloch" ? Math.max(0, teil.hoehe_mm - h) : -1;
     onVorschau({ flaeche: "oben", x: gx + vx, y: gy + vy, z: gz + zStart + h / 2, d: effD, tiefe: h });
-  }, [onVorschau, teil, auswahl, bohrArt, flaeche, tiefe, schraube, durchmesser, lage, seiteX, abstandX, seiteY, abstandY, randAbstandRund, winkelRund, wandPos, wandZ, bezug.x, bezug.y, bezug.form, istRund]);
+  }, [onVorschau, teil, auswahl, bohrArt, flaeche, tiefe, schraube, durchmesser, lage, seiteX, abstandX, seiteY, abstandY, randAbstandRund, winkelRund, wandPos, wandZ, wandLage, wandSeiteH, wandAbstandH, wandSeiteV, wandAbstandV, bezug.x, bezug.y, bezug.form, istRund]);
 
   useEffect(() => () => onVorschau?.(null), [onVorschau]);
 
@@ -297,11 +338,13 @@ export function BohrungPanel({
     const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : Number(durchmesser.replace(",", "."));
     if (!Number.isFinite(effD) || effD < 0.4) return;
     if (flaeche !== "oben") {
+      const { pos, z, fehler } = seitenPosition(seitenBox);
+      if (fehler) return;
       const sl = {
         seite: flaeche,
         art: "rund" as const,
-        pos_mm: Number(wandPos.replace(",", ".")) || 10,
-        z_mm: Number(wandZ.replace(",", ".")) || 5,
+        pos_mm: pos,
+        z_mm: z,
         d_mm: effD,
         tiefe_mm: bohrArt === "sackloch" ? Number(tiefe.replace(",", ".")) || 4 : 0,
       };
@@ -411,13 +454,62 @@ export function BohrungPanel({
         {flaeche !== "oben" ? (
           <>
             <label>
-              Entlang Wand (mm)
-              <input data-testid="bohrung-wand-pos" inputMode="decimal" value={wandPos} onChange={(e) => setWandPos(e.target.value)} />
+              Platzierung auf Fläche
+              <select data-testid="bohrung-wand-lage" value={wandLage} onChange={(e) => setWandLage(e.target.value as "mittig" | "rand" | "frei")}>
+                <option value="mittig">Mittig auf Seitenfläche</option>
+                <option value="rand">Über Randabstände</option>
+                <option value="frei">Freie Position (mm)</option>
+              </select>
             </label>
-            <label>
-              Höhe z (mm)
-              <input data-testid="bohrung-wand-z" inputMode="decimal" value={wandZ} onChange={(e) => setWandZ(e.target.value)} />
-            </label>
+            {wandLage === "rand" && (
+              <>
+                <label>
+                  Horizontal
+                  <select data-testid="bohrung-wand-seite-h" value={wandSeiteH} onChange={(e) => setWandSeiteH(e.target.value as "links" | "rechts" | "mitte")}>
+                    <option value="links">von linker Kante</option>
+                    <option value="rechts">von rechter Kante</option>
+                    <option value="mitte">Mittig (horizontal)</option>
+                  </select>
+                </label>
+                {wandSeiteH !== "mitte" && (
+                  <label>
+                    Abstand horizontal (mm)
+                    <input data-testid="bohrung-wand-abstand-h" inputMode="decimal" value={wandAbstandH} onChange={(e) => setWandAbstandH(e.target.value)} />
+                  </label>
+                )}
+                <label>
+                  Vertikal
+                  <select data-testid="bohrung-wand-seite-v" value={wandSeiteV} onChange={(e) => setWandSeiteV(e.target.value as "unten" | "oben" | "mitte")}>
+                    <option value="unten">von unterer Kante</option>
+                    <option value="oben">von oberer Kante</option>
+                    <option value="mitte">Mittig (Höhe)</option>
+                  </select>
+                </label>
+                {wandSeiteV !== "mitte" && (
+                  <label>
+                    Abstand vertikal (mm)
+                    <input data-testid="bohrung-wand-abstand-v" inputMode="decimal" value={wandAbstandV} onChange={(e) => setWandAbstandV(e.target.value)} />
+                  </label>
+                )}
+              </>
+            )}
+            {wandLage === "frei" && (
+              <>
+                <label>
+                  Entlang Wand (mm)
+                  <input data-testid="bohrung-wand-pos" inputMode="decimal" value={wandPos} onChange={(e) => setWandPos(e.target.value)} />
+                </label>
+                <label>
+                  Höhe z (mm)
+                  <input data-testid="bohrung-wand-z" inputMode="decimal" value={wandZ} onChange={(e) => setWandZ(e.target.value)} />
+                </label>
+              </>
+            )}
+            {seitenErgebnis?.fehler && (
+              <p className="hinweis" data-testid="bohrung-fehler" style={{ color: "#dc2626" }}>
+                {seitenErgebnis.fehler}
+              </p>
+            )}
           </>
         ) : (
           <>
@@ -480,7 +572,7 @@ export function BohrungPanel({
         )}
       </div>
       <div className="knopfzeile">
-        <button type="button" className="primaer" data-testid="bohrung-setzen" onClick={setzen}>
+        <button type="button" className="primaer" data-testid="bohrung-setzen" disabled={Boolean(seitenErgebnis?.fehler)} onClick={setzen}>
           Bohrung setzen
         </button>
         {onAbbrechen && (
