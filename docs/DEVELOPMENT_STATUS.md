@@ -1,12 +1,16 @@
-# Entwicklungsstatus – STL-Import (`feat/cad-studio-stl-import`)
+# Entwicklungsstatus – STL-Import & Bearbeitung Phase 2.2 (`feat/cad-studio-stl-import`)
 
 **Aktiver Branch:** `feat/cad-studio-stl-import`  
-**Letzte Aktualisierung:** 25. November 2026
+**Letzte Aktualisierung:** 26. November 2026
 
-## Abgeschlossene Schwerpunkte (STL-Import)
+## Abgeschlossene Schwerpunkte (STL-Import & Phase 2.2)
 - **ASCII- & Binär-STL-Import:** Separater Import unter *„Import & eigene Vorlagen“* (`ui/src/stl_import.ts` über `THREE.STLLoader`) mit Originalmaßen in mm, lokalem Ursprung `(0, 0, 0)` und Fehlerbehandlung.
 - **3D-Darstellung, Transformation & Export:** Verwaltung als eigenständiges `Eigenteil` (`mesh_stl`), Verschieben/Drehen via `TransformControls` & Inspector, Achsen-Skalierung (`X/Y/Z`) sowie Export als druckbare `STL`, `3MF` und `FCStd` über FreeCAD `Mesh`.
-- **Qualitätssicherung:** `tsc --noEmit && vite build`, `120/120` Vitest-Tests, `46/46` Playwright-E2E-Tests und `154/155` Python/FreeCAD-Tests (`1` übersprungen) bestanden.
+- **STL-Bereichsbearbeitung (Phase 2.1 & 2.2):** Vier klare Modi (*1. Auswählen*, *2. Strecken*, *3. Verschieben*, *4. Ausrichten*):
+  - **Auswählen:** 1-Klick-Flächen- & automatische Steg-Erkennung (`stegBox` / `stegTris`) mit transparenter Dreieckshervorhebung, manueller Korrektur (*Flächen hinzufügen / entfernen* / `Strg+Klick`), optionaler 2-Punkt-Präzisionsauswahl und `Esc`-Abbruch.
+  - **Strecken & Verschieben:** Vereinfachte Richtungswahl (*Links / Rechts / Vorne / Hinten / Oben / Unten*), positiver Abstand in mm, grüner 3D-Richtungspfeil und wasserdichte Mesh-Rekonstruktion (`stlBereichStrecken`, `stlBereichVerschieben`) inkl. Manifold-/Wasserdichtheitsprüfung (`pruefeDreieckeWasserdicht`).
+  - **Ausrichten:** Zielkante bzw. Außenwand direkt in 3D anklicken, wahlweise *Bündig (0 mm)* oder mit positivem Kantenabstand ausrichten und mit Live-Vorschau übernehmen.
+- **Qualitätssicherung:** `tsc --noEmit && vite build`, `128/128` Vitest-Tests, `7/7` STL-Playwright-E2E-Tests (inkl. FreeCAD-STL/3MF-Export & Geometrieprüfung) sowie `155/156` Python/FreeCAD-Tests (`1` übersprungen) bestanden.
 
 ---
 

@@ -271,6 +271,17 @@ describe("stlBereichVerschieben", () => {
       .flatMap((d) => [d.a[0], d.b[0], d.c[0]]);
     expect(Math.min(...stegXs)).toBeCloseTo(36, 3);
     expect(Math.max(...stegXs)).toBeCloseTo(40, 3);
+
+    // Denselben Steg anschließend wieder um 5 mm nach links (-X) verschieben -> X=[31..35]
+    const resLinks = stlBereichVerschieben(res.meshStl, { min: [36, 2, 4], max: [40, 6, 18] }, "x", -5);
+    const checkLinks = pruefeStlWasserdicht(resLinks.meshStl.stl_b64);
+    expect(checkLinks.ok).toBe(true);
+    expect(checkLinks.offeneKanten).toBe(0);
+    const stegXsLinks = checkLinks.dreiecke
+      .filter((d) => (d.a[2] + d.b[2] + d.c[2]) / 3 > 5)
+      .flatMap((d) => [d.a[0], d.b[0], d.c[0]]);
+    expect(Math.min(...stegXsLinks)).toBeCloseTo(31, 3);
+    expect(Math.max(...stegXsLinks)).toBeCloseTo(35, 3);
   });
 
   it("lehnt das Ablösen eines seitlich verwachsenen Stegs mit verständlicher Fehlermeldung ab", () => {

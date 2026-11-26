@@ -518,6 +518,9 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
 
       await page.getByTestId("werkzeug-stl_bereich").click();
       await expect(page.getByTestId("stl-modus-verschieben")).toBeVisible();
+      const buehne = page.getByTestId("ansicht3d-buehne");
+      const bBox = await buehne.boundingBox();
+      expect(bBox).toBeTruthy();
 
       // Steg-Box [30..34, 2..6, 4..18] über Erweiterte Einstellungen präzise festlegen
       await page.locator('[data-testid="stl-bereich-erweitert"] > summary').click();
@@ -528,15 +531,38 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       await page.getByTestId("stl-bereich-z0").fill("4");
       await page.getByTestId("stl-bereich-z1").fill("18");
 
-      // In Modus "3. Verschieben" wechseln und +6 mm entlang X verschieben (bündig an X=40)
+      // In Modus "3. Verschieben" wechseln und +6 mm nach Rechts (+X) verschieben (bündig an X=40)
       await page.getByTestId("stl-modus-verschieben").click();
-      await page.getByTestId("stl-verschieben-achse").selectOption("x");
+      await page.getByTestId("stl-verschieben-richtung").selectOption("+x");
       await page.getByTestId("stl-verschieben-delta").fill("6");
-      await expect(page.getByTestId("stl-bereich-vorschau")).toContainText("+6 mm");
+      await expect(page.getByTestId("stl-bereich-vorschau")).toContainText("6 mm");
+      await expect(page.getByTestId("stl-bereich-vorschau")).toContainText("nach Rechts");
       await expect(page.getByTestId("stl-bereich-vorschau")).toContainText("Abmessungen bleiben unverändert");
 
       await page.getByTestId("stl-bereich-anwenden").click();
-      await page.getByTestId("stl-bereich-beenden").click();
+      await expect(page.getByTestId("stl-bereich-fehler")).toBeHidden();
+      expect(JSON.parse((await buehne.getAttribute("data-stl-bereich-box")) || "{}").min[0]).toBeCloseTo(36, 1);
+
+      // Anschließend nach Links (-X) mit positivem Abstand 2 mm verschieben -> X=[34..38]
+      await page.getByTestId("stl-verschieben-richtung").selectOption("-x");
+      await page.getByTestId("stl-verschieben-delta").fill("2");
+      await page.getByTestId("stl-bereich-anwenden").click();
+      await expect(page.getByTestId("stl-bereich-fehler")).toBeHidden();
+      expect(JSON.parse((await buehne.getAttribute("data-stl-bereich-box")) || "{}").min[0]).toBeCloseTo(34, 1);
+
+      // Danach in Modus "4. Ausrichten" wechseln und über rechte Seitenwand bündig (0 mm) an X=40 ausrichten
+      await page.getByTestId("stl-modus-ausrichten").click();
+      await expect(page.getByTestId("stl-ausrichten-buendig")).toBeChecked();
+      await page.locator('[data-testid="ansichten-wuerfel"] .viewcube-right').click();
+      await page.mouse.click(bBox!.x + bBox!.width * 0.5, bBox!.y + bBox!.height * 0.65);
+      await expect(page.getByTestId("stl-ausrichten-ziel-info")).toContainText("Rechte Außenkante");
+      await page.getByTestId("stl-bereich-anwenden").click();
+      await expect(page.getByTestId("stl-bereich-fehler")).toBeHidden();
+      expect(JSON.parse((await buehne.getAttribute("data-stl-bereich-box")) || "{}").min[0]).toBeCloseTo(36, 1);
+
+      // Mit Esc Modus sauber beenden
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("stl-bereich-panel")).toBeHidden();
       await expect(page.getByTestId("teil-mass")).toContainText("40 × 10 × 18 mm");
 
       // Undo & Redo prüfen
@@ -573,6 +599,126 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
         expect(stegMinX).toBeCloseTo(36, 1);
         expect(stegMaxX).toBeCloseTo(40, 1);
         await expect(page.getByRole("link", { name: "3MF" }).first()).toBeVisible();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("Phase 2.2: Nach Verbreiterung der Halterung Steg per 1-Klick wählen und mit 2 mm Abstand an Außenkante ausrichten", async ({ page }) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cad-stl-align-"));
+    const pfad = path.join(tmpDir, "u_halter_steg_align.stl");
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => [
+      [a, b, c],
+      [a, c, d],
+    ];
+    // Geschlossene Basisplatte [0..40, 0..12, 0..4] mit schmalem Steg [24..28, 4..8, 4..18]
+    const xs = [0, 24, 28, 40];
+    const ys = [0, 4, 8, 12];
+    const tris: number[][][] = [];
+    for (let ix = 0; ix < xs.length - 1; ix++) {
+      const x0 = xs[ix], x1 = xs[ix + 1];
+      tris.push(...quad([x0, 0, 0], [x1, 0, 0], [x1, 0, 4], [x0, 0, 4]));
+      tris.push(...quad([x1, 12, 0], [x0, 12, 0], [x0, 12, 4], [x1, 12, 4]));
+      for (let iy = 0; iy < ys.length - 1; iy++) {
+        const y0 = ys[iy], y1 = ys[iy + 1];
+        tris.push(...quad([x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [x1, y0, 0]));
+        if (!(ix === 1 && iy === 1)) {
+          tris.push(...quad([x0, y0, 4], [x1, y0, 4], [x1, y1, 4], [x0, y1, 4]));
+        }
+      }
+    }
+    for (let iy = 0; iy < ys.length - 1; iy++) {
+      const y0 = ys[iy], y1 = ys[iy + 1];
+      tris.push(...quad([40, y0, 0], [40, y1, 0], [40, y1, 4], [40, y0, 4]));
+      tris.push(...quad([0, y1, 0], [0, y0, 0], [0, y0, 4], [0, y1, 4]));
+    }
+    tris.push(
+      ...quad([24, 4, 4], [28, 4, 4], [28, 4, 18], [24, 4, 18]),
+      ...quad([28, 4, 4], [28, 8, 4], [28, 8, 18], [28, 4, 18]),
+      ...quad([28, 8, 4], [24, 8, 4], [24, 8, 18], [28, 8, 18]),
+      ...quad([24, 8, 4], [24, 4, 4], [24, 4, 18], [24, 8, 18]),
+      ...quad([24, 4, 18], [28, 4, 18], [28, 8, 18], [24, 8, 18]),
+    );
+    const buf = Buffer.alloc(84 + tris.length * 50);
+    buf.write("Halter-Align", 0, "ascii");
+    buf.writeUInt32LE(tris.length, 80);
+    let off = 84;
+    for (const [v0, v1, v2] of tris) {
+      buf.writeFloatLE(v0[0], off + 12); buf.writeFloatLE(v0[1], off + 16); buf.writeFloatLE(v0[2], off + 20);
+      buf.writeFloatLE(v1[0], off + 24); buf.writeFloatLE(v1[1], off + 28); buf.writeFloatLE(v1[2], off + 32);
+      buf.writeFloatLE(v2[0], off + 36); buf.writeFloatLE(v2[1], off + 40); buf.writeFloatLE(v2[2], off + 44);
+      off += 50;
+    }
+    fs.writeFileSync(pfad, buf);
+
+    try {
+      await page.setViewportSize({ width: 1600, height: 960 });
+      await page.goto("/");
+      await page.getByTestId("neues-bauteil").click();
+      await page.locator("details summary", { hasText: /Import/i }).click();
+      await page.getByTestId("import-stl-datei").setInputFiles(pfad);
+      await expect(page.getByTestId("teil-mass")).toContainText("40 × 12 × 18 mm");
+
+      // 1. Rechten Bereich der Basisplatte [32..40] nach rechts (+X) um +6 mm verbreitern -> 46 × 12 × 18 mm
+      await page.getByTestId("werkzeug-stl_bereich").click();
+      await page.locator('[data-testid="stl-bereich-erweitert"] > summary').click();
+      await page.getByTestId("stl-bereich-x0").fill("32");
+      await page.getByTestId("stl-bereich-x1").fill("40");
+      await page.getByTestId("stl-bereich-y0").fill("0");
+      await page.getByTestId("stl-bereich-y1").fill("12");
+      await page.getByTestId("stl-bereich-z0").fill("0");
+      await page.getByTestId("stl-bereich-z1").fill("4");
+      await page.getByTestId("stl-modus-strecken").click();
+      await page.getByTestId("stl-bereich-richtung").selectOption("+x");
+      await page.getByTestId("stl-bereich-delta").fill("6");
+      await expect(page.getByTestId("stl-bereich-vorschau")).toContainText("46 × 12 × 18 mm");
+      await page.getByTestId("stl-bereich-anwenden").click();
+
+      // 2. Steg per 1-Klick von rechts auswählen (automatische Steg-Erkennung)
+      await page.getByTestId("stl-modus-auswaehlen").click();
+      const buehne = page.getByTestId("ansicht3d-buehne");
+      const bBox = await buehne.boundingBox();
+      expect(bBox).toBeTruthy();
+      await page.locator('[data-testid="ansichten-wuerfel"] .viewcube-right').click();
+      await page.mouse.click(bBox!.x + bBox!.width * 0.5, bBox!.y + bBox!.height * 0.35);
+      expect(Number(await buehne.getAttribute("data-stl-auswahl-dreiecke"))).toBeGreaterThan(0);
+
+      // 3. In "4. Ausrichten" wechseln, Abstand 2 mm einstellen und rechte Außenkante (X=46) anklicken
+      await page.getByTestId("stl-modus-ausrichten").click();
+      await page.getByTestId("stl-ausrichten-abstand").fill("2");
+      await expect(page.getByTestId("stl-ausrichten-buendig")).not.toBeChecked();
+      await page.mouse.click(bBox!.x + bBox!.width * 0.5, bBox!.y + bBox!.height * 0.72);
+      await expect(page.getByTestId("stl-ausrichten-ziel-info")).toContainText("Rechte Außenkante");
+      await page.getByTestId("stl-bereich-anwenden").click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("teil-mass")).toContainText("46 × 12 × 18 mm");
+
+      if (FREECAD) {
+        await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+        await page.getByTestId("weiter-export").click();
+        await expect(page.getByTestId("erzeugen")).toBeEnabled({ timeout: 15000 });
+        await page.getByTestId("erzeugen").click();
+        await expect(page.getByText(/Alle Teile sind erzeugt/i)).toBeVisible({ timeout: 90000 });
+        const stlHref = await page.getByRole("link", { name: "STL" }).first().getAttribute("href");
+        const stlResp = await page.request.get(stlHref!);
+        const stlBytes = await stlResp.body();
+        const triCount = stlBytes.readUInt32LE(80);
+        let stegMinX = Infinity, stegMaxX = -Infinity;
+        for (let i = 0; i < triCount; i++) {
+          const base = 84 + i * 50;
+          const zAvg = (stlBytes.readFloatLE(base + 20) + stlBytes.readFloatLE(base + 32) + stlBytes.readFloatLE(base + 44)) / 3;
+          if (zAvg > 5) {
+            for (let v = 0; v < 3; v++) {
+              const x = stlBytes.readFloatLE(base + 12 + v * 12);
+              if (x < stegMinX) stegMinX = x;
+              if (x > stegMaxX) stegMaxX = x;
+            }
+          }
+        }
+        // Steg (4 mm breit) mit 2 mm Abstand zur Außenkante X=46 -> X=[40..44]
+        expect(stegMinX).toBeCloseTo(40, 1);
+        expect(stegMaxX).toBeCloseTo(44, 1);
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

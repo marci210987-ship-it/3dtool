@@ -223,9 +223,19 @@ export function Zeichnen({
   const [stlBereichDelta, setStlBereichDelta] = useState(5);
   const [stlPraeziseModus, setStlPraeziseModus] = useState(false);
   const [stlErsterPunkt, setStlErsterPunkt] = useState<{ punkt: [number, number, number]; info?: StlKlickInfo } | null>(null);
-  const [stlUntermodus, setStlUntermodus] = useState<"auswaehlen" | "strecken" | "verschieben">("auswaehlen");
-  const [stlVerschiebenAchse, setStlVerschiebenAchse] = useState<StlAchse>("x");
-  const [stlVerschiebenDelta, setStlVerschiebenDelta] = useState(0);
+  const [stlUntermodus, setStlUntermodus] = useState<"auswaehlen" | "strecken" | "verschieben" | "ausrichten">("auswaehlen");
+  const [stlVerschiebenRichtung, setStlVerschiebenRichtung] = useState<"+x" | "-x" | "+y" | "-y" | "+z" | "-z">("+x");
+  const [stlVerschiebenAbstand, setStlVerschiebenAbstand] = useState(0);
+  const [stlAusrichtenBuendig, setStlAusrichtenBuendig] = useState(true);
+  const [stlAusrichtenAbstand, setStlAusrichtenAbstand] = useState(0);
+  const [stlAusrichtenZiel, setStlAusrichtenZiel] = useState<{
+    achse: StlAchse;
+    seite: "min" | "max";
+    koord: number;
+    p1: [number, number, number];
+    p2: [number, number, number];
+    label: string;
+  } | null>(null);
   const [stlBereichFehler, setStlBereichFehler] = useState<string | null>(null);
   const [stlAuswahlTris, setStlAuswahlTris] = useState<number[]>([]);
   const [stlFlaechenGruppen, setStlFlaechenGruppen] = useState<Array<{ tris: number[]; min: [number, number, number]; max: [number, number, number] }>>([]);
@@ -902,6 +912,18 @@ export function Zeichnen({
       setTeilUmbenennen(null);
       setMehrOffen(false);
       if (werkzeug !== "wahl") {
+        if (werkzeug === "stl_bereich") {
+          setStlBereichBox(null);
+          setStlAuswahlTris([]);
+          setStlFlaechenGruppen([]);
+          setStlPraeziseModus(false);
+          setStlErsterPunkt(null);
+          setStlMultiModus(false);
+          setStlAusrichtenZiel(null);
+          setStlBereichFehler(null);
+          setStlVerschiebenAbstand(0);
+          setStlUntermodus("auswaehlen");
+        }
         setWerkzeug("wahl");
         abbrechen();
       } else {
@@ -969,6 +991,27 @@ export function Zeichnen({
   const gridMaxX = Math.ceil((cam.x0 + cam.w) / 10) * 10;
   const gridMinY = Math.floor(cam.y0 / 10) * 10;
   const gridMaxY = Math.ceil((cam.y0 + cam.h) / 10) * 10;
+
+  useEffect(() => {
+    if (werkzeug !== "stl_bereich") return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setStlBereichBox(null);
+      setStlAuswahlTris([]);
+      setStlFlaechenGruppen([]);
+      setStlPraeziseModus(false);
+      setStlErsterPunkt(null);
+      setStlMultiModus(false);
+      setStlAusrichtenZiel(null);
+      setStlBereichFehler(null);
+      setStlVerschiebenAbstand(0);
+      setStlUntermodus("auswaehlen");
+      setWerkzeug("wahl");
+      abbrechen();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [werkzeug]);
 
   return (
     <div
@@ -1989,23 +2032,41 @@ export function Zeichnen({
                   }}
                   stlBereich={
                     werkzeug === "stl_bereich" && teil.mesh_stl && stlBereichBox
-                      ? {
-                          teilId: teil.id,
-                          box: stlBereichBox,
-                          richtung: stlBereichRichtung,
-                          deltaMm: stlUntermodus === "verschieben" ? stlVerschiebenDelta : stlBereichDelta,
-                          modus: stlUntermodus === "verschieben" ? "verschieben" : "strecken",
-                          verschiebenAchse: stlVerschiebenAchse,
-                        }
+                      ? (() => {
+                          if (stlUntermodus === "ausrichten" && stlAusrichtenZiel) {
+                            const zai = stlAusrichtenZiel.achse === "x" ? 0 : stlAusrichtenZiel.achse === "y" ? 1 : 2;
+                            const abst = stlAusrichtenBuendig ? 0 : Math.max(0, stlAusrichtenAbstand);
+                            const zielKoord = stlAusrichtenZiel.seite === "max" ? stlAusrichtenZiel.koord - abst : stlAusrichtenZiel.koord + abst;
+                            const aktKoord = stlAusrichtenZiel.seite === "max" ? stlBereichBox.max[zai] : stlBereichBox.min[zai];
+                            const versatz = bereinigen(zielKoord - aktKoord);
+                            return {
+                              teilId: teil.id,
+                              box: stlBereichBox,
+                              richtung: `${versatz >= 0 ? "+" : "-"}${stlAusrichtenZiel.achse}` as "+x" | "-x" | "+y" | "-y" | "+z" | "-z",
+                              deltaMm: Math.abs(versatz),
+                              modus: "ausrichten" as const,
+                              zielKante: { p1: stlAusrichtenZiel.p1, p2: stlAusrichtenZiel.p2 },
+                            };
+                          }
+                          return {
+                            teilId: teil.id,
+                            box: stlBereichBox,
+                            richtung: stlUntermodus === "verschieben" ? stlVerschiebenRichtung : stlBereichRichtung,
+                            deltaMm: stlUntermodus === "verschieben" ? Math.abs(stlVerschiebenAbstand) : stlBereichDelta,
+                            modus: stlUntermodus === "verschieben" ? ("verschieben" as const) : ("strecken" as const),
+                            zielKante: null,
+                          };
+                        })()
                       : null
                   }
                   stlBereichKlickAktiv={werkzeug === "stl_bereich" && Boolean(teil.mesh_stl)}
                   stlAuswahlTris={werkzeug === "stl_bereich" ? stlAuswahlTris : []}
                   stlStreckenAktiv={werkzeug === "stl_bereich" && stlUntermodus === "strecken"}
                   stlVerschiebenAktiv={werkzeug === "stl_bereich" && stlUntermodus === "verschieben"}
+                  stlPraeziseAktiv={werkzeug === "stl_bereich" && stlPraeziseModus}
                   onStlDeltaChange={(v) => {
                     setStlBereichFehler(null);
-                    if (stlUntermodus === "verschieben") setStlVerschiebenDelta(v);
+                    if (stlUntermodus === "verschieben") setStlVerschiebenAbstand(Math.max(0, Math.abs(v)));
                     else setStlBereichDelta(v);
                   }}
                   onStlBereichBoxChange={(b) => {
@@ -2019,6 +2080,62 @@ export function Zeichnen({
                     const maxB = bereinigen(mb[3] - mb[0]);
                     const maxT = bereinigen(mb[4] - mb[1]);
                     const maxH = bereinigen(mb[5] - mb[2]);
+
+                    // Im Ausrichten-Modus wählt ein Klick in 3D die Zielkante (nicht den Steg)
+                    if (stlUntermodus === "ausrichten" && !stlPraeziseModus && info) {
+                      const fb = info.flaechenBox ?? { min: [0, 0, 0] as [number, number, number], max: [maxB, maxT, maxH] as [number, number, number] };
+                      let zAchse: StlAchse = info.achse;
+                      let zSeite: "min" | "max" = info.vor > 0 ? "max" : "min";
+                      let zKoord = 0;
+                      let p1: [number, number, number] = [0, 0, maxH];
+                      let p2: [number, number, number] = [0, 0, maxH];
+                      if (info.achse === "z") {
+                        // Auf Ober-/Unterseite: nächstgelegene Außenkante der Fläche in X oder Y ermitteln
+                        const dMinX = Math.abs(lx - fb.min[0]);
+                        const dMaxX = Math.abs(fb.max[0] - lx);
+                        const dMinY = Math.abs(ly - fb.min[1]);
+                        const dMaxY = Math.abs(fb.max[1] - ly);
+                        const minD = Math.min(dMinX, dMaxX, dMinY, dMaxY);
+                        if (minD === dMinX) {
+                          zAchse = "x"; zSeite = "min"; zKoord = bereinigen(fb.min[0]);
+                          p1 = [zKoord, fb.min[1], lz]; p2 = [zKoord, fb.max[1], lz];
+                        } else if (minD === dMaxX) {
+                          zAchse = "x"; zSeite = "max"; zKoord = bereinigen(fb.max[0]);
+                          p1 = [zKoord, fb.min[1], lz]; p2 = [zKoord, fb.max[1], lz];
+                        } else if (minD === dMinY) {
+                          zAchse = "y"; zSeite = "min"; zKoord = bereinigen(fb.min[1]);
+                          p1 = [fb.min[0], zKoord, lz]; p2 = [fb.max[0], zKoord, lz];
+                        } else {
+                          zAchse = "y"; zSeite = "max"; zKoord = bereinigen(fb.max[1]);
+                          p1 = [fb.min[0], zKoord, lz]; p2 = [fb.max[0], zKoord, lz];
+                        }
+                      } else if (info.achse === "x") {
+                        zKoord = bereinigen(zSeite === "max" ? fb.max[0] : fb.min[0]);
+                        p1 = [zKoord, fb.min[1], fb.max[2]];
+                        p2 = [zKoord, fb.max[1], fb.max[2]];
+                      } else {
+                        zKoord = bereinigen(zSeite === "max" ? fb.max[1] : fb.min[1]);
+                        p1 = [fb.min[0], zKoord, fb.max[2]];
+                        p2 = [fb.max[0], zKoord, fb.max[2]];
+                      }
+                      const kantenName =
+                        zAchse === "x"
+                          ? zSeite === "max" ? "Rechte Außenkante" : "Linke Außenkante"
+                          : zAchse === "y"
+                            ? zSeite === "max" ? "Hintere Außenkante" : "Vordere Außenkante"
+                            : zSeite === "max" ? "Obere Kante" : "Untere Kante";
+                      setStlBereichFehler(null);
+                      setStlAusrichtenZiel({
+                        achse: zAchse,
+                        seite: zSeite,
+                        koord: zKoord,
+                        p1,
+                        p2,
+                        label: `${kantenName} (${zAchse.toUpperCase()} = ${zKoord} mm)`,
+                      });
+                      return;
+                    }
+
                     if (info) {
                       setStlBereichRichtung(`${info.vor < 0 ? "-" : "+"}${info.achse}` as typeof stlBereichRichtung);
                     }
@@ -2095,8 +2212,15 @@ export function Zeichnen({
                         ? [bereinigen(Math.max(0, fb.min[2])), bereinigen(Math.min(maxH, fb.max[2]))]
                         : [0, maxH];
 
-                    const neueTris = info?.triIndices ?? [];
+                    const neueTris = info?.stegTris ?? info?.triIndices ?? [];
                     const istMulti = Boolean(stlMultiModus || info?.multi);
+                    if (!istMulti && info?.stegBox) {
+                      setStlBereichFehler(null);
+                      setStlFlaechenGruppen([{ tris: neueTris, min: info.stegBox.min, max: info.stegBox.max }]);
+                      setStlAuswahlTris(neueTris);
+                      setStlBereichBox(info.stegBox);
+                      return;
+                    }
                     if (istMulti && neueTris.length > 0) {
                       const trefferSet = new Set(neueTris);
                       const existiert = stlFlaechenGruppen.some((g) => g.tris.some((t) => trefferSet.has(t)));
@@ -2200,14 +2324,47 @@ export function Zeichnen({
                 setStlPraeziseModus(false);
                 setStlErsterPunkt(null);
                 setStlMultiModus(false);
+                setStlAusrichtenZiel(null);
                 setStlBereichFehler(null);
-                setStlVerschiebenDelta(0);
+                setStlVerschiebenAbstand(0);
                 setStlUntermodus("auswaehlen");
                 setWerkzeug("wahl");
               };
               const istVerschieben = stlUntermodus === "verschieben";
-              const aktivDelta = istVerschieben ? stlVerschiebenDelta : stlBereichDelta;
-              const kuerzungZuGross = !istVerschieben && stlBereichDelta < 0 && -stlBereichDelta >= (stlBereichBox.max[ai] - stlBereichBox.min[ai]) - 0.2;
+              const istAusrichten = stlUntermodus === "ausrichten";
+              const verschiebenAchse = stlVerschiebenRichtung.slice(1) as StlAchse;
+              const verschiebenVor = stlVerschiebenRichtung.startsWith("-") ? -1 : 1;
+              const verschiebenSignDelta = verschiebenVor * Math.abs(stlVerschiebenAbstand);
+              const verschiebenText = {
+                "+x": "nach Rechts (+X)",
+                "-x": "nach Links (-X)",
+                "+y": "nach Hinten (+Y)",
+                "-y": "nach Vorne (-Y)",
+                "+z": "nach Oben (+Z)",
+                "-z": "nach Unten (-Z)",
+              }[stlVerschiebenRichtung];
+              const ausrichtenAbstandEff = stlAusrichtenBuendig ? 0 : Math.max(0, stlAusrichtenAbstand);
+              const ausrichtenVersatz = stlAusrichtenZiel
+                ? (() => {
+                    const zai = stlAusrichtenZiel.achse === "x" ? 0 : stlAusrichtenZiel.achse === "y" ? 1 : 2;
+                    const zielKoord =
+                      stlAusrichtenZiel.seite === "max"
+                        ? stlAusrichtenZiel.koord - ausrichtenAbstandEff
+                        : stlAusrichtenZiel.koord + ausrichtenAbstandEff;
+                    const aktKoord = stlAusrichtenZiel.seite === "max" ? stlBereichBox.max[zai] : stlBereichBox.min[zai];
+                    return bereinigen(zielKoord - aktKoord);
+                  })()
+                : 0;
+              const aktivDelta = istVerschieben
+                ? Math.abs(stlVerschiebenAbstand)
+                : istAusrichten
+                  ? Math.abs(ausrichtenVersatz)
+                  : stlBereichDelta;
+              const kuerzungZuGross =
+                !istVerschieben &&
+                !istAusrichten &&
+                stlBereichDelta < 0 &&
+                -stlBereichDelta >= (stlBereichBox.max[ai] - stlBereichBox.min[ai]) - 0.2;
               return (
                 <div className="prop-gruppe" data-testid="stl-bereich-panel">
                   <div className="baum-kopf-zeile" style={{ gridColumn: "1 / -1" }}>
@@ -2250,37 +2407,52 @@ export function Zeichnen({
                     >
                       3. Verschieben
                     </button>
+                    <button
+                      type="button"
+                      className={stlUntermodus === "ausrichten" ? "primaer" : undefined}
+                      data-testid="stl-modus-ausrichten"
+                      onClick={() => {
+                        setStlBereichFehler(null);
+                        setStlUntermodus("ausrichten");
+                      }}
+                    >
+                      4. Ausrichten
+                    </button>
                   </div>
                   <p className="leise" style={{ gridColumn: "1 / -1" }}>
                     {stlUntermodus === "auswaehlen"
-                      ? "Fläche in 3D anklicken. Mit „Flächen hinzufügen / entfernen“ (oder Strg+Klick) lässt sich die Auswahl korrigieren."
+                      ? "Steg oder Fläche in 3D anklicken. Mit „Flächen hinzufügen / entfernen“ (oder Strg+Klick) lässt sich die Auswahl korrigieren."
                       : istVerschieben
-                        ? "Achse und Verschiebeweg (mm) eingeben oder am grünen 3D-Pfeil ziehen. Abmessungen bleiben erhalten."
-                        : "Richtung und Millimeter eingeben oder am grünen 3D-Pfeil ziehen."}
+                        ? "Richtung (Links/Rechts/Oben/Unten/Vorne/Hinten) und positiven Abstand wählen oder am grünen 3D-Pfeil ziehen."
+                        : istAusrichten
+                          ? "Auf eine Außenkante oder Seitenwand im 3D-Modell klicken, um den Steg daran auszurichten."
+                          : "Richtung und Millimeter eingeben oder am grünen 3D-Pfeil ziehen."}
                   </p>
-                  <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
-                    <button
-                      type="button"
-                      className={stlMultiModus ? "primaer" : undefined}
-                      data-testid="stl-auswahl-multi"
-                      onClick={() => setStlMultiModus((m) => !m)}
-                    >
-                      {stlMultiModus ? "Flächen hinzufügen/entfernen: AN" : "Flächen hinzufügen / entfernen"}
-                    </button>
-                    {stlAuswahlTris.length > 0 && (
+                  {!istAusrichten && (
+                    <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
                       <button
                         type="button"
-                        data-testid="stl-auswahl-leeren"
-                        onClick={() => {
-                          setStlAuswahlTris([]);
-                          setStlFlaechenGruppen([]);
-                          setStlBereichFehler(null);
-                        }}
+                        className={stlMultiModus ? "primaer" : undefined}
+                        data-testid="stl-auswahl-multi"
+                        onClick={() => setStlMultiModus((m) => !m)}
                       >
-                        Auswahl leeren
+                        {stlMultiModus ? "Flächen hinzufügen/entfernen: AN" : "Flächen hinzufügen / entfernen"}
                       </button>
-                    )}
-                  </div>
+                      {stlAuswahlTris.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="stl-auswahl-leeren"
+                          onClick={() => {
+                            setStlAuswahlTris([]);
+                            setStlFlaechenGruppen([]);
+                            setStlBereichFehler(null);
+                          }}
+                        >
+                          Auswahl leeren
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {stlPraeziseModus && (
                     <p className="hinweis" data-testid="stl-bereich-punkt1-info" style={{ gridColumn: "1 / -1" }}>
                       {stlErsterPunkt
@@ -2291,29 +2463,64 @@ export function Zeichnen({
                   {istVerschieben ? (
                     <>
                       <label>
-                        Achse
+                        Richtung
                         <select
-                          data-testid="stl-verschieben-achse"
-                          value={stlVerschiebenAchse}
+                          data-testid="stl-verschieben-richtung"
+                          value={stlVerschiebenRichtung}
                           onChange={(e) => {
                             setStlBereichFehler(null);
-                            setStlVerschiebenAchse(e.target.value as StlAchse);
+                            setStlVerschiebenRichtung(e.target.value as typeof stlVerschiebenRichtung);
                           }}
                         >
-                          <option value="x">X-Achse (links / rechts)</option>
-                          <option value="y">Y-Achse (vorne / hinten)</option>
-                          <option value="z">Z-Achse (unten / oben)</option>
+                          <option value="-x">Links (-X)</option>
+                          <option value="+x">Rechts (+X)</option>
+                          <option value="-y">Vorne (-Y)</option>
+                          <option value="+y">Hinten (+Y)</option>
+                          <option value="-z">Unten (-Z)</option>
+                          <option value="+z">Oben (+Z)</option>
                         </select>
                       </label>
                       <Zahlfeld
-                        label="Verschiebeweg (mm)"
-                        wert={stlVerschiebenDelta}
+                        label="Abstand (mm)"
+                        wert={stlVerschiebenAbstand}
                         testid="stl-verschieben-delta"
                         onChange={(v) => {
                           setStlBereichFehler(null);
-                          setStlVerschiebenDelta(v);
+                          setStlVerschiebenAbstand(Math.max(0, v));
                         }}
                       />
+                    </>
+                  ) : istAusrichten ? (
+                    <>
+                      <label className="schalter" style={{ gridColumn: "1 / -1" }}>
+                        <input
+                          type="checkbox"
+                          data-testid="stl-ausrichten-buendig"
+                          checked={stlAusrichtenBuendig}
+                          onChange={(e) => {
+                            setStlBereichFehler(null);
+                            setStlAusrichtenBuendig(e.target.checked);
+                            if (e.target.checked) setStlAusrichtenAbstand(0);
+                          }}
+                        />
+                        <span>Bündig (0 mm Abstand)</span>
+                      </label>
+                      <Zahlfeld
+                        label="Abstand zur Kante (mm)"
+                        wert={stlAusrichtenBuendig ? 0 : stlAusrichtenAbstand}
+                        testid="stl-ausrichten-abstand"
+                        onChange={(v) => {
+                          setStlBereichFehler(null);
+                          const posV = Math.max(0, v);
+                          setStlAusrichtenAbstand(posV);
+                          setStlAusrichtenBuendig(posV === 0);
+                        }}
+                      />
+                      <p className="hinweis" data-testid="stl-ausrichten-ziel-info" style={{ gridColumn: "1 / -1" }}>
+                        {stlAusrichtenZiel
+                          ? `Zielkante: ${stlAusrichtenZiel.label} · Verschiebung ${ausrichtenVersatz >= 0 ? "+" : ""}${ausrichtenVersatz} mm`
+                          : "Noch keine Zielkante gewählt – klicke in 3D auf eine Außenwand oder Kante."}
+                      </p>
                     </>
                   ) : (
                     <>
@@ -2327,12 +2534,12 @@ export function Zeichnen({
                             setStlBereichRichtung(e.target.value as typeof stlBereichRichtung);
                           }}
                         >
-                          <option value="+x">+X (nach rechts)</option>
-                          <option value="-x">-X (nach links)</option>
-                          <option value="+y">+Y (nach hinten)</option>
-                          <option value="-y">-Y (nach vorne)</option>
-                          <option value="+z">+Z (nach oben)</option>
-                          <option value="-z">-Z (nach unten)</option>
+                          <option value="+x">Rechts (+X)</option>
+                          <option value="-x">Links (-X)</option>
+                          <option value="+y">Hinten (+Y)</option>
+                          <option value="-y">Vorne (-Y)</option>
+                          <option value="+z">Oben (+Z)</option>
+                          <option value="-z">Unten (-Z)</option>
                         </select>
                       </label>
                       <Zahlfeld
@@ -2357,12 +2564,19 @@ export function Zeichnen({
                     {stlAuswahlTris.length > 0 ? `${stlAuswahlTris.length} Dreiecke gewählt · ` : ""}
                     {istVerschieben ? (
                       <>
-                        Bereich wird um{" "}
-                        <strong>
-                          {stlVerschiebenDelta >= 0 ? `+${stlVerschiebenDelta}` : stlVerschiebenDelta} mm
-                        </strong>{" "}
-                        entlang {stlVerschiebenAchse.toUpperCase()} verschoben (Abmessungen bleiben unverändert, grün in 3D markiert).
+                        Bereich wird um <strong>{Math.abs(stlVerschiebenAbstand)} mm</strong> {verschiebenText} verschoben
+                        (Abmessungen bleiben unverändert, grün in 3D markiert).
                       </>
+                    ) : istAusrichten ? (
+                      stlAusrichtenZiel ? (
+                        <>
+                          Bereich wird an <strong>{stlAusrichtenZiel.label}</strong>{" "}
+                          {stlAusrichtenBuendig ? "bündig (0 mm)" : `mit ${ausrichtenAbstandEff} mm Abstand`} ausgerichtet
+                          (Verschiebung {ausrichtenVersatz >= 0 ? `+${ausrichtenVersatz}` : ausrichtenVersatz} mm, grün in 3D markiert).
+                        </>
+                      ) : (
+                        "Bitte Zielkante oder Außenfläche in 3D anklicken."
+                      )
                     ) : (
                       <>
                         {achse.toUpperCase()}-Bereich {stlBereichBox.min[ai]}–{stlBereichBox.max[ai]} mm wird um{" "}
@@ -2428,18 +2642,20 @@ export function Zeichnen({
                       type="button"
                       className="primaer"
                       data-testid="stl-bereich-anwenden"
-                      disabled={!aktivDelta || Math.abs(aktivDelta) < 0.1 || kuerzungZuGross}
+                      disabled={!aktivDelta || Math.abs(aktivDelta) < 0.1 || kuerzungZuGross || (istAusrichten && !stlAusrichtenZiel)}
                       onClick={() => {
                         if (!teil.mesh_stl || !stlBereichBox) return;
                         try {
-                          if (istVerschieben) {
+                          if (istVerschieben || (istAusrichten && stlAusrichtenZiel)) {
+                            const zielAchse = istAusrichten && stlAusrichtenZiel ? stlAusrichtenZiel.achse : verschiebenAchse;
+                            const zielDelta = istAusrichten ? ausrichtenVersatz : verschiebenSignDelta;
                             const { meshStl: neuStl, verschobenBasis } = stlBereichVerschieben(
                               teil.mesh_stl,
                               stlBereichBox,
-                              stlVerschiebenAchse,
-                              stlVerschiebenDelta,
+                              zielAchse,
+                              zielDelta,
                             );
-                            const vai = stlVerschiebenAchse === "x" ? 0 : stlVerschiebenAchse === "y" ? 1 : 2;
+                            const vai = zielAchse === "x" ? 0 : zielAchse === "y" ? 1 : 2;
                             aendereTeil((t) => ({
                               ...t,
                               x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
@@ -2450,10 +2666,11 @@ export function Zeichnen({
                             }));
                             const neuMin = [...stlBereichBox.min] as [number, number, number];
                             const neuMax = [...stlBereichBox.max] as [number, number, number];
-                            neuMin[vai] = bereinigen(neuMin[vai] + stlVerschiebenDelta - verschobenBasis[vai]);
-                            neuMax[vai] = bereinigen(neuMax[vai] + stlVerschiebenDelta - verschobenBasis[vai]);
+                            neuMin[vai] = bereinigen(neuMin[vai] + zielDelta - verschobenBasis[vai]);
+                            neuMax[vai] = bereinigen(neuMax[vai] + zielDelta - verschobenBasis[vai]);
                             setStlBereichBox({ min: neuMin, max: neuMax });
-                            setStlVerschiebenDelta(0);
+                            setStlVerschiebenAbstand(0);
+                            setStlAusrichtenZiel(null);
                             setStlBereichFehler(null);
                           } else {
                             const { meshStl: neuStl, verschobenBasis } = stlBereichStrecken(
