@@ -193,29 +193,54 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
     fehler.push("Die Kontur ist noch offen (Endpunkte verbinden, um ein Profil zu schließen).");
   }
 
-  // 4. Außenkontur (größte Fläche) vs. Innenkonturen bestimmen
-  let aussenPoly: Punkt[] | null = null;
-  const innenPoly: Punkt[][] = [];
-  if (polygone.length > 0) {
-    const sortiert = [...polygone].sort((a, b) => polyFlaeche(b) - polyFlaeche(a));
-    aussenPoly = sortiert[0];
-    for (let k = 1; k < sortiert.length; k++) {
-      if (punktInPoly(sortiert[k][0], aussenPoly)) innenPoly.push(sortiert[k]);
-      else innenPoly.push(sortiert[k]);
+  // 4. Einheitliche Verschachtelungslogik für Polygone und Kreise (Außen vs. Innen)
+  type Kontur =
+    | { art: "poly"; punkte: Punkt[]; flaeche: number }
+    | { art: "kreis"; cx: number; cy: number; r: number; flaeche: number };
+  const konturen: Kontur[] = [
+    ...polygone.map((p) => ({ art: "poly" as const, punkte: p, flaeche: polyFlaeche(p) })),
+    ...kreise.map((k) => ({ art: "kreis" as const, cx: k.cx, cy: k.cy, r: k.r, flaeche: Math.PI * k.r * k.r })),
+  ].sort((a, b) => b.flaeche - a.flaeche);
+
+  const konturEnthaelt = (aussen: Kontur, innen: Kontur): boolean => {
+    if (aussen.art === "poly" && innen.art === "poly") {
+      return innen.punkte.every((p) => punktInPoly(p, aussen.punkte));
     }
-  }
+    if (aussen.art === "poly" && innen.art === "kreis") {
+      return punktInPoly([innen.cx, innen.cy], aussen.punkte);
+    }
+    if (aussen.art === "kreis" && innen.art === "kreis") {
+      return dist(aussen.cx, aussen.cy, innen.cx, innen.cy) + innen.r <= aussen.r + 0.05;
+    }
+    if (aussen.art === "kreis" && innen.art === "poly") {
+      return innen.punkte.every((p) => dist(aussen.cx, aussen.cy, p[0], p[1]) <= aussen.r + 0.05);
+    }
+    return false;
+  };
+
+  const aussenPolys: Punkt[][] = [];
+  const innenPoly: Punkt[][] = [];
   const kreiseAussen: Array<{ cx: number; cy: number; r: number }> = [];
   const kreiseInnen: Array<{ cx: number; cy: number; r: number }> = [];
-  for (const kr of kreise) {
-    if (aussenPoly && punktInPoly([kr.cx, kr.cy], aussenPoly)) {
-      kreiseInnen.push(kr);
+
+  for (let i = 0; i < konturen.length; i++) {
+    let tiefe = 0;
+    for (let j = 0; j < i; j++) {
+      if (konturEnthaelt(konturen[j], konturen[i])) tiefe++;
+    }
+    const k = konturen[i];
+    const istInnen = tiefe % 2 === 1;
+    if (k.art === "poly") {
+      if (istInnen) innenPoly.push(k.punkte);
+      else aussenPolys.push(k.punkte);
     } else {
-      kreiseAussen.push(kr);
+      if (istInnen) kreiseInnen.push({ cx: k.cx, cy: k.cy, r: k.r });
+      else kreiseAussen.push({ cx: k.cx, cy: k.cy, r: k.r });
     }
   }
 
   return {
-    aussen: aussenPoly ? [aussenPoly] : null,
+    aussen: aussenPolys.length > 0 ? aussenPolys : null,
     innen: innenPoly,
     kreiseAussen,
     kreiseInnen,

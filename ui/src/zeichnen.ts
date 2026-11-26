@@ -1000,13 +1000,21 @@ export function booleschKombinieren(
       const dz = (t.z_mm ?? 0) - (basis.z_mm ?? 0);
       const relWinkel = bereinigen((t.drehung ?? 0) - (basis.drehung ?? 0));
       for (const f of t.formen) {
+        if (f.aktiv === false) continue;
+        const warLoch = Boolean(f.loch || f.operation === "abziehen");
+        if (op === "abziehen" && warLoch) {
+          // Ein Loch im Schneidkörper schneidet nichts zusätzlich aus dem Grundkörper heraus
+          continue;
+        }
         const verschoben = formVerschieben3D(f, dx, dy, dz);
         const mitHoehe = { ...verschoben, h_mm: verschoben.h_mm ?? t.hoehe_mm } as Form;
         const mitDrehung =
           Math.abs(relWinkel) > 1e-6 && mitHoehe.typ === "rechteck"
             ? { ...mitHoehe, winkel: bereinigen((mitHoehe.winkel ?? 0) + relWinkel) }
             : mitHoehe;
-        importierteFormen.push({ ...mitDrehung, fid: crypto.randomUUID(), operation: op, loch: op === "abziehen" });
+        const zielOp: BoolOperation = op === "vereinigen" ? (warLoch ? "abziehen" : "vereinigen") : op;
+        const zielLoch = zielOp === "abziehen";
+        importierteFormen.push({ ...mitDrehung, fid: crypto.randomUUID(), operation: zielOp, loch: zielLoch });
       }
     }
     const entfernte = new Set(andere.map((t) => t.id));

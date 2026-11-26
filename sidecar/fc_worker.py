@@ -555,18 +555,23 @@ def _eigen_shape(params: dict):
     plus = _form_kanten(plus, params["Formen"], hoehe_gesamt, boden)
     plus = _kante_bearbeiten(plus, True, int(params.get("KanteObenArt") or 0), float(params.get("KanteObenMm") or 0.0), "Obere Kante")
     plus = _kante_bearbeiten(plus, False, 1, float(params.get("KanteUntenMm") or 0.0), "Untere Fase")
-    box = _genaue_bbox(plus)
     hat_seiten = False
     for seitenloch in params.get("Seitenloecher") or []:
         if seitenloch.get("aktiv") is False:
             continue
         hat_seiten = True
+        box = _genaue_bbox(plus)
         wk = _seitenloch_werkzeug(seitenloch, box)
+        vol_vorher = float(plus.Volume)
         if seitenloch.get("operation") == "aufbauen":
             plus = plus.fuse(wk)
         else:
             plus = plus.cut(wk)
-    if hat_seiten:
+            if abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                raise ValueError(
+                    "Flächen-Operation (%s): Ausschnitt trifft keine gültige Fläche am aktuellen Körper."
+                    % (seitenloch.get("seite") or "Seite")
+                )
         if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
             raise ValueError("Die Flächen-Operation ergibt keinen gültigen Volumenkörper.")
         if not plus.isValid():
