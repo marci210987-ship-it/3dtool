@@ -439,4 +439,17 @@ describe("Tragende Fläche genau bestimmen", () => {
     const mitAbstand = bauteileAusrichten(basis, ziel, "abstand_x", 5);
     expect(teilWeltBox(mitAbstand)?.[0]).toBe(95);
   });
+
+  it("setzt 3D-Maße (inkl. Höhe und Ellipse) sicher und lehnt ungültige Werte ab", () => {
+    const q: Form = { typ: "rechteck", x: 0, y: 0, b: 40, t: 25, h_mm: 10, loch: false };
+    expect(masseSetzen(q, "b", "55,5")).toMatchObject({ b: 55.5, t: 25 });
+    expect(masseSetzen(q, "h", "14.2")).toMatchObject({ h_mm: 14.2 });
+    expect(masseSetzen(q, "b", "-5")).toBeNull();
+    expect(masseSetzen(q, "h", "0")).toBeNull();
+    expect(masseSetzen(q, "b", "abc")).toBeNull();
+
+    const el: Form = { typ: "ellipse", x: 20, y: 10, rx: 20, ry: 10, loch: false };
+    expect(masseSetzen(el, "b", "60")).toMatchObject({ rx: 30 });
+    expect(masseSetzen(el, "t", "30")).toMatchObject({ ry: 15 });
+  });
 });

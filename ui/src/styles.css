@@ -1152,3 +1152,51 @@ input.eingabe-ungueltig {
   .viewcube-svg { width: 84px; height: 84px; }
   .overlay-oben-links { max-width: calc(100% - 104px); }
 }
+
+.dim3d-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+
+.dim3d-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: rgba(15, 23, 42, 0.86);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  padding: 0.16rem 0.42rem;
+  font-size: 0.78rem;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(4px);
+  white-space: nowrap;
+}
+
+.dim3d-pill button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dim3d-pill button:hover {
+  color: #38bdf8;
+  background: transparent;
+}
+
+.dim3d-pill input {
+  width: 4.5rem;
+  padding: 0.1rem 0.25rem;
+  font-size: 0.78rem;
+  border-radius: 4px;
+}

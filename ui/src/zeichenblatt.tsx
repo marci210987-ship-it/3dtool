@@ -2067,6 +2067,13 @@ export function Zeichnen({
                   onFormDrehen={(idx, dGrad) => {
                     formen(teil.formen.map((f, i) => (i === idx ? formDrehen(f, dGrad) : f)));
                   }}
+                  onFormMasse={(idx, feld, text) => {
+                    const f = teil.formen[idx];
+                    const neu = f ? masseSetzen(f, feld, text) : null;
+                    if (!neu) return false;
+                    formen(teil.formen.map((x, i) => (i === idx ? neu : x)));
+                    return true;
+                  }}
                   onFlaecheKlick={(flaeche, punkt) => {
                     if (werkzeug !== "bohrung" || flaeche === "unten") return;
                     setBohrVorgabe({ flaeche, x: punkt[0], y: punkt[1], z: punkt[2], key: Date.now() });

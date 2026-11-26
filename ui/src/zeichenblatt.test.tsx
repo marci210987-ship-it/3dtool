@@ -419,3 +419,76 @@ describe("Phase 3 Schritt 2: Zwei Bauteile ausrichten mit Undo/Redo", () => {
     expect((screen.getByTestId("teil-z") as HTMLInputElement).value).toBe("10");
   });
 });
+
+describe("Phase 4A: Direkte Maßeingabe im 3D-Modell", () => {
+  it("zeigt Breite, Tiefe und Höhe für Quader, erlaubt Dezimal-Edit mit Enter/Escape/Validierung und Undo/Redo", async () => {
+    const benutzer = userEvent.setup();
+    const quader: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck", fid: "q1", x: 0, y: 0, b: 40, t: 25, h_mm: 10, loch: false }],
+    };
+    render(<Huelle start={[quader]} />);
+
+    expect(screen.getByTestId("dim3d-breite").textContent).toContain("40 mm");
+    expect(screen.getByTestId("dim3d-tiefe").textContent).toContain("25 mm");
+    expect(screen.getByTestId("dim3d-hoehe").textContent).toContain("10 mm");
+
+    // Ungültige Eingabe bleibt gesperrt
+    await benutzer.click(screen.getByTestId("dim3d-breite"));
+    const eingabe = screen.getByTestId("dim3d-eingabe") as HTMLInputElement;
+    await benutzer.clear(eingabe);
+    await benutzer.type(eingabe, "-5{Enter}");
+    expect(eingabe.getAttribute("aria-invalid")).toBe("true");
+
+    // Escape verwirft
+    await benutzer.keyboard("{Escape}");
+    expect(screen.getByTestId("dim3d-breite").textContent).toContain("40 mm");
+
+    // Gültige Dezimalzahl mit Komma + Enter
+    await benutzer.click(screen.getByTestId("dim3d-breite"));
+    const eingabe2 = screen.getByTestId("dim3d-eingabe") as HTMLInputElement;
+    await benutzer.clear(eingabe2);
+    await benutzer.type(eingabe2, "55,5{Enter}");
+    expect(screen.getByTestId("dim3d-breite").textContent).toContain("55,5 mm");
+    expect(screen.getByTestId("teil-mass").textContent).toContain("55.5 × 25 × 10 mm");
+
+    // Undo / Redo in einem Schritt
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect(screen.getByTestId("dim3d-breite").textContent).toContain("40 mm");
+    await benutzer.click(screen.getByTestId("wiederholen"));
+    expect(screen.getByTestId("dim3d-breite").textContent).toContain("55,5 mm");
+  });
+
+  it("zeigt für Zylinder Durchmesser und Höhe sowie für STL-Modelle nur schreibgeschützte Außenmaße", async () => {
+    const benutzer = userEvent.setup();
+    const zyl: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 12,
+      formen: [{ typ: "kreis", fid: "z1", x: 15, y: 15, r: 15, h_mm: 12, loch: false }],
+    };
+    render(<Huelle start={[zyl]} />);
+    expect(screen.getByTestId("dim3d-durchmesser").textContent).toContain("30 mm");
+    expect(screen.getByTestId("dim3d-hoehe").textContent).toContain("12 mm");
+
+    await benutzer.click(screen.getByTestId("dim3d-durchmesser"));
+    const ein = screen.getByTestId("dim3d-eingabe");
+    await benutzer.clear(ein);
+    await benutzer.type(ein, "42{Enter}");
+    expect(screen.getByTestId("dim3d-durchmesser").textContent).toContain("42 mm");
+
+    cleanup();
+    const stlTeil: Eigenteil = {
+      ...neuesTeil([]),
+      mesh_stl: {
+        stl_b64: "",
+        dateiname: "test.stl",
+        bbox_mm: [0, 0, 0, 50, 30, 15],
+        dreiecke: 12,
+      },
+    };
+    render(<Huelle start={[stlTeil]} />);
+    expect(screen.getByTestId("dim3d-stl-info").textContent).toContain("50 × 30 × 15 mm");
+    expect(screen.queryByTestId("dim3d-breite")).toBeNull();
+  });
+});

@@ -378,7 +378,7 @@ export interface Massangabe {
   feld?: MassFeld;
 }
 
-export type MassFeld = "b" | "t" | "d";
+export type MassFeld = "b" | "t" | "d" | "h";
 
 /** Zahl für die Anzeige: deutsch, höchstens eine Nachkommastelle, ohne ",0". */
 export function zahlText(wert: number): string {
@@ -1013,10 +1013,14 @@ export function masswertText(form: Form, feld: MassFeld): string {
   return "";
 }
 
-/** Setzt ein Maß (Breite, Tiefe oder Durchmesser). Liefert null, wenn der Wert ungültig oder zu klein ist. */
+/** Setzt ein Maß (Breite, Tiefe, Durchmesser oder Höhe). Liefert null, wenn der Wert ungültig oder zu klein ist. */
 export function masseSetzen(form: Form, feld: MassFeld, text: string): Form | null {
   const wert = Number(text.trim().replace(",", "."));
-  if (text.trim() === "" || !Number.isFinite(wert) || wert < MIN_MM) return null;
+  if (text.trim() === "" || !Number.isFinite(wert) || wert < MIN_MM || wert > 500) return null;
+  if (feld === "h") {
+    if (form.typ === "kugel") return null;
+    return { ...form, h_mm: bereinigen(wert) };
+  }
   if (form.typ === "rechteck" && (feld === "b" || feld === "t")) {
     const neu = bereinigen(wert);
     // Eckenradius darf nicht größer werden als die halbe kürzere Seite
@@ -1024,6 +1028,10 @@ export function masseSetzen(form: Form, feld: MassFeld, text: string): Form | nu
     const t = feld === "t" ? neu : form.t;
     const radius = form.radius ? Math.min(form.radius, bereinigen(Math.min(b, t) / 2)) : form.radius;
     return { ...form, b, t, ...(form.radius !== undefined ? { radius } : {}) };
+  }
+  if (form.typ === "ellipse" && (feld === "b" || feld === "t")) {
+    const rNeu = bereinigen(wert / 2);
+    return feld === "b" ? { ...form, rx: rNeu } : { ...form, ry: rNeu };
   }
   if (form.typ === "kreis" && feld === "d") return { ...form, r: bereinigen(wert / 2) };
   if (form.typ === "kugel" && feld === "d") return { ...form, r: bereinigen(wert / 2) };

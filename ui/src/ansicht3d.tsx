@@ -7,7 +7,7 @@ import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
-import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, meshStlBox, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, meshStlBox, MIN_MM, type Eigenteil, type Form, type MassFeld } from "./zeichnen";
 
 export interface Netz {
   teil: string;
@@ -393,6 +393,7 @@ export function Ansicht3D({
   onFormWaehlen,
   onFormVerschieben,
   onFormDrehen,
+  onFormMasse,
   onFlaecheKlick,
   onKanteKlick,
   bohrVorschau,
@@ -428,6 +429,7 @@ export function Ansicht3D({
   onFormWaehlen?: (index: number | null) => void;
   onFormVerschieben?: (index: number, dx: number, dy: number, dz: number) => void;
   onFormDrehen?: (index: number, deltaGrad: number) => void;
+  onFormMasse?: (index: number, feld: MassFeld, text: string) => boolean;
   onFlaecheKlick?: (flaeche: Flaeche3D, punkt: Vek) => void;
   onKanteKlick?: (lage: "oben" | "unten") => void;
   bohrVorschau?: BohrVorschau3D | null;
@@ -626,7 +628,10 @@ export function Ansicht3D({
     transformHelper.visible = false;
     transformControls.enabled = false;
     scene.add(transformHelper);
-    const zeichnen = () => renderer.render(scene, camera);
+    const zeichnen = () => {
+      renderer.render(scene, camera);
+      dim3dSyncRef.current?.();
+    };
     controls.addEventListener("change", zeichnen);
     transformControls.addEventListener("change", zeichnen);
 
@@ -1893,11 +1898,172 @@ export function Ansicht3D({
     netze.length === 0 &&
     (teile ?? []).some((t) => Boolean(t.mesh_stl) && t.sichtbar !== false);
 
+  const dim3dPillRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const dim3dSyncRef = useRef<(() => void) | null>(null);
+  const [dimEdit, setDimEdit] = useState<{ feld: MassFeld; formIndex: number; text: string; fehler: boolean } | null>(null);
+
+  const dim3dDaten = useMemo(() => {
+    if (stlBereichKlickAktiv || messModus || kanteModus) return null;
+    if ((auswahlZiele?.length ?? 0) > 1) return null;
+    const aktivTeil = teile?.find((t) => t.id === aktivTeilId) ?? teile?.[0] ?? null;
+    if (aktivTeil?.mesh_stl) {
+      const mb = meshStlBox(aktivTeil);
+      if (!mb) return null;
+      const b = bereinigen(mb[3] - mb[0]);
+      const t = bereinigen(mb[4] - mb[1]);
+      const h = bereinigen(mb[5] - mb[2]);
+      return { stlText: `${b} × ${t} × ${h} mm`, eintraege: [] as Array<{ feld: MassFeld; label: string; wert: number; testid: string; anker: [number, number, number] }>, formIndex: -1 };
+    }
+    const zielFormen = aktivTeil?.formen ?? formen ?? [];
+    const formIndex =
+      auswahl !== null && zielFormen[auswahl]
+        ? auswahl
+        : zielFormen.filter((f) => !f.loch).length === 1
+          ? zielFormen.findIndex((f) => !f.loch)
+          : -1;
+    if (formIndex < 0) return null;
+    const f = zielFormen[formIndex];
+    if (!f || f.loch) return null;
+    const [fx0, fy0, fx1, fy1] = formBox(f);
+    const gx = aktivTeil?.x_mm ?? 0;
+    const gy = aktivTeil?.y_mm ?? 0;
+    const gz = aktivTeil?.z_mm ?? 0;
+    const z0 = gz + (f.z_mm ?? 0);
+    const h = f.h_mm ?? aktivTeil?.hoehe_mm ?? teilHoehe;
+    const z1 = z0 + h;
+    const x0 = gx + fx0;
+    const x1 = gx + fx1;
+    const y0 = gy + fy0;
+    const y1 = gy + fy1;
+    const eintraege: Array<{ feld: MassFeld; label: string; wert: number; testid: string; anker: [number, number, number] }> = [];
+    if (f.typ === "rechteck") {
+      eintraege.push(
+        { feld: "b", label: "Breite", wert: f.b, testid: "dim3d-breite", anker: [(x0 + x1) / 2, y0, z0] },
+        { feld: "t", label: "Tiefe", wert: f.t, testid: "dim3d-tiefe", anker: [x1, (y0 + y1) / 2, z0] },
+        { feld: "h", label: "Höhe", wert: h, testid: "dim3d-hoehe", anker: [x1, y0, (z0 + z1) / 2] },
+      );
+    } else if (f.typ === "kreis") {
+      eintraege.push(
+        { feld: "d", label: "Ø", wert: bereinigen(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] },
+        { feld: "h", label: "Höhe", wert: h, testid: "dim3d-hoehe", anker: [x1, y0, (z0 + z1) / 2] },
+      );
+    } else if (f.typ === "kugel") {
+      eintraege.push({ feld: "d", label: "Ø", wert: bereinigen(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] });
+    } else if (f.typ === "ellipse") {
+      eintraege.push(
+        { feld: "b", label: "Breite", wert: bereinigen(f.rx * 2), testid: "dim3d-breite", anker: [(x0 + x1) / 2, y0, z0] },
+        { feld: "t", label: "Tiefe", wert: bereinigen(f.ry * 2), testid: "dim3d-tiefe", anker: [x1, (y0 + y1) / 2, z0] },
+        { feld: "h", label: "Höhe", wert: h, testid: "dim3d-hoehe", anker: [x1, y0, (z0 + z1) / 2] },
+      );
+    }
+    if (eintraege.length === 0) return null;
+    return { stlText: null as string | null, eintraege, formIndex };
+  }, [stlBereichKlickAktiv, messModus, kanteModus, auswahlZiele, teile, aktivTeilId, formen, auswahl, teilHoehe]);
+
+  useEffect(() => {
+    setDimEdit(null);
+  }, [aktivTeilId, auswahl]);
+
+  useEffect(() => {
+    dim3dSyncRef.current = () => {
+      const s = szene.current;
+      const el = host.current;
+      if (!s || !el || !dim3dDaten || dim3dDaten.eintraege.length === 0) return;
+      const b = el.clientWidth;
+      const h = el.clientHeight;
+      if (b < 40 || h < 40) return;
+      dim3dDaten.eintraege.forEach((e, idx) => {
+        const node = dim3dPillRefs.current[e.feld];
+        if (!node) return;
+        const v = new THREE.Vector3(e.anker[0], e.anker[2], -e.anker[1]);
+        v.project(s.camera);
+        let px = (v.x * 0.5 + 0.5) * b;
+        let py = (-v.y * 0.5 + 0.5) * h + idx * 2;
+        if (!Number.isFinite(px) || !Number.isFinite(py) || v.z > 1) {
+          px = 14;
+          py = 48 + idx * 32;
+        }
+        const cx = Math.max(12, Math.min(b - 132, Math.round(px - 36)));
+        const cy = Math.max(44, Math.min(h - 48, Math.round(py - 12)));
+        node.style.transform = `translate(${cx}px, ${cy}px)`;
+      });
+    };
+    dim3dSyncRef.current();
+  }, [dim3dDaten]);
+
   return (
     <div className="ansicht3d" data-testid="ansicht3d">
       <div className="buehne-wrap">
         {keinWebGL && <p className="hinweis">Diese Oberfläche kann kein WebGL darstellen. Die 3D-Ansicht ist nicht verfügbar.</p>}
         <div ref={host} className="buehne" style={{ opacity: status === "rechnet" ? 0.75 : 1 }} data-testid="ansicht3d-buehne" />
+        {dim3dDaten && (
+          <div className="dim3d-overlay" data-testid="dim3d-overlay">
+            {dim3dDaten.stlText ? (
+              <div className="dim3d-pill" data-testid="dim3d-stl-info" style={{ transform: "translate(12px, 44px)" }}>
+                <span>STL: {dim3dDaten.stlText} · Zum Verändern STL-Werkzeuge nutzen</span>
+              </div>
+            ) : (
+              dim3dDaten.eintraege.map((e, idx) => {
+                const aktivEdit = dimEdit && dimEdit.feld === e.feld && dimEdit.formIndex === dim3dDaten.formIndex;
+                return (
+                  <div
+                    key={e.feld}
+                    ref={(node) => { dim3dPillRefs.current[e.feld] = node; }}
+                    className="dim3d-pill"
+                    style={{ transform: `translate(14px, ${48 + idx * 32}px)` }}
+                    onPointerDown={(ev) => ev.stopPropagation()}
+                    onMouseDown={(ev) => ev.stopPropagation()}
+                    onWheel={(ev) => ev.stopPropagation()}
+                  >
+                    {aktivEdit ? (
+                      <>
+                        <span>{e.label}:</span>
+                        <input
+                          data-testid="dim3d-eingabe"
+                          className={dimEdit.fehler ? "eingabe-ungueltig" : undefined}
+                          aria-invalid={dimEdit.fehler || undefined}
+                          aria-label={`${e.label} in mm`}
+                          autoFocus
+                          inputMode="decimal"
+                          value={dimEdit.text}
+                          onFocus={(ev) => ev.currentTarget.select()}
+                          onChange={(ev) => {
+                            const txt = ev.target.value;
+                            const z = Number(txt.trim().replace(",", "."));
+                            const ungueltig = txt.trim() !== "" && (!Number.isFinite(z) || z < MIN_MM || z > 500);
+                            setDimEdit({ ...dimEdit, text: txt, fehler: ungueltig });
+                          }}
+                          onKeyDown={(ev) => {
+                            if (ev.key === "Escape") {
+                              ev.stopPropagation();
+                              setDimEdit(null);
+                            } else if (ev.key === "Enter") {
+                              ev.stopPropagation();
+                              const ok = onFormMasse?.(dim3dDaten.formIndex, e.feld, dimEdit.text) ?? false;
+                              if (ok) setDimEdit(null);
+                              else setDimEdit({ ...dimEdit, fehler: true });
+                            }
+                          }}
+                          onBlur={() => setDimEdit(null)}
+                        />
+                        <span>mm</span>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={e.testid}
+                        title={`${e.label} direkt in 3D ändern`}
+                        onClick={() => setDimEdit({ feld: e.feld, formIndex: dim3dDaten.formIndex, text: String(e.wert).replace(".", ","), fehler: false })}
+                      >
+                        {e.label}: {String(e.wert).replace(".", ",")} mm
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
         <div className="overlay-oben-links">
           <span className="overlay-badge" title={nurStlVorschauAktiv ? "FreeCAD-Vorschau nicht aktiv – direkte 3D-STL-Ansicht wird verwendet" : undefined}>
             {titel} · <span data-testid="ansicht3d-status">{status === "rechnet" ? "rechnet …" : status === "fertig" ? "aktuell" : nurStlVorschauAktiv ? "STL-Vorschau" : status === "fehler" ? "nicht möglich" : "leer"}</span>
