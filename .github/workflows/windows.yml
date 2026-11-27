@@ -148,4 +148,39 @@ jobs:
           $dienst = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.ExecutablePath -like "$installordner\python\*" }
           if (-not $dienst) { throw "Der Dienst läuft nicht mit dem mitgelieferten Python" }
           Write-Host "Dienst läuft mit $($dienst.ExecutablePath)"
-          Stop-Process -Id $prozess.Id -Force -ErrorAction SilentlyContinue
+          # Echtes Fensterschließen (WM_CLOSE, wie Klick auf X / Alt+F4), Sidecar-Beenden und Neustart prüfen
+          $prozess.Refresh()
+          if ($prozess.MainWindowHandle -eq 0) {
+            for ($w = 0; $w -lt 20; $w++) {
+              Start-Sleep -Milliseconds 250
+              $prozess.Refresh()
+              if ($prozess.MainWindowHandle -ne 0) { break }
+            }
+          }
+          if ($prozess.MainWindowHandle -eq 0) { throw "Kein Hauptfenster-Handle gefunden" }
+          if (-not $prozess.CloseMainWindow()) { throw "CloseMainWindow() konnte WM_CLOSE nicht senden" }
+          if (-not $prozess.WaitForExit(15000)) {
+            Stop-Process -Id $prozess.Id -Force -ErrorAction SilentlyContinue
+            throw "cad-studio.exe hat sich nach WM_CLOSE nicht innerhalb von 15s beendet"
+          }
+          Write-Host "cad-studio.exe wurde sauber per WM_CLOSE beendet (ExitCode $($prozess.ExitCode))"
+          Start-Sleep -Seconds 1
+          $restPython = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.ExecutablePath -like "$installordner\python\*" }
+          if ($restPython) { throw "Nach dem Schließen läuft noch ein eingebetteter Python-Prozess: $($restPython.ProcessId)" }
+          Write-Host "Eingebetteter Python-Sidecar wurde vollständig beendet"
+
+          # Erneuter Programmstart nach dem Schließen
+          $prozess2 = Start-Process -FilePath $exe.FullName -PassThru
+          $antwort2 = $null
+          for ($i = 0; $i -lt 60; $i++) {
+            try { $antwort2 = Invoke-RestMethod "http://127.0.0.1:47321/health" -TimeoutSec 2; if ($antwort2.ok) { break } } catch { }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $antwort2 -or -not $antwort2.ok) { throw "Der Dienst antwortet nach Neustart nicht auf /health" }
+          Write-Host "Neustart erfolgreich, Dienst antwortet wieder"
+          $prozess2.Refresh()
+          if ($prozess2.MainWindowHandle -ne 0) {
+            $null = $prozess2.CloseMainWindow()
+            $null = $prozess2.WaitForExit(10000)
+          }
+          if (-not $prozess2.HasExited) { Stop-Process -Id $prozess2.Id -Force -ErrorAction SilentlyContinue }
