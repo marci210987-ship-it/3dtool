@@ -53,6 +53,7 @@ class Eigenteil:
     bedingungen: list = field(default_factory=list)
     skizzen: list = field(default_factory=list)
     kanten_ops: list = field(default_factory=list)
+    auswertung_modus: str = ""
 
     @staticmethod
     def from_dict(data: dict) -> "Eigenteil":
@@ -80,6 +81,7 @@ def eigen_params(teil: "Eigenteil") -> dict:
         "KanteUntenMm": float(teil.kante_unten_mm),
         "Seitenloecher": teil.seitenloecher,
         "KantenOps": teil.kanten_ops,
+        "AuswertungModus": teil.auswertung_modus or "legacy_global_cut",
         "Profil": teil.profil,
         "DrehX": float(teil.dreh_x_mm),
         "DrehY": float(teil.dreh_y_mm),

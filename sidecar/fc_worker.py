@@ -488,43 +488,60 @@ def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     return shape
 
 
-def _eigen_shape(params: dict):
-    """Extrudiert die gezeichneten Formen. Löcher schneiden ab der Bodenhöhe."""
-    import FreeCAD as App
-    import Part
-
-    hoehe = float(params["Hoehe"])
-    boden = float(params.get("Boden") or 0.0)
-    # Oberkante des Materials wie eigenteil_hoehe: die Standardhöhe zählt nur, wenn nichts anderes Material hinzufügt
-    hoehe_gesamt = 0.0
-    for f in params["Formen"]:
-        if not f.get("loch"):
-            z_f = float(f.get("z_mm") or 0.0)
-            if f.get("typ") == "kugel" and f.get("h_mm") in (None, ""):
-                h_f = 2.0 * float(f.get("r") or 0.0)
+def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: float, chronologisch: bool, plus_start=None):
+    """Wertet eine Formenliste entweder im Altprojekt-Modus (erst Vereinigen, dann Abziehen) oder chronologisch aus."""
+    plus = plus_start
+    if not chronologisch:
+        minus = []
+        schnitt = []
+        for form in formen:
+            if form.get("aktiv") is False:
+                continue
+            schraege = float(form.get("schraege_mm") or 0.0)
+            op = form.get("operation") or ("abziehen" if form.get("loch") else "vereinigen")
+            if op == "abziehen" or form.get("loch"):
+                z0 = float(form["z_mm"]) if form.get("z_mm") not in (None, "") else boden
+                standard = form.get("h_mm") in (None, "")
+                h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
+                if standard and schraege:
+                    schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
+                minus.append(_form_koerper(form, z0, h0, schraege))
+                minus.extend(_senk_werkzeuge(form, hoehe_gesamt))
+            elif op == "schnittmenge":
+                z0 = float(form.get("z_mm") or 0.0)
+                if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
+                    h0 = 2.0 * float(form.get("r") or 0.0)
+                else:
+                    h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
+                schnitt.append(_form_koerper(form, z0, h0, schraege))
             else:
-                h_f = float(f["h_mm"]) if f.get("h_mm") not in (None, "") else hoehe - z_f
-            k_f = float(f.get("keil_mm") or 0.0) if f["typ"] == "rechteck" else 0.0
-            hoehe_gesamt = max(hoehe_gesamt, z_f + h_f + max(0.0, k_f))
-    for _r, z_p in params.get("Profil") or []:
-        hoehe_gesamt = max(hoehe_gesamt, float(z_p))
-    if hoehe_gesamt <= 0:
-        hoehe_gesamt = hoehe
-    plus = _profil_koerper(params) if params.get("Profil") else None
+                z0 = float(form.get("z_mm") or 0.0)
+                if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
+                    h0 = 2.0 * float(form.get("r") or 0.0)
+                else:
+                    h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
+                koerper = _form_koerper(form, z0, h0, schraege)
+                plus = koerper if plus is None else plus.fuse(koerper)
+        if plus is None:
+            return None
+        for s in schnitt:
+            plus = plus.common(s)
+        for loch in minus:
+            plus = plus.cut(loch)
+        return plus
+
     nachlauf_minus = []
     nachlauf_schnitt = []
-    for form in params["Formen"]:
+    for form in formen:
         if form.get("aktiv") is False:
             continue
         schraege = float(form.get("schraege_mm") or 0.0)
         op = form.get("operation") or ("abziehen" if form.get("loch") else "vereinigen")
         if op == "abziehen" or form.get("loch"):
-            # Loch: Standard ab Boden bis über die Oberkante, mit z_mm/h_mm auch als Tasche an beliebiger Höhe
             z0 = float(form["z_mm"]) if form.get("z_mm") not in (None, "") else boden
             standard = form.get("h_mm") in (None, "")
             h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
             if standard and schraege:
-                # Die Aufweitung gilt bis zur Oberkante; das Werkzeug ragt 1 mm darüber hinaus
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
             werkzeuge = [_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt)
             if plus is None:
@@ -559,8 +576,60 @@ def _eigen_shape(params: dict):
                 for loch in nachlauf_minus:
                     plus = plus.cut(loch)
                 nachlauf_minus.clear()
+    return plus
+
+
+def _eigen_shape(params: dict):
+    """Extrudiert die gezeichneten Formen inkl. eigenständiger boolescher Körpergruppen."""
+    hoehe = float(params["Hoehe"])
+    boden = float(params.get("Boden") or 0.0)
+    chronologisch = params.get("AuswertungModus") == "chronologisch"
+    # Oberkante des Materials wie eigenteil_hoehe: die Standardhöhe zählt nur, wenn nichts anderes Material hinzufügt
+    hoehe_gesamt = 0.0
+    for f in params["Formen"]:
+        if not f.get("loch"):
+            z_f = float(f.get("z_mm") or 0.0)
+            if f.get("typ") == "kugel" and f.get("h_mm") in (None, ""):
+                h_f = 2.0 * float(f.get("r") or 0.0)
+            else:
+                h_f = float(f["h_mm"]) if f.get("h_mm") not in (None, "") else hoehe - z_f
+            k_f = float(f.get("keil_mm") or 0.0) if f["typ"] == "rechteck" else 0.0
+            hoehe_gesamt = max(hoehe_gesamt, z_f + h_f + max(0.0, k_f))
+    for _r, z_p in params.get("Profil") or []:
+        hoehe_gesamt = max(hoehe_gesamt, float(z_p))
+    if hoehe_gesamt <= 0:
+        hoehe_gesamt = hoehe
+
+    basis_formen = [f for f in params["Formen"] if not f.get("bool_gruppe")]
+    plus = _profil_koerper(params) if params.get("Profil") else None
+    plus = _formen_zu_solid(basis_formen, hoehe, boden, hoehe_gesamt, chronologisch, plus_start=plus)
     if plus is None:
         raise ValueError("Keine Form, die Material hinzufügt.")
+
+    # Boolesche Gruppen (aus booleschKombinieren) jeweils als vollständigen Teilkörper auswerten und kombinieren
+    gruppen_ids = []
+    gruppen_map = {}
+    for f in params["Formen"]:
+        gid = f.get("bool_gruppe")
+        if not gid or f.get("aktiv") is False:
+            continue
+        if gid not in gruppen_map:
+            gruppen_ids.append(gid)
+            gruppen_map[gid] = {"op": f.get("bool_op") or "vereinigen", "formen": []}
+        gruppen_map[gid]["formen"].append(f)
+
+    for gid in gruppen_ids:
+        grp = gruppen_map[gid]
+        grp_solid = _formen_zu_solid(grp["formen"], hoehe, boden, hoehe_gesamt, True)
+        if grp_solid is None or grp_solid.isNull() or len(grp_solid.Solids) == 0 or grp_solid.Volume <= 1e-6:
+            raise ValueError("Der kombinierte Teilkörper enthält kein gültiges Volumen.")
+        bop = grp["op"]
+        if bop == "abziehen":
+            plus = plus.cut(grp_solid)
+        elif bop == "schnittmenge":
+            plus = plus.common(grp_solid)
+        else:
+            plus = plus.fuse(grp_solid)
     if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
         raise ValueError("Die boolesche Operation ergibt keinen gültigen Volumenkörper (z. B. keine Überlappung bei Schnittmenge oder Körper vollständig abgezogen).")
     if not plus.isValid():
@@ -1036,6 +1105,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
         if teil["rolle"] == "eigen":
             # Das Tabellenblatt kennt nur Zahlen; die Formen stehen im Lesen-Text.
             params.pop("MeshStl", None)
+            params.pop("AuswertungModus", None)
             formen_text = "\nFormen (mm, Draufsicht): " + json.dumps(params.pop("Formen", []), ensure_ascii=False)
             for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("KantenOps", "Kantenbearbeitungen"), ("Profil", "Drehprofil (Radius, Höhe)")):
                 eintrag = params.pop(schluessel, None)

@@ -12,6 +12,8 @@ export interface FormOptionen {
   name?: string;
   lochkreis_id?: string;
   operation?: BoolOperation;
+  bool_gruppe?: string;
+  bool_op?: BoolOperation;
   aktiv?: boolean;
   sichtbar?: boolean;
   gruppe_id?: string;
@@ -114,6 +116,8 @@ export interface Eigenteil {
   seitenloecher?: Seitenloch[];
   skizzen?: import("./skizze").SkizzeDaten[];
   kanten_ops?: KantenOperation[];
+  /** Auswertungssemantik: Altprojekte ohne Feld nutzen 'legacy_global_cut', neue Teile 'chronologisch' */
+  auswertung_modus?: "legacy_global_cut" | "chronologisch";
   /** Drehprofil (Radius, Höhe), wird um die senkrechte Achse bei (dreh_x_mm, dreh_y_mm) gedreht */
   profil?: Punkt[];
   dreh_x_mm?: number;
@@ -143,7 +147,7 @@ export function neueTeilId(vorhanden: Eigenteil[]): string {
 
 export function neuesTeil(vorhanden: Eigenteil[]): Eigenteil {
   const id = neueTeilId(vorhanden);
-  return { id, name: `Eigenes Teil ${id.slice(1)}`, hoehe_mm: 10, boden_mm: 0, anzahl: 1, formen: [], notiz: "", platziert: false, x_mm: 0, y_mm: 0, drehung: 0, kante_oben_art: "keine", kante_oben_mm: 0, kante_unten_mm: 0, seitenloecher: [], profil: [], dreh_x_mm: 0, dreh_y_mm: 0 };
+  return { id, name: `Eigenes Teil ${id.slice(1)}`, hoehe_mm: 10, boden_mm: 0, anzahl: 1, formen: [], notiz: "", platziert: false, x_mm: 0, y_mm: 0, drehung: 0, kante_oben_art: "keine", kante_oben_mm: 0, kante_unten_mm: 0, seitenloecher: [], profil: [], dreh_x_mm: 0, dreh_y_mm: 0, auswertung_modus: "chronologisch" };
 }
 
 /** Mitte eines gedrehten Rechtecks (die Drehung geschieht um diese Mitte). */
@@ -383,6 +387,7 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     seitenloecher: ((roh.seitenloecher as Seitenloch[]) || []).map((l) => ({ ...l })),
     ...(Array.isArray(roh.skizzen) ? { skizzen: roh.skizzen as import("./skizze").SkizzeDaten[] } : {}),
     ...(Array.isArray(roh.kanten_ops) ? { kanten_ops: roh.kanten_ops as KantenOperation[] } : {}),
+    ...(roh.auswertung_modus === "chronologisch" || roh.auswertung_modus === "legacy_global_cut" ? { auswertung_modus: roh.auswertung_modus } : {}),
     profil: ((roh.profil as Punkt[]) || []).map((p) => [Number(p[0]), Number(p[1])] as Punkt),
     dreh_x_mm: Number(roh.dreh_x_mm ?? 0),
     dreh_y_mm: Number(roh.dreh_y_mm ?? 0),
@@ -997,26 +1002,38 @@ export function booleschKombinieren(
     }
     const importierteFormen: Form[] = [];
     for (const t of andere) {
+      const aktiveFormen = t.formen.filter((f) => f.aktiv !== false);
+      const nutzeGruppe = aktiveFormen.length > 1 || (op === "vereinigen" && basis.formen.some((f) => f.loch || f.operation === "abziehen"));
+      const grpId = nutzeGruppe ? crypto.randomUUID() : undefined;
       const dx = (t.x_mm ?? 0) - (basis.x_mm ?? 0);
       const dy = (t.y_mm ?? 0) - (basis.y_mm ?? 0);
       const dz = (t.z_mm ?? 0) - (basis.z_mm ?? 0);
       const relWinkel = bereinigen((t.drehung ?? 0) - (basis.drehung ?? 0));
-      for (const f of t.formen) {
-        if (f.aktiv === false) continue;
+      for (const f of aktiveFormen) {
         const warLoch = Boolean(f.loch || f.operation === "abziehen");
-        if (op === "abziehen" && warLoch) {
-          // Ein Loch im Schneidkörper schneidet nichts zusätzlich aus dem Grundkörper heraus
-          continue;
-        }
         const verschoben = formVerschieben3D(f, dx, dy, dz);
         const mitHoehe = { ...verschoben, h_mm: verschoben.h_mm ?? t.hoehe_mm } as Form;
         const mitDrehung =
           Math.abs(relWinkel) > 1e-6 && mitHoehe.typ === "rechteck"
             ? { ...mitHoehe, winkel: bereinigen((mitHoehe.winkel ?? 0) + relWinkel) }
             : mitHoehe;
-        const zielOp: BoolOperation = op === "vereinigen" ? (warLoch ? "abziehen" : "vereinigen") : op;
-        const zielLoch = zielOp === "abziehen";
-        importierteFormen.push({ ...mitDrehung, fid: crypto.randomUUID(), operation: zielOp, loch: zielLoch });
+        if (grpId) {
+          importierteFormen.push({
+            ...mitDrehung,
+            fid: crypto.randomUUID(),
+            operation: warLoch ? "abziehen" : (f.operation ?? "vereinigen"),
+            loch: warLoch,
+            bool_gruppe: grpId,
+            bool_op: op,
+          });
+        } else {
+          importierteFormen.push({
+            ...mitDrehung,
+            fid: crypto.randomUUID(),
+            operation: op,
+            loch: op === "abziehen",
+          });
+        }
       }
     }
     const entfernte = new Set(andere.map((t) => t.id));
