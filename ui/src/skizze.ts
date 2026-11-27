@@ -23,7 +23,10 @@ export interface SkizzeDaten {
   operation: "aufbauen" | "abziehen";
   tiefe_mm: number;
   aktiv?: boolean;
+  /** Feste Bezugshöhe Z beim Erstellen auf einer Fläche */
+  basis_z_mm?: number;
   zielFormFids?: string[];
+  zielSeitenlochIds?: string[];
 }
 
 export interface ProfilErgebnis {
@@ -483,34 +486,57 @@ export function skizzeZuFormen(skizze: SkizzeDaten, teilHoehe: number): { ok: bo
   const op = skizze.operation === "aufbauen" ? "vereinigen" : "abziehen";
   const loch = skizze.operation === "abziehen";
 
+  const alteFids = skizze.zielFormFids ?? [];
   const formen: Form[] = [];
+  let fidIdx = 0;
+  const naechsteFid = () => alteFids[fidIdx++] ?? crypto.randomUUID();
   for (const poly of prof.aussen ?? []) {
-    formen.push({ typ: "polygon", fid: crypto.randomUUID(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
+    formen.push({ typ: "polygon", fid: naechsteFid(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
   }
   for (const kr of prof.kreiseAussen) {
-    formen.push({ typ: "kreis", fid: crypto.randomUUID(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
+    formen.push({ typ: "kreis", fid: naechsteFid(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
   }
   // Innenkonturen werden immer ausgeschnitten
   for (const poly of prof.innen) {
-    formen.push({ typ: "polygon", fid: crypto.randomUUID(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+    formen.push({ typ: "polygon", fid: naechsteFid(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
   }
   for (const kr of prof.kreiseInnen) {
-    formen.push({ typ: "kreis", fid: crypto.randomUUID(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+    formen.push({ typ: "kreis", fid: naechsteFid(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
   }
   if (formen.length === 0) return { ok: false, formen: [], fehler: ["Kein geschlossenes Profil gefunden."] };
   return { ok: true, formen, fehler: [] };
 }
 
-/** Aktualisiert ein Bauteil mit einer gespeicherten Skizze (inkl. Neulösen & Ersetzen der verknüpften Formen). */
+/** Aktualisiert ein Bauteil mit einer gespeicherten Skizze (inkl. Neulösen & Ersetzen der verknüpften Formen mit stabiler Bezugshöhe). */
 export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten, basisHoehe: number): { ok: boolean; teil: Eigenteil; fehler: string[] } {
   const geloest = skizzeLoesen(skizze.elemente, skizze.bedingungen);
   if (!geloest.ok) return { ok: false, teil, fehler: geloest.fehler };
-  const aktualisierteSkizze: SkizzeDaten = { ...skizze, elemente: geloest.elemente };
-  const res = skizzeZuFormen(aktualisierteSkizze, basisHoehe);
+
+  const alteFidsList = skizze.zielFormFids ?? [];
+  const alteFids = new Set(alteFidsList);
+  const erstIdx = teil.formen.findIndex((f) => f.fid && alteFids.has(f.fid));
+
+  // Ursprüngliche Bezugshöhe Z dauerhaft beibehalten (nicht aus eigener Gesamthöhe ableiten!)
+  let bezugZ = skizze.basis_z_mm;
+  if (bezugZ === undefined) {
+    if (erstIdx >= 0) {
+      let maxZ = 0;
+      for (const f of teil.formen.slice(0, erstIdx)) {
+        if (f.aktiv === false || f.loch || f.operation === "abziehen") continue;
+        const zf = f.z_mm ?? 0;
+        const hf = f.h_mm ?? Math.max(0.4, teil.hoehe_mm - zf);
+        maxZ = Math.max(maxZ, zf + hf);
+      }
+      bezugZ = maxZ > 0 ? maxZ : basisHoehe;
+    } else {
+      bezugZ = basisHoehe;
+    }
+  }
+
+  const aktualisierteSkizze: SkizzeDaten = { ...skizze, basis_z_mm: bezugZ, elemente: geloest.elemente };
+  const res = skizzeZuFormen(aktualisierteSkizze, bezugZ);
   if (!res.ok) return { ok: false, teil, fehler: res.fehler };
 
-  const alteFids = new Set(skizze.zielFormFids ?? []);
-  const erstIdx = teil.formen.findIndex((f) => f.fid && alteFids.has(f.fid));
   const aktivFlag = skizze.aktiv === false ? false : undefined;
   const neueFormenMitAktiv = aktivFlag === false ? res.formen.map((f) => ({ ...f, aktiv: false })) : res.formen;
   const neueFids = neueFormenMitAktiv.map((f) => f.fid!).filter(Boolean);

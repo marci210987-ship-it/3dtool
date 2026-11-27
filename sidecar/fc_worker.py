@@ -764,6 +764,7 @@ def _kante_matchen(shape, sig: dict):
     sig_typ = sig.get("typ")
     sig_norm = sig.get("flaechen_normalen") or []
     sig_rel = sig.get("rel_mitte")
+    ist_legacy = not sig_norm and not sig_rel
 
     kandidaten = []
     for e in edges:
@@ -795,25 +796,33 @@ def _kante_matchen(shape, sig: dict):
             try:
                 t = e.tangentAt(p_mid)
                 dot = abs(t.x * float(richtung[0]) + t.y * float(richtung[1]) + t.z * float(richtung[2]))
-                if dot < 0.9:
+                if dot < (0.95 if ist_legacy else 0.9):
                     continue
             except Exception:
                 pass
 
         d_mitte = (em - ziel_vec).Length
         d_kurve = float(e.distToShape(ziel_vtx)[0])
-        rel_dist = 1e9
-        if sig_rel and len(sig_rel) == 3:
-            er = [(float(em.x) - bb.XMin) / dx, (float(em.y) - bb.YMin) / dy, (float(em.z) - bb.ZMin) / dz]
-            rel_dist = max(abs(er[0] - float(sig_rel[0])), abs(er[1] - float(sig_rel[1])), abs(er[2] - float(sig_rel[2])))
+        if ist_legacy:
+            # Altprojekte ohne Flächennormalen/rel_mitte nur bei exakter Übereinstimmung akzeptieren, niemals raten
+            if d_kurve > 0.35 or d_mitte > 0.5:
+                continue
+            if laenge and float(laenge) > 0 and abs(float(e.Length) - float(laenge)) > 0.5:
+                continue
+            score = d_kurve * 2.0 + d_mitte
+        else:
+            rel_dist = 1e9
+            if sig_rel and len(sig_rel) == 3:
+                er = [(float(em.x) - bb.XMin) / dx, (float(em.y) - bb.YMin) / dy, (float(em.z) - bb.ZMin) / dz]
+                rel_dist = max(abs(er[0] - float(sig_rel[0])), abs(er[1] - float(sig_rel[1])), abs(er[2] - float(sig_rel[2])))
 
-        # Entweder exakte geometrische Nähe oder konsistente relative Lage nach Maßänderung
-        if d_kurve > 0.8 and d_mitte > 1.2 and rel_dist > 0.08:
-            continue
+            # Entweder exakte geometrische Nähe oder konsistente relative Lage nach Maßänderung
+            if d_kurve > 0.8 and d_mitte > 1.2 and rel_dist > 0.08:
+                continue
 
-        score = min(d_kurve * 2.0 + d_mitte, rel_dist * 10.0)
-        if laenge and float(laenge) > 0:
-            score += 0.1 * abs(float(e.Length) - float(laenge))
+            score = min(d_kurve * 2.0 + d_mitte, rel_dist * 10.0)
+            if laenge and float(laenge) > 0:
+                score += 0.1 * abs(float(e.Length) - float(laenge))
         kandidaten.append((score, e))
 
     if not kandidaten:
