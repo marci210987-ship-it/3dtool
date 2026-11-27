@@ -454,6 +454,77 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
             self.assertTrue(Path(d["threemf"]).is_file())
             self.assertTrue(Path(d["step"]).is_file())
 
+    def test_phase10_1_altprojekt_boolesche_gruppen_inseln_und_legacy_kante(self):
+        # 1. Altprojekt ohne auswertung_modus: Grundkörper -> Durchgangsbohrung -> überlappender Aufbau behält Bohrung (Phase-9-Semantik)
+        alt_teil = Eigenteil(
+            id="E_ALT",
+            name="AltProjekt",
+            hoehe_mm=10,
+            formen=[
+                {"typ": "rechteck", "fid": "f1", "x": 0, "y": 0, "b": 40, "t": 25, "h_mm": 10, "loch": False},
+                {"typ": "kreis", "fid": "f2", "x": 20, "y": 12.5, "r": 3, "loch": True, "operation": "abziehen"},
+                {"typ": "rechteck", "fid": "f3", "x": 15, "y": 5, "b": 10, "t": 15, "h_mm": 10, "loch": False, "operation": "vereinigen"},
+            ],
+        )
+        v_alt = vorschau_bauen({**_leeres_projekt_dict("P10_1_Alt"), "nur_eigene": True, "eigene": [alt_teil.to_dict()]}, teil_ids=["E_ALT"])
+        self.assertTrue(v_alt.get("ok"), v_alt)
+        # 40*25*10 = 10000 minus Bohrung pi*9*10 (~282.74) = ~9717.26 mm^3
+        self.assertAlmostEqual(v_alt["netze"][0]["volumen_mm3"], 9717.26, delta=5.0)
+
+        # 2. Subtraktion mit Schneidkörper, der selbst ein Loch hat (Insel bleibt erhalten)
+        sub_teil = Eigenteil(
+            id="E_SUB",
+            name="BoolSubInsel",
+            hoehe_mm=10,
+            auswertung_modus="chronologisch",
+            formen=[
+                {"typ": "rechteck", "fid": "a1", "x": 0, "y": 0, "b": 40, "t": 40, "h_mm": 10, "loch": False},
+                {"typ": "rechteck", "fid": "b1", "x": 10, "y": 10, "b": 20, "t": 20, "h_mm": 10, "loch": False, "operation": "vereinigen", "bool_gruppe": "g1", "bool_op": "abziehen"},
+                {"typ": "kreis", "fid": "b2", "x": 20, "y": 20, "r": 4, "h_mm": 10, "loch": True, "operation": "abziehen", "bool_gruppe": "g1", "bool_op": "abziehen"},
+            ],
+        )
+        v_sub = vorschau_bauen({**_leeres_projekt_dict("P10_1_Sub"), "nur_eigene": True, "eigene": [sub_teil.to_dict()]}, teil_ids=["E_SUB"])
+        self.assertTrue(v_sub.get("ok"), v_sub)
+        # 16000 - (4000 - pi*16*10) = 12502.65 mm^3
+        self.assertAlmostEqual(v_sub["netze"][0]["volumen_mm3"], 12502.65, delta=5.0)
+
+        # 3. Drei konzentrische Konturen (Außen r=30, Loch r=20, Insel r=10, h=10)
+        insel_teil = Eigenteil(
+            id="E_INSEL",
+            name="DreiKonturen",
+            hoehe_mm=10,
+            auswertung_modus="chronologisch",
+            formen=[
+                {"typ": "kreis", "fid": "k1", "x": 35, "y": 35, "r": 30, "h_mm": 10, "loch": False, "operation": "vereinigen"},
+                {"typ": "kreis", "fid": "k2", "x": 35, "y": 35, "r": 20, "h_mm": 10, "loch": True, "operation": "abziehen"},
+                {"typ": "kreis", "fid": "k3", "x": 35, "y": 35, "r": 10, "h_mm": 10, "loch": False, "operation": "vereinigen"},
+            ],
+        )
+        v_ins = vorschau_bauen({**_leeres_projekt_dict("P10_1_Insel"), "nur_eigene": True, "eigene": [insel_teil.to_dict()]}, teil_ids=["E_INSEL"])
+        self.assertTrue(v_ins.get("ok"), v_ins)
+        # pi*(30^2 - 20^2 + 10^2)*10 = pi*600*10 = 18849.56 mm^3
+        self.assertAlmostEqual(v_ins["netze"][0]["volumen_mm3"], 18849.56, delta=25.0)
+
+        # 4. Alte Kantensignatur ohne rel_mitte/flaechen_normalen darf nach Maßänderung nicht auf falsche Kante springen
+        legacy_kante = Eigenteil(
+            id="E_LEG_K",
+            name="LegacyKante",
+            hoehe_mm=15,
+            formen=[{"typ": "rechteck", "fid": "b", "x": 0, "y": 0, "b": 40, "t": 20, "h_mm": 15, "loch": False}],
+            kanten_ops=[
+                {
+                    "id": "kop_old",
+                    "name": "AltVerrundung",
+                    "art": "rund",
+                    "wert_mm": 2.0,
+                    "aktiv": True,
+                    "kanten": [{"id": "k_alt", "typ": "gerade", "mitte": [20.0, 30.0, 15.0], "richtung": [1.0, 0.0, 0.0], "laenge": 40.0}],
+                }
+            ],
+        )
+        v_lk = vorschau_bauen({**_leeres_projekt_dict("P10_1_LegK"), "nur_eigene": True, "eigene": [legacy_kante.to_dict()]}, teil_ids=["E_LEG_K"])
+        self.assertFalse(v_lk.get("ok"))
+
 
 if __name__ == "__main__":
     unittest.main()

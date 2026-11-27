@@ -804,10 +804,10 @@ def _kante_matchen(shape, sig: dict):
         d_mitte = (em - ziel_vec).Length
         d_kurve = float(e.distToShape(ziel_vtx)[0])
         if ist_legacy:
-            # Altprojekte ohne Flächennormalen/rel_mitte nur bei exakter Übereinstimmung akzeptieren, niemals raten
-            if d_kurve > 0.35 or d_mitte > 0.5:
-                continue
-            if laenge and float(laenge) > 0 and abs(float(e.Length) - float(laenge)) > 0.5:
+            # Altprojekte ohne Flächennormalen/rel_mitte nur bei exakter Lage auf der Kante akzeptieren, niemals raten
+            exakt_mitte = d_kurve <= 0.35 and d_mitte <= 0.5 and (not laenge or abs(float(e.Length) - float(laenge)) <= 0.5)
+            durch_vor_op_gekuerzt = d_kurve <= 0.15 and d_mitte <= 2.5
+            if not (exakt_mitte or durch_vor_op_gekuerzt):
                 continue
             score = d_kurve * 2.0 + d_mitte
         else:

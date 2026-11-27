@@ -575,5 +575,22 @@ describe("Tragende Fläche genau bestimmen", () => {
     expect(geloest.formen[2]).toMatchObject({ b: 2, t: 170 });
     expect(geloest.formen[3]).toMatchObject({ y: 28, b: 140, t: 2 });
     expect(geloest.formen[4]).toMatchObject({ y: 140, b: 140, t: 2 });
+
+    // Phase 10.1: Subtraktion eines Schneidkörpers mit Loch erhält bool_gruppe
+    const schneiderMitLoch = {
+      ...neuesTeil([t1]),
+      id: "E3",
+      formen: [
+        { typ: "rechteck" as const, fid: "s1", x: 5, y: 5, b: 20, t: 20, h_mm: 10, loch: false },
+        { typ: "kreis" as const, fid: "s2", x: 15, y: 15, r: 4, loch: true, operation: "abziehen" as const },
+      ],
+    };
+    const sub = booleschKombinieren([t1, schneiderMitLoch], "E1", ["E1", "E3"], [], "abziehen");
+    expect(sub.ok).toBe(true);
+    if (sub.ok) {
+      expect(sub.teile[0].formen[1].bool_gruppe).toBeTruthy();
+      expect(sub.teile[0].formen[2].bool_gruppe).toBe(sub.teile[0].formen[1].bool_gruppe);
+      expect(sub.teile[0].formen[2]).toMatchObject({ loch: true, operation: "abziehen", bool_op: "abziehen" });
+    }
   });
 });
