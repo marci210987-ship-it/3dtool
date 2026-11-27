@@ -1228,7 +1228,7 @@ export function Ansicht3D({
       });
     }
 
-    const ziele: AuswahlZiel3D[] = auswahlZiele && auswahlZiele.length > 0
+    const ziele: AuswahlZiel3D[] = auswahlZiele !== undefined
       ? auswahlZiele
       : auswahl !== null && (aktivTeilId || teileListe[0]?.id)
         ? [{ teilId: aktivTeilId || teileListe[0].id, formIndex: auswahl }]
@@ -2707,6 +2707,7 @@ export function Ansicht3D({
       const b = el.clientWidth;
       const h = el.clientHeight;
       if (b < 40 || h < 40) return;
+      const belegt: Array<{ x: number; y: number }> = [];
       dim3dDaten.eintraege.forEach((e, idx) => {
         const node = dim3dPillRefs.current[e.feld];
         if (!node) return;
@@ -2718,8 +2719,19 @@ export function Ansicht3D({
           px = 14;
           py = 48 + idx * 32;
         }
-        const cx = Math.max(12, Math.min(b - 132, Math.round(px - 36)));
-        const cy = Math.max(44, Math.min(h - 48, Math.round(py - 12)));
+        let cx = Math.max(12, Math.min(b - 132, Math.round(px - 36)));
+        let cy = Math.max(44, Math.min(h - 48, Math.round(py - 12)));
+        for (let schritt = 0; schritt < 6; schritt++) {
+          const kollidiert = belegt.some((o) => Math.abs(cx - o.x) < 108 && Math.abs(cy - o.y) < 30);
+          if (!kollidiert) break;
+          const versuchY = cy + 32 <= h - 48 ? cy + 32 : cy - 32;
+          if (versuchY >= 44 && versuchY <= h - 48 && versuchY !== cy) {
+            cy = versuchY;
+          } else {
+            cx = cx + 112 <= b - 132 ? cx + 112 : Math.max(12, cx - 112);
+          }
+        }
+        belegt.push({ x: cx, y: cy });
         node.style.transform = `translate(${cx}px, ${cy}px)`;
       });
     };

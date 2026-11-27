@@ -2111,7 +2111,11 @@ export function Zeichnen({
                   kantenAuswahlAktiv={werkzeug === "kante_bearbeiten"}
                   vorschauRevision={
                     werkzeug === "kante_bearbeiten"
-                      ? `${teil.id}|${kanteArt}|${kanteWertText}|${kanteAktiv}|${gewaehlteKanten.map((k) => k.id).join(",")}|${bearbeiteKantenOpId ?? ""}`
+                      ? (() => {
+                          const w = Number(kanteWertText.replace(",", "."));
+                          const nw = Number.isFinite(w) && w > 0 ? Math.round(w * 1000) / 1000 : 0;
+                          return `${teil.id}|${kanteArt}|${nw}|${kanteAktiv}|${gewaehlteKanten.map((k) => k.id).join(",")}|${bearbeiteKantenOpId ?? ""}`;
+                        })()
                       : undefined
                   }
                   gewaehlteKanten={werkzeug === "kante_bearbeiten" ? gewaehlteKanten : []}
@@ -2779,10 +2783,12 @@ export function Zeichnen({
                 validierungAusstehend={
                   gewaehlteKanten.length > 0 &&
                   !status3d.ohneWebGL &&
-                  (status3d.status === "rechnet" ||
-                    status3d.status !== "fertig" ||
-                    status3d.revision !==
-                      `${teil.id}|${kanteArt}|${kanteWertText}|${kanteAktiv}|${gewaehlteKanten.map((k) => k.id).join(",")}|${bearbeiteKantenOpId ?? ""}`)
+                  (() => {
+                    const w = Number(kanteWertText.replace(",", "."));
+                    const nw = Number.isFinite(w) && w > 0 ? Math.round(w * 1000) / 1000 : 0;
+                    const rev = `${teil.id}|${kanteArt}|${nw}|${kanteAktiv}|${gewaehlteKanten.map((k) => k.id).join(",")}|${bearbeiteKantenOpId ?? ""}`;
+                    return status3d.status === "rechnet" || status3d.status !== "fertig" || status3d.revision !== rev;
+                  })()
                 }
                 onArtChange={setKanteArt}
                 onWertChange={setKanteWertText}

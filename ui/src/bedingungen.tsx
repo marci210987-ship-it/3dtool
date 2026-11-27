@@ -146,26 +146,221 @@ export function bedingungenBereinigen(teil: Eigenteil): Eigenteil {
 }
 
 export function BedingungenPanel({ teil, onChange }: { teil: Eigenteil; onChange: (teil: Eigenteil) => void }) {
-  const [quelle, setQuelle] = useState(0); const [ziel, setZiel] = useState(1);
+  const [quelle, setQuelle] = useState(0);
+  const [ziel, setZiel] = useState(1);
   const [art, setArt] = useState<Bedingung["art"]>("mittig");
-  const [dx, setDx] = useState("0"); const [dy, setDy] = useState("0"); const [fehler, setFehler] = useState("");
+  const [dx, setDx] = useState("0");
+  const [dy, setDy] = useState("0");
+  const [seiteX, setSeiteX] = useState<RandSeiteX>("links");
+  const [abstandX, setAbstandX] = useState("0");
+  const [seiteY, setSeiteY] = useState<RandSeiteY>("oben");
+  const [abstandY, setAbstandY] = useState("0");
+  const [indexText, setIndexText] = useState("1");
+  const [anzahlText, setAnzahlText] = useState("5");
+  const [randVerteilt, setRandVerteilt] = useState("2");
+  const [bearbeiteIdx, setBearbeiteIdx] = useState<number | null>(null);
+  const [fehler, setFehler] = useState("");
   const optionen = teil.formen.map((f, i) => [f, i] as const).filter(([f]) => f.typ === "rechteck" || f.typ === "kreis");
-  return <fieldset className="bedingungen-panel" data-testid="bedingungen"><legend>Skizzenbedingungen</legend>
-    <p className="leise">Die abhängige Form folgt der Bezugsform. Unterstützt Rechtecke und Kreise; Abstände gelten zwischen den Mittelpunkten entlang der Zeichenachsen.</p>
-    <label>Bezugsform<select value={quelle} onChange={(e) => setQuelle(Number(e.target.value))}>{optionen.map(([f, i]) => <option key={i} value={i}>{i + 1}: {f.typ}{f.loch ? " (Loch)" : ""}</option>)}</select></label>
-    <label>Abhängige Form<select value={ziel} onChange={(e) => setZiel(Number(e.target.value))}>{optionen.map(([f, i]) => <option key={i} value={i}>{i + 1}: {f.typ}{f.loch ? " (Loch)" : ""}</option>)}</select></label>
-    <label>Beziehung<select value={art} onChange={(e) => setArt(e.target.value as Bedingung["art"])}><option value="mittig">Mittig</option><option value="randabstand">Randabstand</option><option value="abstand">Fester Abstand</option><option value="gleich">Gleiche Größe</option><option value="breite_gleich">Breite koppeln</option><option value="tiefe_gleich">Tiefe koppeln</option><option value="verteilt_y">Gleichmäßig verteilen (Y)</option><option value="verteilt_x">Gleichmäßig verteilen (X)</option><option value="parallel">Parallel (Rechtecke)</option></select></label>
-    {art === "abstand" && <><label>Abstand X (mm)<input value={dx} onChange={(e) => setDx(e.target.value)} /></label><label>Abstand Y (mm)<input value={dy} onChange={(e) => setDy(e.target.value)} /></label></>}
-    <button type="button" disabled={optionen.length < 2} onClick={() => {
-      try {
-        const formen = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
-        if (!formen[quelle] || !formen[ziel]) throw new Error("Bitte zwei vorhandene Formen wählen.");
-        const zahl = (s: string) => s.trim() ? Number(s.replace(",", ".")) : NaN;
-        const r: Bedingung = { art, quelle: formen[quelle].fid, ziel: formen[ziel].fid, ...(art === "abstand" ? { dx: zahl(dx), dy: zahl(dy) } : {}) };
-        onChange(bedingungenAnwenden({ ...teil, formen, bedingungen: [...(teil.bedingungen || []), r] })); setFehler("");
-      } catch (e) { setFehler((e as Error).message); }
-    }}>Bedingung hinzufügen</button>
-    {(teil.bedingungen || []).map((r, i) => <p key={i}>Form {teil.formen.findIndex((f) => f.fid === r.ziel) + 1} → Form {teil.formen.findIndex((f) => f.fid === r.quelle) + 1}: {r.art}{r.art === "abstand" ? ` (${r.dx}, ${r.dy} mm)` : ""} <button type="button" onClick={() => onChange({ ...teil, bedingungen: teil.bedingungen!.filter((_, j) => i !== j) })}>Bedingung entfernen</button></p>)}
-    {fehler && <p role="alert">{fehler}</p>}
-  </fieldset>;
+  const zahl = (s: string) => (s.trim() ? Number(s.replace(",", ".")) : NaN);
+
+  const ladeRegel = (r: Bedingung, idx: number) => {
+    const qIdx = teil.formen.findIndex((f) => f.fid === r.quelle);
+    const zIdx = teil.formen.findIndex((f) => f.fid === r.ziel);
+    if (qIdx >= 0) setQuelle(qIdx);
+    if (zIdx >= 0) setZiel(zIdx);
+    setArt(r.art);
+    setDx(String(r.dx ?? 0));
+    setDy(String(r.dy ?? 0));
+    setSeiteX(r.seite_x ?? "links");
+    setAbstandX(String(r.abstand_x ?? 0));
+    setSeiteY(r.seite_y ?? "oben");
+    setAbstandY(String(r.abstand_y ?? 0));
+    setIndexText(String(r.index ?? 1));
+    setAnzahlText(String(r.anzahl ?? 1));
+    setRandVerteilt(String(r.art === "verteilt_x" ? (r.abstand_x ?? 0) : (r.abstand_y ?? 0)));
+    setBearbeiteIdx(idx);
+    setFehler("");
+  };
+
+  const regelText = (r: Bedingung) => {
+    if (r.art === "abstand") return ` (${r.dx ?? 0}, ${r.dy ?? 0} mm)`;
+    if (r.art === "breite_gleich") return r.dx ? ` (Versatz ${r.dx} mm)` : "";
+    if (r.art === "tiefe_gleich") return r.dy ? ` (Versatz ${r.dy} mm)` : "";
+    if (r.art === "randabstand") return ` (X: ${r.seite_x ?? "frei"} ${r.abstand_x ?? 0} mm, Y: ${r.seite_y ?? "frei"} ${r.abstand_y ?? 0} mm)`;
+    if (r.art === "verteilt_x" || r.art === "verteilt_y") {
+      const rand = r.art === "verteilt_x" ? (r.abstand_x ?? 0) : (r.abstand_y ?? 0);
+      return ` (${r.index ?? 1}/${r.anzahl ?? 1}, Rand ${rand} mm)`;
+    }
+    return "";
+  };
+
+  return (
+    <fieldset className="bedingungen-panel" data-testid="bedingungen">
+      <legend>Skizzenbedingungen</legend>
+      <p className="leise">Die abhängige Form folgt der Bezugsform automatisch bei Maßänderungen.</p>
+      <label>
+        Bezugsform
+        <select data-testid="bed-quelle" value={quelle} onChange={(e) => setQuelle(Number(e.target.value))}>
+          {optionen.map(([f, i]) => (
+            <option key={i} value={i}>{i + 1}: {f.name || f.typ}{f.loch ? " (Loch)" : ""}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Abhängige Form
+        <select data-testid="bed-ziel" value={ziel} onChange={(e) => setZiel(Number(e.target.value))}>
+          {optionen.map(([f, i]) => (
+            <option key={i} value={i}>{i + 1}: {f.name || f.typ}{f.loch ? " (Loch)" : ""}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Beziehung
+        <select data-testid="bed-art" value={art} onChange={(e) => setArt(e.target.value as Bedingung["art"])}>
+          <option value="mittig">Mittig</option>
+          <option value="randabstand">Randabstand</option>
+          <option value="abstand">Fester Abstand</option>
+          <option value="gleich">Gleiche Größe</option>
+          <option value="breite_gleich">Breite koppeln</option>
+          <option value="tiefe_gleich">Tiefe koppeln</option>
+          <option value="verteilt_y">Gleichmäßig verteilen (Y)</option>
+          <option value="verteilt_x">Gleichmäßig verteilen (X)</option>
+          <option value="parallel">Parallel (Rechtecke)</option>
+        </select>
+      </label>
+      {art === "abstand" && (
+        <>
+          <label>Abstand X (mm)<input data-testid="bed-dx" value={dx} onChange={(e) => setDx(e.target.value)} /></label>
+          <label>Abstand Y (mm)<input data-testid="bed-dy" value={dy} onChange={(e) => setDy(e.target.value)} /></label>
+        </>
+      )}
+      {art === "breite_gleich" && (
+        <label>Versatz Breite (mm, z. B. -4)<input data-testid="bed-dx" value={dx} onChange={(e) => setDx(e.target.value)} /></label>
+      )}
+      {art === "tiefe_gleich" && (
+        <label>Versatz Tiefe (mm, z. B. -4)<input data-testid="bed-dy" value={dy} onChange={(e) => setDy(e.target.value)} /></label>
+      )}
+      {art === "randabstand" && (
+        <>
+          <label>
+            Seite X
+            <select data-testid="bed-seite-x" value={seiteX} onChange={(e) => setSeiteX(e.target.value as RandSeiteX)}>
+              <option value="frei">frei</option>
+              <option value="links">links</option>
+              <option value="rechts">rechts</option>
+              <option value="mitte">mitte</option>
+            </select>
+          </label>
+          {seiteX !== "frei" && seiteX !== "mitte" && (
+            <label>Abstand X (mm)<input data-testid="bed-ax" value={abstandX} onChange={(e) => setAbstandX(e.target.value)} /></label>
+          )}
+          <label>
+            Seite Y
+            <select data-testid="bed-seite-y" value={seiteY} onChange={(e) => setSeiteY(e.target.value as RandSeiteY)}>
+              <option value="frei">frei</option>
+              <option value="unten">unten (vorne)</option>
+              <option value="oben">oben (hinten)</option>
+              <option value="mitte">mitte</option>
+            </select>
+          </label>
+          {seiteY !== "frei" && seiteY !== "mitte" && (
+            <label>Abstand Y (mm)<input data-testid="bed-ay" value={abstandY} onChange={(e) => setAbstandY(e.target.value)} /></label>
+          )}
+        </>
+      )}
+      {(art === "verteilt_x" || art === "verteilt_y") && (
+        <>
+          <label>Position Nr. (index)<input data-testid="bed-index" value={indexText} onChange={(e) => setIndexText(e.target.value)} /></label>
+          <label>Anzahl gesamt<input data-testid="bed-anzahl" value={anzahlText} onChange={(e) => setAnzahlText(e.target.value)} /></label>
+          <label>Randabstand (mm)<input data-testid="bed-rand" value={randVerteilt} onChange={(e) => setRandVerteilt(e.target.value)} /></label>
+        </>
+      )}
+      <div className="knopfzeile">
+        <button
+          type="button"
+          data-testid="bed-hinzu"
+          disabled={optionen.length < 2}
+          onClick={() => {
+            try {
+              const formen = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
+              if (!formen[quelle] || !formen[ziel]) throw new Error("Bitte zwei vorhandene Formen wählen.");
+              const extra: Partial<Bedingung> = {};
+              if (art === "abstand") {
+                const vx = zahl(dx);
+                const vy = zahl(dy);
+                if (!Number.isFinite(vx) || !Number.isFinite(vy)) throw new Error("Abstände müssen gültige Zahlen sein.");
+                extra.dx = vx;
+                extra.dy = vy;
+              } else if (art === "breite_gleich") {
+                const vx = zahl(dx);
+                if (!Number.isFinite(vx)) throw new Error("Versatz Breite muss eine Zahl sein.");
+                extra.dx = vx;
+              } else if (art === "tiefe_gleich") {
+                const vy = zahl(dy);
+                if (!Number.isFinite(vy)) throw new Error("Versatz Tiefe muss eine Zahl sein.");
+                extra.dy = vy;
+              } else if (art === "randabstand") {
+                const ax = seiteX === "frei" || seiteX === "mitte" ? 0 : zahl(abstandX);
+                const ay = seiteY === "frei" || seiteY === "mitte" ? 0 : zahl(abstandY);
+                if (!Number.isFinite(ax) || !Number.isFinite(ay)) throw new Error("Randabstände müssen gültige Zahlen sein.");
+                extra.seite_x = seiteX;
+                extra.abstand_x = ax;
+                extra.seite_y = seiteY;
+                extra.abstand_y = ay;
+              } else if (art === "verteilt_x" || art === "verteilt_y") {
+                const idxN = Math.round(zahl(indexText));
+                const anzN = Math.round(zahl(anzahlText));
+                const randN = zahl(randVerteilt);
+                if (!Number.isFinite(anzN) || anzN < 1) throw new Error("Anzahl muss mindestens 1 sein.");
+                if (!Number.isFinite(idxN) || idxN < 1 || idxN > anzN) throw new Error(`Position Nr. muss zwischen 1 und ${anzN} liegen.`);
+                if (!Number.isFinite(randN) || randN < 0) throw new Error("Randabstand darf nicht negativ sein.");
+                extra.index = idxN;
+                extra.anzahl = anzN;
+                if (art === "verteilt_x") extra.abstand_x = randN;
+                else extra.abstand_y = randN;
+              }
+              const r: Bedingung = { art, quelle: formen[quelle].fid, ziel: formen[ziel].fid, ...extra };
+              const liste =
+                bearbeiteIdx !== null
+                  ? (teil.bedingungen || []).map((alt, idx) => (idx === bearbeiteIdx ? r : alt))
+                  : [...(teil.bedingungen || []), r];
+              onChange(bedingungenAnwenden({ ...teil, formen, bedingungen: liste }));
+              setBearbeiteIdx(null);
+              setFehler("");
+            } catch (e) {
+              setFehler((e as Error).message);
+            }
+          }}
+        >
+          {bearbeiteIdx !== null ? "Bedingung übernehmen" : "Bedingung hinzufügen"}
+        </button>
+        {bearbeiteIdx !== null && (
+          <button type="button" onClick={() => { setBearbeiteIdx(null); setFehler(""); }}>
+            Abbrechen
+          </button>
+        )}
+      </div>
+      {(teil.bedingungen || []).map((r, i) => (
+        <p key={i}>
+          Form {teil.formen.findIndex((f) => f.fid === r.ziel) + 1} → Form {teil.formen.findIndex((f) => f.fid === r.quelle) + 1}: {r.art}
+          {regelText(r)}{" "}
+          <button type="button" className="mini-knopf" data-testid={`bed-edit-${i}`} onClick={() => ladeRegel(r, i)}>
+            Bearbeiten
+          </button>{" "}
+          <button
+            type="button"
+            className="mini-knopf"
+            data-testid={`bed-del-${i}`}
+            onClick={() => {
+              if (bearbeiteIdx === i) setBearbeiteIdx(null);
+              onChange({ ...teil, bedingungen: teil.bedingungen!.filter((_, j) => i !== j) });
+            }}
+          >
+            Bedingung entfernen
+          </button>
+        </p>
+      ))}
+      {fehler && <p role="alert">{fehler}</p>}
+    </fieldset>
+  );
 }
