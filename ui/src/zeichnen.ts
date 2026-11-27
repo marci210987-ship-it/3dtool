@@ -51,6 +51,7 @@ export type Seite = "vorne" | "hinten" | "links" | "rechts";
 
 /** Bohrung oder Schlitz durch eine Seitenwand. pos_mm liegt entlang der Wand (x bei vorne/hinten, y bei links/rechts). */
 export interface Seitenloch {
+  id?: string;
   seite: Seite;
   art: "rund" | "schlitz" | "rechteck";
   operation?: "abziehen" | "aufbauen";

@@ -2710,9 +2710,16 @@ export function Zeichnen({
                     if (!res.ok) return;
                     onChange(teile.map((t) => (t.id === teil.id ? res.teil : t)));
                   } else {
-                    let akt = teil;
+                    const alteSlIds = new Set(sk.zielSeitenlochIds ?? []);
+                    let akt: Eigenteil = {
+                      ...teil,
+                      seitenloecher: (teil.seitenloecher ?? []).filter((sl) => !sl.id || !alteSlIds.has(sl.id)),
+                    };
+                    const neueSlIds: string[] = [];
                     for (const el of sk.elemente) {
                       if (el.typ === "kreis") {
+                        const slId = crypto.randomUUID();
+                        neueSlIds.push(slId);
                         akt = flaecheSkizzeAnwenden(akt, {
                           flaeche: sk.flaeche,
                           kontur: "kreis",
@@ -2724,7 +2731,11 @@ export function Zeichnen({
                           d_mm: el.r * 2,
                           tiefe_mm: sk.tiefe_mm,
                         });
+                        const slListe = akt.seitenloecher ?? [];
+                        if (slListe.length > 0) slListe[slListe.length - 1] = { ...slListe[slListe.length - 1], id: slId };
                       } else if (el.typ === "rechteck") {
+                        const slId = crypto.randomUUID();
+                        neueSlIds.push(slId);
                         akt = flaecheSkizzeAnwenden(akt, {
                           flaeche: sk.flaeche,
                           kontur: "rechteck",
@@ -2736,9 +2747,12 @@ export function Zeichnen({
                           d_mm: el.b,
                           tiefe_mm: sk.tiefe_mm,
                         });
+                        const slListe = akt.seitenloecher ?? [];
+                        if (slListe.length > 0) slListe[slListe.length - 1] = { ...slListe[slListe.length - 1], id: slId };
                       }
                     }
-                    const skizzenListe = [...(akt.skizzen ?? []).filter((x) => x.id !== sk.id), sk];
+                    const skMitIds = { ...sk, zielSeitenlochIds: neueSlIds };
+                    const skizzenListe = [...(akt.skizzen ?? []).filter((x) => x.id !== sk.id), skMitIds];
                     onChange(teile.map((t) => (t.id === teil.id ? { ...akt, skizzen: skizzenListe } : t)));
                   }
                   setSkizzeStartPunkt(null);
@@ -3974,6 +3988,7 @@ export function Zeichnen({
                   if (!sk) return;
                   const neuAktiv = sk.aktiv === false;
                   const zielFids = new Set(sk.zielFormFids ?? []);
+                  const zielSlIds = new Set(sk.zielSeitenlochIds ?? []);
                   onChange(
                     teile.map((t) =>
                       t.id === teil.id
@@ -3985,6 +4000,9 @@ export function Zeichnen({
                                 ? { ...f, aktiv: neuAktiv }
                                 : f,
                             ),
+                            seitenloecher: (t.seitenloecher ?? []).map((sl) =>
+                              sl.id && zielSlIds.has(sl.id) ? { ...sl, aktiv: neuAktiv } : sl,
+                            ),
                           }
                         : t,
                     ),
@@ -3993,6 +4011,7 @@ export function Zeichnen({
                 onSkizzeLoeschen={(skizzeId) => {
                   const sk = (teil.skizzen ?? []).find((s) => s.id === skizzeId);
                   const zielFids = new Set(sk?.zielFormFids ?? []);
+                  const zielSlIds = new Set(sk?.zielSeitenlochIds ?? []);
                   onChange(
                     teile.map((t) =>
                       t.id === teil.id
@@ -4000,6 +4019,7 @@ export function Zeichnen({
                             ...t,
                             skizzen: (t.skizzen ?? []).filter((s) => s.id !== skizzeId),
                             formen: t.formen.filter((f) => !(f.fid && zielFids.has(f.fid)) && !f.fid?.startsWith(`${skizzeId}_`)),
+                            seitenloecher: (t.seitenloecher ?? []).filter((sl) => !sl.id || !zielSlIds.has(sl.id)),
                           }
                         : t,
                     ),

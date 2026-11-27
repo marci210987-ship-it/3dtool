@@ -29,11 +29,21 @@ export interface SkizzeDaten {
   zielSeitenlochIds?: string[];
 }
 
+export interface ProfilStufe {
+  tiefe: number;
+  art: "poly" | "kreis";
+  punkte?: Punkt[];
+  cx?: number;
+  cy?: number;
+  r?: number;
+}
+
 export interface ProfilErgebnis {
   aussen: Punkt[][] | null;
   innen: Punkt[][];
   kreiseAussen: Array<{ cx: number; cy: number; r: number }>;
   kreiseInnen: Array<{ cx: number; cy: number; r: number }>;
+  stufen?: ProfilStufe[];
   offen: boolean;
   fehler: string[];
   warnungen: string[];
@@ -197,7 +207,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
     fehler.push("Die Kontur ist noch offen (Endpunkte verbinden, um ein Profil zu schließen).");
   }
 
-  // 4. Einheitliche Verschachtelungslogik für Polygone und Kreise (Außen vs. Innen)
+  // 4. Einheitliche Verschachtelungslogik für Polygone und Kreise (beliebige Tiefe + Schnittprüfung)
   type Kontur =
     | { art: "poly"; punkte: Punkt[]; flaeche: number }
     | { art: "kreis"; cx: number; cy: number; r: number; flaeche: number };
@@ -206,12 +216,75 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
     ...kreise.map((k) => ({ art: "kreis" as const, cx: k.cx, cy: k.cy, r: k.r, flaeche: Math.PI * k.r * k.r })),
   ].sort((a, b) => b.flaeche - a.flaeche);
 
+  const abstandPunktSegment2D = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
+    const vx = bx - ax;
+    const vy = by - ay;
+    const l2 = vx * vx + vy * vy;
+    if (l2 <= 1e-12) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2));
+    return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+  };
+
+  const minAbstandKreisPoly = (cx: number, cy: number, poly: Punkt[]): number => {
+    let m = Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      m = Math.min(m, abstandPunktSegment2D(cx, cy, a[0], a[1], b[0], b[1]));
+    }
+    return m;
+  };
+
+  const segmenteSchneiden = (a: Punkt, b: Punkt, c: Punkt, d: Punkt): boolean => {
+    const ccw = (p1: Punkt, p2: Punkt, p3: Punkt) => (p3[1] - p1[1]) * (p2[0] - p1[0]) > (p2[1] - p1[1]) * (p3[0] - p1[0]);
+    return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
+  };
+
+  const konturenSchneidenSich = (a: Kontur, b: Kontur): boolean => {
+    if (a.art === "kreis" && b.art === "kreis") {
+      const d = dist(a.cx, a.cy, b.cx, b.cy);
+      return d < a.r + b.r - 0.05 && d > Math.abs(a.r - b.r) + 0.05;
+    }
+    if (a.art === "poly" && b.art === "kreis") {
+      const minD = minAbstandKreisPoly(b.cx, b.cy, a.punkte);
+      if (minD < b.r - 0.05) return true;
+      return false;
+    }
+    if (a.art === "kreis" && b.art === "poly") {
+      const minD = minAbstandKreisPoly(a.cx, a.cy, b.punkte);
+      if (minD < a.r - 0.05) return true;
+      return false;
+    }
+    if (a.art === "poly" && b.art === "poly") {
+      for (let i = 0; i < a.punkte.length; i++) {
+        const a1 = a.punkte[i];
+        const a2 = a.punkte[(i + 1) % a.punkte.length];
+        for (let j = 0; j < b.punkte.length; j++) {
+          const b1 = b.punkte[j];
+          const b2 = b.punkte[(j + 1) % b.punkte.length];
+          if (segmenteSchneiden(a1, a2, b1, b2)) return true;
+        }
+      }
+      return false;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < konturen.length; i++) {
+    for (let j = i + 1; j < konturen.length; j++) {
+      if (konturenSchneidenSich(konturen[i], konturen[j])) {
+        fehler.push("Sich schneidende oder überlappende Konturen erkannt.");
+        break;
+      }
+    }
+  }
+
   const konturEnthaelt = (aussen: Kontur, innen: Kontur): boolean => {
     if (aussen.art === "poly" && innen.art === "poly") {
       return innen.punkte.every((p) => punktInPoly(p, aussen.punkte));
     }
     if (aussen.art === "poly" && innen.art === "kreis") {
-      return punktInPoly([innen.cx, innen.cy], aussen.punkte);
+      return punktInPoly([innen.cx, innen.cy], aussen.punkte) && minAbstandKreisPoly(innen.cx, innen.cy, aussen.punkte) >= innen.r - 0.05;
     }
     if (aussen.art === "kreis" && innen.art === "kreis") {
       return dist(aussen.cx, aussen.cy, innen.cx, innen.cy) + innen.r <= aussen.r + 0.05;
@@ -226,6 +299,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
   const innenPoly: Punkt[][] = [];
   const kreiseAussen: Array<{ cx: number; cy: number; r: number }> = [];
   const kreiseInnen: Array<{ cx: number; cy: number; r: number }> = [];
+  const stufen: ProfilStufe[] = [];
 
   for (let i = 0; i < konturen.length; i++) {
     let tiefe = 0;
@@ -235,19 +309,23 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
     const k = konturen[i];
     const istInnen = tiefe % 2 === 1;
     if (k.art === "poly") {
+      stufen.push({ tiefe, art: "poly", punkte: k.punkte });
       if (istInnen) innenPoly.push(k.punkte);
       else aussenPolys.push(k.punkte);
     } else {
+      stufen.push({ tiefe, art: "kreis", cx: k.cx, cy: k.cy, r: k.r });
       if (istInnen) kreiseInnen.push({ cx: k.cx, cy: k.cy, r: k.r });
       else kreiseAussen.push({ cx: k.cx, cy: k.cy, r: k.r });
     }
   }
+  stufen.sort((a, b) => a.tiefe - b.tiefe);
 
   return {
     aussen: aussenPolys.length > 0 ? aussenPolys : null,
     innen: innenPoly,
     kreiseAussen,
     kreiseInnen,
+    stufen,
     offen,
     fehler,
     warnungen,
@@ -327,6 +405,9 @@ export function skizzeLoesen(
           fehler.push("Widerspruch: Linie kann nicht gleichzeitig vertikal und nicht-90° sein.");
         }
       }
+    }
+    if (b.art === "parallel" && bedingungen.some((x) => x.art === "rechtwinklig" && x.ziel === b.ziel && x.bezug === b.bezug)) {
+      fehler.push("Widersprüchliche Bedingungen: Linie kann nicht gleichzeitig parallel und rechtwinklig zur selben Bezugslinie sein.");
     }
   }
   if (fehler.length > 0) return { ok: false, elemente, fehler };
@@ -466,6 +547,45 @@ export function skizzeLoesen(
           fehler.push("Bedingung „Gleiche Länge“ konnte nicht aufgelöst werden.");
         }
       }
+    } else if (b.art === "parallel" || b.art === "rechtwinklig") {
+      const ref = byId.get(b.bezug);
+      const ziel = byId.get(b.ziel);
+      if (ref?.typ === "linie" && ziel?.typ === "linie") {
+        const a1 = Math.atan2(ref.y2 - ref.y1, ref.x2 - ref.x1);
+        const a2 = Math.atan2(ziel.y2 - ziel.y1, ziel.x2 - ziel.x1);
+        if (b.art === "parallel" && Math.abs(Math.sin(a2 - a1)) > 0.02) {
+          fehler.push("Bedingung „Parallel“ konnte nicht aufgelöst werden.");
+        }
+        if (b.art === "rechtwinklig" && Math.abs(Math.cos(a2 - a1)) > 0.02) {
+          fehler.push("Bedingung „Rechtwinklig“ konnte nicht aufgelöst werden.");
+        }
+      }
+    } else if (b.art === "winkel") {
+      const ziel = byId.get(b.ziel);
+      if (ziel?.typ === "linie") {
+        let basisAng = 0;
+        if (b.bezug) {
+          const ref = byId.get(b.bezug);
+          if (ref?.typ === "linie") basisAng = Math.atan2(ref.y2 - ref.y1, ref.x2 - ref.x1);
+        }
+        const sollAng = basisAng + (b.wert * Math.PI) / 180;
+        const istAng = Math.atan2(ziel.y2 - ziel.y1, ziel.x2 - ziel.x1);
+        if (Math.abs(Math.sin(istAng - sollAng)) > 0.02 || Math.cos(istAng - sollAng) < 0.99) {
+          fehler.push(`Winkelbedingung (${b.wert}°) konnte nicht erfüllt werden.`);
+        }
+      }
+    } else if (b.art === "zusammenfallend") {
+      const ea = byId.get(b.a);
+      const eb = byId.get(b.b);
+      if (ea?.typ === "linie" && eb?.typ === "linie") {
+        const ax = b.endeA === 1 ? ea.x1 : ea.x2;
+        const ay = b.endeA === 1 ? ea.y1 : ea.y2;
+        const bx = b.endeB === 1 ? eb.x1 : eb.x2;
+        const by = b.endeB === 1 ? eb.y1 : eb.y2;
+        if (dist(ax, ay, bx, by) > 0.05) {
+          fehler.push("Punkt-Verbindung (zusammenfallend) konnte nicht aufgelöst werden.");
+        }
+      }
     }
   }
   if (fehler.length > 0) return { ok: false, elemente, fehler };
@@ -490,18 +610,31 @@ export function skizzeZuFormen(skizze: SkizzeDaten, teilHoehe: number): { ok: bo
   const formen: Form[] = [];
   let fidIdx = 0;
   const naechsteFid = () => alteFids[fidIdx++] ?? crypto.randomUUID();
-  for (const poly of prof.aussen ?? []) {
-    formen.push({ typ: "polygon", fid: naechsteFid(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
-  }
-  for (const kr of prof.kreiseAussen) {
-    formen.push({ typ: "kreis", fid: naechsteFid(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
-  }
-  // Innenkonturen werden immer ausgeschnitten
-  for (const poly of prof.innen) {
-    formen.push({ typ: "polygon", fid: naechsteFid(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
-  }
-  for (const kr of prof.kreiseInnen) {
-    formen.push({ typ: "kreis", fid: naechsteFid(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+  if (prof.stufen && prof.stufen.length > 0) {
+    for (const s of prof.stufen) {
+      const istInnen = s.tiefe % 2 === 1;
+      const stufeOp = istInnen ? "abziehen" : op;
+      const stufeLoch = istInnen ? true : loch;
+      if (s.art === "poly" && s.punkte) {
+        formen.push({ typ: "polygon", fid: naechsteFid(), punkte: s.punkte, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: stufeLoch, operation: stufeOp });
+      } else if (s.art === "kreis" && s.cx !== undefined && s.cy !== undefined && s.r !== undefined) {
+        formen.push({ typ: "kreis", fid: naechsteFid(), x: s.cx, y: s.cy, r: s.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: stufeLoch, operation: stufeOp });
+      }
+    }
+  } else {
+    for (const poly of prof.aussen ?? []) {
+      formen.push({ typ: "polygon", fid: naechsteFid(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
+    }
+    for (const kr of prof.kreiseAussen) {
+      formen.push({ typ: "kreis", fid: naechsteFid(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
+    }
+    // Innenkonturen werden immer ausgeschnitten
+    for (const poly of prof.innen) {
+      formen.push({ typ: "polygon", fid: naechsteFid(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+    }
+    for (const kr of prof.kreiseInnen) {
+      formen.push({ typ: "kreis", fid: naechsteFid(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+    }
   }
   if (formen.length === 0) return { ok: false, formen: [], fehler: ["Kein geschlossenes Profil gefunden."] };
   return { ok: true, formen, fehler: [] };
