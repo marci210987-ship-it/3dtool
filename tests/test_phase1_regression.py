@@ -49,7 +49,7 @@ class WorkerLifecycleTest(unittest.TestCase):
 
         projekt = {
             "format": "cadstudio.projekt",
-            "version": 1,
+            "version": 2,
             "name": "Test",
             "schublade": {"innenbreite_mm": 480, "innentiefe_mm": 420},
             "boxen": [],
@@ -100,7 +100,7 @@ class GeometrieUndVorschauGenauigkeitTest(unittest.TestCase):
         ]
         basis_projekt = {
             "format": "cadstudio.projekt",
-            "version": 1,
+            "version": 2,
             "name": "Genauigkeit",
             "schublade": {"innenbreite_mm": 480, "innentiefe_mm": 420},
             "boxen": [],

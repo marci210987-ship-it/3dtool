@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { leseSicherung, useSicherung } from "./sicherung";
-const leer = { format: "cadstudio.projekt", version: 1, name: "Leer", schublade: {}, boxen: [] };
+const leer = { format: "cadstudio.projekt", version: 2, name: "Leer", schublade: {}, boxen: [] };
 beforeEach(() => { localStorage.clear(); vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("Projektwiederherstellung", () => {

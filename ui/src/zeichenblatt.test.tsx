@@ -781,28 +781,29 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     expect(screen.getByTestId("historie-kante-0").textContent).toContain("Verrundung 1 (2.5 mm, 1K)");
   });
 
-  it("löscht eindeutige alte Seiten-Skizzen atomar mit Undo/Redo und blockiert mehrdeutige Löschungen", async () => {
+  it("löscht verknüpfte Seiten-Skizzen mit zielSeitenlochIds atomar inkl. Undo/Redo", async () => {
     const benutzer = userEvent.setup();
-    const eindeutig: Eigenteil = {
+    const teil: Eigenteil = {
       ...neuesTeil([]),
       hoehe_mm: 15,
       formen: [{ typ: "rechteck", fid: "f_1", x: 0, y: 0, b: 60, t: 40, h_mm: 15, loch: false }],
       skizzen: [
         {
-          id: "sk_alt",
-          name: "Alte Seitenskizze",
+          id: "sk_neu",
+          name: "Seitenskizze",
           flaeche: "vorne",
           operation: "abziehen",
           tiefe_mm: 4,
+          zielSeitenlochIds: ["sl_1"],
           elemente: [{ id: "c1", typ: "kreis", cx: 20, cy: 6, r: 3 }],
           bedingungen: [],
         },
       ],
       seitenloecher: [
-        { seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 },
+        { id: "sl_1", seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 },
       ],
     };
-    const { unmount } = render(<Huelle start={[eindeutig]} />);
+    render(<Huelle start={[teil]} />);
     expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
     expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
 
@@ -813,148 +814,31 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     await benutzer.click(screen.getByTestId("rueckgaengig"));
     expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
     expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
-    unmount();
-
-    const mehrdeutig: Eigenteil = {
-      ...eindeutig,
-      seitenloecher: [
-        { seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 },
-        { seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 },
-      ],
-    };
-    render(<Huelle start={[mehrdeutig]} />);
-    await benutzer.click(screen.getByTestId("historie-skizze-del-0"));
-    expect(screen.getByTestId("historie-fehler").textContent).toContain("nicht eindeutig");
-    expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
-    expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
   });
 
-  it("Phase 10.3: Repariert alte Projektdatei bei Aufsatz-Änderung und blockiert Löschen gemeinsamer Seitenskizzen", async () => {
+  it("Neues Projekt: Aufsatzhöhe und Grundkörperhöhe ändern führt Tasche über explizite bezug_fid mit Undo/Redo nach", async () => {
     const benutzer = userEvent.setup();
-    const altProjekt: Eigenteil = {
-      ...neuesTeil([]),
-      hoehe_mm: 10,
-      formen: [
-        { typ: "rechteck", x: 0, y: 0, b: 40, t: 40, z_mm: 0, h_mm: 10, loch: false },
-        { typ: "rechteck", x: 5, y: 5, b: 20, t: 20, z_mm: 10, h_mm: 3, loch: false },
-        { typ: "rechteck", x: 10, y: 10, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
-      ],
-      skizzen: [
-        {
-          id: "sk_s1",
-          name: "Seite 1",
-          flaeche: "vorne",
-          operation: "abziehen",
-          tiefe_mm: 4,
-          elemente: [{ id: "c1", typ: "kreis", cx: 20, cy: 6, r: 3 }],
-          bedingungen: [],
-        },
-        {
-          id: "sk_s2",
-          name: "Seite 2",
-          flaeche: "vorne",
-          operation: "abziehen",
-          tiefe_mm: 4,
-          elemente: [{ id: "c2", typ: "kreis", cx: 20, cy: 6, r: 3 }],
-          bedingungen: [],
-        },
-      ],
-      seitenloecher: [{ seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 }],
-    };
-    render(<Huelle start={[altProjekt]} />);
-
-    // Aufsatz (Form 1) Höhe von 3 auf 5 mm erhöhen -> Tasche (Form 2) wandert auf z=13 mm
-    await benutzer.click(screen.getByTestId("historie-form-1"));
-    const hInput = screen.getByTestId("form-h") as HTMLInputElement;
-    await benutzer.clear(hInput);
-    await benutzer.type(hInput, "5");
-    await benutzer.click(screen.getByTestId("historie-form-2"));
-    expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("13");
-
-    // Zwei Skizzen auf derselben Seiten-OP: Löschen & Deaktivieren blockiert!
-    await benutzer.click(screen.getByTestId("historie-skizze-del-0"));
-    expect(screen.getByTestId("historie-fehler").textContent).toContain("mehrere Skizzen");
-    expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
-    expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
-
-    await benutzer.click(screen.getByTestId("historie-skizze-toggle-0"));
-    expect(screen.getByTestId("historie-fehler").textContent).toContain("mehrere Skizzen");
-  });
-
-  it("Phase 10.4: Blockiert Änderungen bei mehrdeutiger Referenz vollständig und erlaubt sie nach manueller Neuauswahl inkl. Undo/Redo", async () => {
-    const benutzer = userEvent.setup();
-    const mehrdeutig: Eigenteil = {
+    const teil: Eigenteil = {
       ...neuesTeil([]),
       hoehe_mm: 10,
       formen: [
         { typ: "rechteck", fid: "g0", x: 0, y: 0, b: 50, t: 50, z_mm: 0, h_mm: 10, loch: false },
-        { typ: "rechteck", fid: "a1", x: 5, y: 5, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
-        { typ: "rechteck", fid: "a2", x: 10, y: 10, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
-        { typ: "rechteck", fid: "t1", x: 12, y: 12, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
+        { typ: "rechteck", fid: "a1", x: 10, y: 10, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false, bezug_fid: "g0" },
+        { typ: "rechteck", fid: "t1", x: 15, y: 15, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen", bezug_fid: "a1", bezug_tiefe_mm: 2 },
       ],
     };
-    render(<Huelle start={[mehrdeutig]} />);
-    expect(screen.getByTestId("bezug-mehrdeutig-warnung")).toBeTruthy();
+    render(<Huelle start={[teil]} />);
 
-    // Höhe von Aufsatz 1 ändern -> muss vollständig blockiert werden!
-    await benutzer.click(screen.getByTestId("historie-form-1"));
-    const hInput = screen.getByTestId("form-h") as HTMLInputElement;
-    await benutzer.clear(hInput);
-    await benutzer.type(hInput, "5");
-    expect(screen.getByTestId("historie-fehler").textContent).toContain("Mehrdeutige Abhängigkeit");
-    await benutzer.click(screen.getByTestId("historie-form-3"));
-    expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("11");
-    await benutzer.click(screen.getByTestId("historie-form-1"));
-    expect((screen.getByTestId("form-h") as HTMLInputElement).value).toBe("3");
-
-    // Vorgänger manuell auf Aufsatz 1 (Index 1) setzen -> Warnung verschwindet, Änderung wird möglich
-    await benutzer.selectOptions(screen.getByTestId("bezug-neuauswahl-3"), "1");
-    expect(screen.queryByTestId("bezug-mehrdeutig-warnung")).toBeNull();
-
+    // Aufsatzhöhe 3 -> 5 mm ändern -> Tasche wandert auf z=13 mm
     await benutzer.click(screen.getByTestId("historie-form-1"));
     await benutzer.clear(screen.getByTestId("form-h"));
     await benutzer.type(screen.getByTestId("form-h"), "5");
-    await benutzer.click(screen.getByTestId("historie-form-3"));
+    await benutzer.click(screen.getByTestId("historie-form-2"));
     expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("13");
 
-    // Undo setzt z_mm zurück
+    // Undo stellt z=11 wieder her
     await benutzer.click(screen.getByTestId("rueckgaengig"));
-    await benutzer.click(screen.getByTestId("historie-form-3"));
+    await benutzer.click(screen.getByTestId("historie-form-2"));
     expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("11");
-  });
-
-  it("Phase 10.5: Blockiert Löschen und Deaktivieren eines mehrdeutigen Trägers ohne fid (kein Undo-Eintrag) und erlaubt es nach Neuauswahl", async () => {
-    const benutzer = userEvent.setup();
-    const altOhneFid: Eigenteil = {
-      ...neuesTeil([]),
-      hoehe_mm: 10,
-      formen: [
-        { typ: "rechteck", x: 0, y: 0, b: 50, t: 50, z_mm: 0, h_mm: 10, loch: false },
-        { typ: "rechteck", x: 5, y: 5, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
-        { typ: "rechteck", x: 10, y: 10, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
-        { typ: "rechteck", x: 12, y: 12, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
-      ],
-    };
-    render(<Huelle start={[altOhneFid]} />);
-    const undo = screen.getByTestId("rueckgaengig") as HTMLButtonElement;
-    expect(undo.disabled).toBe(true);
-
-    // Träger 1 löschen -> blockiert, kein Undo-Eintrag, alle 4 Formen bleiben vorhanden
-    await benutzer.click(screen.getByTestId("historie-form-del-1"));
-    expect(screen.getByTestId("historie-fehler").textContent).toContain("Mehrdeutige Abhängigkeit");
-    expect(screen.getByTestId("historie-form-3")).toBeTruthy();
-    expect(undo.disabled).toBe(true);
-
-    // Träger 1 deaktivieren -> ebenfalls blockiert
-    await benutzer.click(screen.getByTestId("historie-form-toggle-1"));
-    expect(screen.getByTestId("historie-fehler").textContent).toContain("Mehrdeutige Abhängigkeit");
-    expect(undo.disabled).toBe(true);
-
-    // Manuell auf Aufsatz 1 (Index 1) zuordnen -> danach lässt sich der ungenutzte Träger 2 regulär löschen
-    await benutzer.selectOptions(screen.getByTestId("bezug-neuauswahl-3"), "1");
-    expect(screen.queryByTestId("bezug-mehrdeutig-warnung")).toBeNull();
-    await benutzer.click(screen.getByTestId("historie-form-del-2"));
-    expect(screen.queryByTestId("historie-form-3")).toBeNull();
-    expect(screen.getByTestId("historie-form-2")).toBeTruthy();
   });
 });

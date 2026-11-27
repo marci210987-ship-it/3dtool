@@ -20,27 +20,40 @@ def _leeres_projekt_dict(name: str = "Test") -> dict:
 
 
 class UnifiedWorkspaceBackendTest(unittest.TestCase):
-    def test_altes_projekt_ohne_1_4_felder_laedt_kompatibel(self):
+    def test_veraltetes_v1_projekt_wird_abgelehnt_und_nicht_veraendert(self):
         with tempfile.TemporaryDirectory() as tmp:
-            pfad = Path(tmp) / "alt.cadstudio.json"
-            daten = {
-                **_leeres_projekt_dict(),
-                "nur_eigene": True,
-                "eigene": [
-                    {
-                        "id": "E1",
-                        "name": "Alte Platte",
-                        "hoehe_mm": 8,
-                        "formen": [{"typ": "rechteck", "x": 0, "y": 0, "b": 40, "t": 30, "loch": False}],
-                    }
-                ],
-            }
-            pfad.write_text(json.dumps(daten), encoding="utf-8")
-            p = projekt_laden(pfad)
-            self.assertEqual(len(p.eigene), 1)
-            self.assertEqual(p.eigene[0].z_mm, 0.0)
-            self.assertTrue(p.eigene[0].sichtbar)
-            self.assertEqual(p.eigene[0].gruppe_id, "")
+            pfad = Path(tmp) / "alt_v1.cadstudio.json"
+            roh = json.dumps(
+                {
+                    "format": "cadstudio.projekt",
+                    "version": 1,
+                    "name": "AltV1",
+                    "schublade": {"innenbreite_mm": 200, "innentiefe_mm": 200},
+                    "boxen": [],
+                    "nur_eigene": True,
+                    "eigene": [
+                        {
+                            "id": "E1",
+                            "name": "Alte Platte",
+                            "hoehe_mm": 8,
+                            "formen": [{"typ": "rechteck", "x": 0, "y": 0, "b": 40, "t": 30, "loch": False}],
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            )
+            pfad.write_text(roh, encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                projekt_laden(pfad)
+            self.assertIn("älteren CAD-Studio-Version", str(ctx.exception))
+            # Datei bleibt beim Ablehnen völlig unverändert
+            self.assertEqual(pfad.read_text(encoding="utf-8"), roh)
+
+            # Auch Dateien ohne format/version werden sauber abgelehnt
+            ohne_format_pfad = Path(tmp) / "ohne_format.cadstudio.json"
+            ohne_format_pfad.write_text(json.dumps({"name": "OhneFormat", "boxen": []}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                projekt_laden(ohne_format_pfad)
 
     def test_mehrere_bauteile_global_positioniert_und_3mf_getrennt(self):
         befehl, _info = freecad_befehl()

@@ -7,7 +7,7 @@ import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
 import { neueLeereSkizze, SkizzePanel } from "./skizze_panel";
-import { seitenloecherFuerAlteSkizzeAufloesen, teilMitSkizzeAktualisieren, type SkizzeDaten } from "./skizze";
+import { teilMitSkizzeAktualisieren, type SkizzeDaten } from "./skizze";
 import { KantenPanel } from "./kanten_panel";
 import { HistoriePanel } from "./historie_panel";
 import {
@@ -37,8 +37,6 @@ import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./im
 import { leseStlBuffer } from "./stl_import";
 import { stlBereichStrecken, stlBereichVerschieben, type Achse as StlAchse, type StlBereichBox } from "./stl_bereich";
 import {
-  aenderungMitBezugPruefen,
-  alteBezuegeRekonstruieren,
   aussenBox,
   aussenmass,
   bauteileAusrichten,
@@ -56,6 +54,7 @@ import {
   Eigenteil,
   abstandsvorschlag,
   fangpunkte,
+  formAbhaengigkeitenAktualisieren,
   formAnzeigename,
   obersteTragForm,
   verloreneFormBezuege,
@@ -377,17 +376,7 @@ export function Zeichnen({
     zukunft.current = [];
   }
 
-  function onChange(neu: Eigenteil[], art: "einmal" | "zug" | "tippen" = "einmal"): boolean {
-    const vorherById = new Map(teile.map((t) => [t.id, t]));
-    const geprueft: Eigenteil[] = [];
-    for (const t of neu) {
-      const res = aenderungMitBezugPruefen(vorherById.get(t.id), bedingungenAnwenden(bedingungenBereinigen(t)));
-      if (!res.ok) {
-        setHistorieFehler(res.fehler);
-        return false;
-      }
-      geprueft.push(res.teil);
-    }
+  function onChange(neu: Eigenteil[], art: "einmal" | "zug" | "tippen" = "einmal") {
     setHistorieFehler("");
     if (art === "einmal") {
       merke();
@@ -396,8 +385,7 @@ export function Zeichnen({
       if (jetzt - letzteEingabe.current > 800) merke();
       letzteEingabe.current = jetzt;
     }
-    onChangeProp(geprueft);
-    return true;
+    onChangeProp(neu.map((t) => formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t)))));
   }
 
   function rueckgaengig() {
@@ -3994,62 +3982,11 @@ export function Zeichnen({
               )}
               {(() => {
                 const verlorene = verloreneFormBezuege(teil);
-                const mehrdeutige = alteBezuegeRekonstruieren(teil).mehrdeutig;
-                return (
-                  <>
-                    {verlorene.length > 0 && (
-                      <p className="fehler" role="alert" data-testid="bezug-warnung" style={{ marginBottom: 6 }}>
-                        Referenz verloren: {verlorene.map((v) => v.name).join(", ")} (Vorgänger-Form gelöscht oder deaktiviert).
-                      </p>
-                    )}
-                    {mehrdeutige.length > 0 && (
-                      <div className="fehler" role="alert" data-testid="bezug-mehrdeutig-warnung" style={{ marginBottom: 6 }}>
-                        <p style={{ margin: 0 }}>
-                          Bezug mehrdeutig: {mehrdeutige.map((m) => m.name).join(", ")} – bitte Vorgänger-Fläche manuell neu auswählen.
-                        </p>
-                        {mehrdeutige.map((m) => (
-                          <label key={m.idx} style={{ display: "block", marginTop: 4 }}>
-                            Vorgänger für {m.name}:{" "}
-                            <select
-                              data-testid={`bezug-neuauswahl-${m.idx}`}
-                              defaultValue=""
-                              onChange={(e) => {
-                                const kIdx = Number(e.target.value);
-                                if (!Number.isInteger(kIdx) || kIdx < 0) return;
-                                onChange(
-                                  teile.map((t) => {
-                                    if (t.id !== teil.id) return t;
-                                    const formenNeu = [...t.formen];
-                                    const kForm = formenNeu[kIdx];
-                                    const mForm = formenNeu[m.idx];
-                                    if (!kForm || !mForm) return t;
-                                    const kFid = kForm.fid || crypto.randomUUID();
-                                    if (!kForm.fid) formenNeu[kIdx] = { ...kForm, fid: kFid };
-                                    const istAbz = Boolean(mForm.loch || mForm.operation === "abziehen");
-                                    const tiefe = istAbz && mForm.h_mm !== undefined ? Math.max(0, bereinigen(mForm.h_mm - 1)) : undefined;
-                                    formenNeu[m.idx] = {
-                                      ...mForm,
-                                      bezug_fid: kFid,
-                                      ...(tiefe !== undefined ? { bezug_tiefe_mm: tiefe } : {}),
-                                    };
-                                    return { ...t, formen: formenNeu };
-                                  }),
-                                );
-                              }}
-                            >
-                              <option value="">-- Vorgänger wählen --</option>
-                              {m.kandidaten.map((k) => (
-                                <option key={k.idx} value={k.idx}>
-                                  {k.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                );
+                return verlorene.length > 0 ? (
+                  <p className="fehler" role="alert" data-testid="bezug-warnung" style={{ marginBottom: 6 }}>
+                    Referenz verloren: {verlorene.map((v) => v.name).join(", ")} (Vorgänger-Form gelöscht oder deaktiviert).
+                  </p>
+                ) : null;
               })()}
               <HistoriePanel
                 teil={teil}
@@ -4068,10 +4005,8 @@ export function Zeichnen({
                   );
                 }}
                 onFormLoeschen={(idx) => {
-                  const ok = onChange(
-                    teile.map((t) => (t.id === teil.id ? { ...t, formen: t.formen.filter((_, i) => i !== idx) } : t)),
-                  );
-                  if (ok && auswahl === idx) setAuswahl(null);
+                  formen(teil.formen.filter((_, i) => i !== idx));
+                  if (auswahl === idx) setAuswahl(null);
                 }}
                 onSkizzeOeffnen={(skizzeId) => {
                   const sk = (teil.skizzen ?? []).find((s) => s.id === skizzeId);
@@ -4086,11 +4021,6 @@ export function Zeichnen({
                   const neuAktiv = sk.aktiv === false;
                   const zielFids = new Set(sk.zielFormFids ?? []);
                   const zielSlIds = new Set(sk.zielSeitenlochIds ?? []);
-                  const altMatch = seitenloecherFuerAlteSkizzeAufloesen(teil, sk);
-                  if (!altMatch.ok) {
-                    setHistorieFehler(altMatch.fehler);
-                    return;
-                  }
                   setHistorieFehler("");
                   onChange(
                     teile.map((t) =>
@@ -4103,8 +4033,8 @@ export function Zeichnen({
                                 ? { ...f, aktiv: neuAktiv }
                                 : f,
                             ),
-                            seitenloecher: (t.seitenloecher ?? []).map((sl, idx) =>
-                              (sl.id && zielSlIds.has(sl.id)) || altMatch.indizes.has(idx) ? { ...sl, aktiv: neuAktiv } : sl,
+                            seitenloecher: (t.seitenloecher ?? []).map((sl) =>
+                              sl.id && zielSlIds.has(sl.id) ? { ...sl, aktiv: neuAktiv } : sl,
                             ),
                           }
                         : t,
@@ -4116,11 +4046,6 @@ export function Zeichnen({
                   if (!sk) return;
                   const zielFids = new Set(sk.zielFormFids ?? []);
                   const zielSlIds = new Set(sk.zielSeitenlochIds ?? []);
-                  const altMatch = seitenloecherFuerAlteSkizzeAufloesen(teil, sk);
-                  if (!altMatch.ok) {
-                    setHistorieFehler(altMatch.fehler);
-                    return;
-                  }
                   setHistorieFehler("");
                   onChange(
                     teile.map((t) =>
@@ -4129,9 +4054,7 @@ export function Zeichnen({
                             ...t,
                             skizzen: (t.skizzen ?? []).filter((s) => s.id !== skizzeId),
                             formen: t.formen.filter((f) => !(f.fid && zielFids.has(f.fid)) && !f.fid?.startsWith(`${skizzeId}_`)),
-                            seitenloecher: (t.seitenloecher ?? []).filter(
-                              (sl, idx) => (!sl.id || !zielSlIds.has(sl.id)) && !altMatch.indizes.has(idx),
-                            ),
+                            seitenloecher: (t.seitenloecher ?? []).filter((sl) => !sl.id || !zielSlIds.has(sl.id)),
                           }
                         : t,
                     ),

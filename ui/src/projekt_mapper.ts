@@ -60,6 +60,9 @@ export const BEREICHE = [
   { id: "gehaeuse", titel: "Elektronikgehäuse", text: "Gehäuse mit Deckel, Platinenstützen und Wandöffnungen.", bereit: true },
 ];
 
+export const PROJEKT_FORMAT = "cadstudio.projekt";
+export const PROJEKT_FORMAT_VERSION = 2;
+
 export function anProjekt(
   name: string,
   schublade: Schublade,
@@ -74,8 +77,8 @@ export function anProjekt(
   nurGehaeuse = false,
 ) {
   return {
-    format: "cadstudio.projekt",
-    version: 1,
+    format: PROJEKT_FORMAT,
+    version: PROJEKT_FORMAT_VERSION,
     name,
     schublade,
     notiz: "",

@@ -93,8 +93,10 @@ class KabelPruefung(unittest.TestCase):
         auftrag = auftrag_bauen(Projekt(name="Konflikt", nur_kabel=True, kabel=[a, b]))
         self.assertFalse(auftrag["ok"])
 
-    def test_altes_projekt_ohne_kabel_laedt(self):
-        projekt = Projekt.from_dict({"format": "cadstudio.projekt", "version": 1, "name": "Alt"})
+    def test_v2_roundtrip_und_v1_ablehnung(self):
+        with self.assertRaises(ValueError):
+            Projekt.from_dict({"format": "cadstudio.projekt", "version": 1, "name": "Alt"})
+        projekt = Projekt.from_dict({"format": "cadstudio.projekt", "version": 2, "name": "Neu"})
         self.assertEqual(projekt.kabel, [])
         self.assertFalse(projekt.nur_kabel)
         hin = teil_anlegen("ecke")

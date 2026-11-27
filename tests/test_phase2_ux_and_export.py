@@ -80,7 +80,7 @@ class Export3MFUndSTEPTest(unittest.TestCase):
         projekt = Projekt.from_dict(
             {
                 "format": "cadstudio.projekt",
-                "version": 1,
+                "version": 2,
                 "name": "Phase2Export",
                 "schublade": {"innenbreite_mm": 480, "innentiefe_mm": 420},
                 "boxen": [],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { profileErkennen, seitenloecherFuerAlteSkizzeAufloesen, skizzeLoesen, skizzeZuFormen, teilMitSkizzeAktualisieren, type SkizzeDaten, type SkizzeElement } from "./skizze";
+import { profileErkennen, skizzeLoesen, skizzeZuFormen, teilMitSkizzeAktualisieren, type SkizzeDaten, type SkizzeElement } from "./skizze";
 import { neuesTeil, type Eigenteil } from "./zeichnen";
 
 describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeiten", () => {
@@ -232,177 +232,41 @@ describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeite
     const kreise2 = res2.teil.formen.slice(1);
     expect(kreise2.find((f) => f.typ === "kreis" && f.x === 20)?.fid).toBe(fidA1);
     expect(kreise2.find((f) => f.typ === "kreis" && f.x === 60)?.fid).toBe(fidB1);
+    expect(res2.teil.skizzen![0].zielFormMap).toBeTruthy();
+  });
 
-    // Alte Seiten-Skizze ohne zielSeitenlochIds: eindeutig vs. mehrdeutig
-    const altTeilEindeutig = {
-      ...basis,
-      seitenloecher: [{ seite: "vorne" as const, art: "rund" as const, operation: "abziehen" as const, pos_mm: 20, z_mm: 5, d_mm: 6, tiefe_mm: 4 }],
-    };
-    const altSkizze: SkizzeDaten = {
-      id: "sk_alt",
-      name: "Alt",
-      flaeche: "vorne",
-      operation: "abziehen",
+  it("Neue Ringskizze speichert zielFormMap explizit und behält fids bei Außenradius-Änderung 6->7 mm", () => {
+    const basis = { ...neuesTeil([]), hoehe_mm: 10, formen: [{ typ: "rechteck" as const, fid: "b1", x: 0, y: 0, b: 60, t: 60, h_mm: 10, loch: false }] };
+    const ringSk: SkizzeDaten = {
+      id: "sk_ring_neu",
+      name: "Ring",
+      flaeche: "oben",
+      operation: "aufbauen",
       tiefe_mm: 4,
-      elemente: [{ id: "c1", typ: "kreis", cx: 20, cy: 5, r: 3 }],
+      bezug_fid: "b1",
+      elemente: [
+        { id: "k_out", typ: "kreis", cx: 25, cy: 25, r: 6 },
+        { id: "k_in", typ: "kreis", cx: 25, cy: 25, r: 3 },
+      ],
       bedingungen: [],
     };
-    const m1 = seitenloecherFuerAlteSkizzeAufloesen(altTeilEindeutig, altSkizze);
-    expect(m1.ok).toBe(true);
-    if (m1.ok) expect(Array.from(m1.indizes)).toEqual([0]);
+    const r1 = teilMitSkizzeAktualisieren(basis, ringSk, 10);
+    expect(r1.ok).toBe(true);
+    const fidOut = r1.teil.formen.find((f) => f.typ === "kreis" && !f.loch)?.fid;
+    const fidIn = r1.teil.formen.find((f) => f.typ === "kreis" && f.loch)?.fid;
+    expect(fidOut).toBeTruthy();
+    expect(fidIn).toBeTruthy();
 
-    const altTeilMehrdeutig = {
-      ...altTeilEindeutig,
-      seitenloecher: [
-        ...altTeilEindeutig.seitenloecher!,
-        { seite: "vorne" as const, art: "rund" as const, operation: "abziehen" as const, pos_mm: 20, z_mm: 5, d_mm: 6, tiefe_mm: 4 },
-      ],
-    };
-    const m2 = seitenloecherFuerAlteSkizzeAufloesen(altTeilMehrdeutig, altSkizze);
-    expect(m2.ok).toBe(false);
-  });
-
-  it("Phase 10.3: Rekonstruiert alte Skizzen ohne zielFormMap beim Kreis-Resize (6->2 mm) und blockiert gemeinsame Seiten-OP", () => {
-    const basisAlt: Eigenteil = {
-      ...neuesTeil([]),
-      hoehe_mm: 10,
-      formen: [
-        { typ: "rechteck", fid: "b1", x: 0, y: 0, b: 60, t: 40, z_mm: 0, h_mm: 10, loch: false },
-        { typ: "kreis", fid: "fid_15", x: 15, y: 15, r: 6, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
-        { typ: "kreis", fid: "fid_35", x: 35, y: 15, r: 4, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
-        { typ: "kreis", fid: "tasche_15", x: 15, y: 15, r: 1, z_mm: 12, h_mm: 3, loch: true, operation: "abziehen", bezug_fid: "fid_15", bezug_tiefe_mm: 2 },
-      ],
-      skizzen: [
-        {
-          id: "sk_legacy",
-          name: "Alte Kreisskizze",
-          flaeche: "oben",
-          operation: "aufbauen",
-          tiefe_mm: 4,
-          basis_z_mm: 10,
-          zielFormFids: ["fid_15", "fid_35"],
-          elemente: [
-            { id: "k1", typ: "kreis", cx: 15, cy: 15, r: 6 },
-            { id: "k2", typ: "kreis", cx: 35, cy: 15, r: 4 },
-          ],
-          bedingungen: [],
-        },
-      ],
-    };
-
-    // Kreis bei X=15 von r=6 auf r=2 mm verkleinern -> Sortierreihenfolge kehrt sich um, fids müssen bleiben!
-    const skBearbeitet: SkizzeDaten = {
-      ...basisAlt.skizzen![0],
-      elemente: [
-        { id: "k1", typ: "kreis", cx: 15, cy: 15, r: 2 },
-        { id: "k2", typ: "kreis", cx: 35, cy: 15, r: 4 },
-      ],
-    };
-    const res = teilMitSkizzeAktualisieren(basisAlt, skBearbeitet, 10);
-    expect(res.ok).toBe(true);
-    const f15 = res.teil.formen.find((f) => f.fid === "fid_15");
-    const f35 = res.teil.formen.find((f) => f.fid === "fid_35");
-    expect(f15).toMatchObject({ typ: "kreis", x: 15, r: 2 });
-    expect(f35).toMatchObject({ typ: "kreis", x: 35, r: 4 });
-    expect(res.teil.formen.find((f) => f.fid === "tasche_15")?.bezug_fid).toBe("fid_15");
-
-    // Zwei alte Seitenskizzen passen zu derselben Seiten-Operation -> beide Richtungen blockieren!
-    const teilZweiSkizzen: Eigenteil = {
-      ...neuesTeil([]),
-      hoehe_mm: 15,
-      formen: [{ typ: "rechteck", fid: "g", x: 0, y: 0, b: 40, t: 30, h_mm: 15, loch: false }],
-      skizzen: [
-        {
-          id: "sk_s1",
-          name: "Seite 1",
-          flaeche: "vorne",
-          operation: "abziehen",
-          tiefe_mm: 4,
-          elemente: [{ id: "c1", typ: "kreis", cx: 20, cy: 6, r: 3 }],
-          bedingungen: [],
-        },
-        {
-          id: "sk_s2",
-          name: "Seite 2",
-          flaeche: "vorne",
-          operation: "abziehen",
-          tiefe_mm: 4,
-          elemente: [{ id: "c2", typ: "kreis", cx: 20, cy: 6, r: 3 }],
-          bedingungen: [],
-        },
-      ],
-      seitenloecher: [{ seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 }],
-    };
-    const rDual = seitenloecherFuerAlteSkizzeAufloesen(teilZweiSkizzen, teilZweiSkizzen.skizzen![0]);
-    expect(rDual.ok).toBe(false);
-  });
-
-  it("Phase 10.4: Rekonstruiert alte Ringskizze (Außen 6->7 mm, Innen 3 mm, gleicher Mittelpunkt) eindeutig", () => {
-    const ringAlt: Eigenteil = {
-      ...neuesTeil([]),
-      hoehe_mm: 10,
-      formen: [
-        { typ: "rechteck", fid: "basis", x: 0, y: 0, b: 60, t: 60, z_mm: 0, h_mm: 10, loch: false },
-        { typ: "kreis", fid: "ring_aussen", x: 25, y: 25, r: 6, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
-        { typ: "kreis", fid: "ring_innen", x: 25, y: 25, r: 3, z_mm: 10, h_mm: 4, loch: true, operation: "abziehen" },
-      ],
-      skizzen: [
-        {
-          id: "sk_ring",
-          name: "Alter Ring",
-          flaeche: "oben",
-          operation: "aufbauen",
-          tiefe_mm: 4,
-          basis_z_mm: 10,
-          zielFormFids: ["ring_aussen", "ring_innen"],
-          elemente: [
-            { id: "k_out", typ: "kreis", cx: 25, cy: 25, r: 6 },
-            { id: "k_in", typ: "kreis", cx: 25, cy: 25, r: 3 },
-          ],
-          bedingungen: [],
-        },
-      ],
-    };
     const ringEdit: SkizzeDaten = {
-      ...ringAlt.skizzen![0],
+      ...r1.teil.skizzen![0],
       elemente: [
         { id: "k_out", typ: "kreis", cx: 25, cy: 25, r: 7 },
         { id: "k_in", typ: "kreis", cx: 25, cy: 25, r: 3 },
       ],
     };
-    const res = teilMitSkizzeAktualisieren(ringAlt, ringEdit, 10);
-    expect(res.ok).toBe(true);
-    const fOut = res.teil.formen.find((f) => f.fid === "ring_aussen");
-    const fIn = res.teil.formen.find((f) => f.fid === "ring_innen");
-    expect(fOut).toMatchObject({ typ: "kreis", x: 25, y: 25, r: 7, loch: false });
-    expect(fIn).toMatchObject({ typ: "kreis", x: 25, y: 25, r: 3, loch: true });
-
-    // Tatsächlich mehrdeutiger Fall (zwei identische Kreise gleicher Rolle und Radius am selben Mittelpunkt) bleibt blockiert
-    const doppelt: Eigenteil = {
-      ...ringAlt,
-      formen: [
-        ringAlt.formen[0],
-        { typ: "kreis", fid: "d1", x: 25, y: 25, r: 5, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
-        { typ: "kreis", fid: "d2", x: 25, y: 25, r: 5, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
-      ],
-      skizzen: [
-        {
-          id: "sk_dup",
-          name: "Doppelt",
-          flaeche: "oben",
-          operation: "aufbauen",
-          tiefe_mm: 4,
-          basis_z_mm: 10,
-          zielFormFids: ["d1", "d2"],
-          elemente: [
-            { id: "c1", typ: "kreis", cx: 25, cy: 25, r: 5 },
-            { id: "c2", typ: "kreis", cx: 25, cy: 25, r: 5 },
-          ],
-          bedingungen: [],
-        },
-      ],
-    };
-    const rDoppelt = teilMitSkizzeAktualisieren(doppelt, doppelt.skizzen![0], 10);
-    expect(rDoppelt.ok).toBe(false);
+    const r2 = teilMitSkizzeAktualisieren(r1.teil, ringEdit, 10);
+    expect(r2.ok).toBe(true);
+    expect(r2.teil.formen.find((f) => f.fid === fidOut)).toMatchObject({ r: 7, loch: false });
+    expect(r2.teil.formen.find((f) => f.fid === fidIn)).toMatchObject({ r: 3, loch: true });
   });
 });

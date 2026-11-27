@@ -29,7 +29,7 @@ class AP2GrundkoerperTest(unittest.TestCase):
         p = Projekt.from_dict(
             {
                 "format": "cadstudio.projekt",
-                "version": 1,
+                "version": 2,
                 "name": "AP2",
                 "schublade": {"innenbreite_mm": 480, "innentiefe_mm": 420},
                 "boxen": [],

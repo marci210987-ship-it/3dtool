@@ -677,107 +677,16 @@ export function skizzeZuFormen(
   return { ok: true, formen, zielFormMap: neuMap, fehler: [] };
 }
 
-/** Rekonstruiert für alte Skizzen ohne zielFormMap eine eindeutige Kontur->fid-Zuordnung anhand der bestehenden Formen. */
-export function skizzeZielFormMapRekonstruieren(
-  teil: Eigenteil,
-  skizze: SkizzeDaten,
-): { ok: true; zielFormMap: Record<string, string> } | { ok: false; fehler: string } {
-  if (skizze.zielFormMap && Object.keys(skizze.zielFormMap).length > 0) {
-    return { ok: true, zielFormMap: skizze.zielFormMap };
-  }
-  const alteFids = skizze.zielFormFids ?? [];
-  if (alteFids.length === 0) {
-    return { ok: true, zielFormMap: {} };
-  }
-  const zielSet = new Set(alteFids);
-  const zielFormen = teil.formen.filter((f) => f.fid && zielSet.has(f.fid));
-  if (zielFormen.length === 0) {
-    return { ok: true, zielFormMap: {} };
-  }
-
-  const quelleSkizze = teil.skizzen?.find((s) => s.id === skizze.id) ?? skizze;
-  const quelleGeloest = skizzeLoesen(quelleSkizze.elemente, quelleSkizze.bedingungen);
-  if (!quelleGeloest.ok) {
-    return { ok: false, fehler: "Alte Skizzenkonturen konnten nicht eindeutig zugeordnet werden (Skizze ungelöst)." };
-  }
-  const quelleProf = profileErkennen(quelleGeloest.elemente);
-  if (quelleProf.fehler.length > 0 || !quelleProf.stufen || quelleProf.stufen.length === 0) {
-    return { ok: false, fehler: "Alte Skizzenkonturen konnten nicht eindeutig zugeordnet werden." };
-  }
-
-  const tol = 0.05;
-  const polyMitte = (pts: Punkt[]): Punkt => {
-    const sx = pts.reduce((a, p) => a + p[0], 0);
-    const sy = pts.reduce((a, p) => a + p[1], 0);
-    return [sx / pts.length, sy / pts.length];
-  };
-  const passtForm = (f: Form, s: ProfilStufe): boolean => {
-    const stufeLoch = s.tiefe % 2 === 1 ? true : skizze.operation === "abziehen";
-    const formLoch = Boolean(f.loch || f.operation === "abziehen");
-    if (formLoch !== stufeLoch) return false;
-    if (s.art === "kreis" && f.typ === "kreis" && s.cx !== undefined && s.cy !== undefined) {
-      return dist(f.x, f.y, s.cx, s.cy) <= tol;
-    }
-    if (s.art === "poly" && f.typ === "polygon" && s.punkte && s.punkte.length > 0 && f.punkte.length > 0) {
-      const m1 = polyMitte(f.punkte);
-      const m2 = polyMitte(s.punkte);
-      return dist(m1[0], m1[1], m2[0], m2[1]) <= tol;
-    }
-    return false;
-  };
-  const passtExakt = (f: Form, s: ProfilStufe): boolean => {
-    if (!passtForm(f, s)) return false;
-    if (s.art === "kreis" && f.typ === "kreis" && s.r !== undefined) {
-      return Math.abs(f.r - s.r) <= tol;
-    }
-    return true;
-  };
-
-  const map: Record<string, string> = {};
-  const benutzteFids = new Set<string>();
-  const offen: ProfilStufe[] = [];
-  // 1. Durchgang: Exakte Geometrie- & Rollentreffer (z. B. unveränderter Innenkreis einer Ringskizze)
-  for (const s of quelleProf.stufen) {
-    if (!s.contourKey) continue;
-    const exakt = zielFormen.filter((f) => !benutzteFids.has(f.fid!) && passtExakt(f, s));
-    if (exakt.length === 1) {
-      const fid = exakt[0].fid!;
-      benutzteFids.add(fid);
-      map[s.contourKey] = fid;
-    } else {
-      offen.push(s);
-    }
-  }
-  // 2. Durchgang: Verbleibende eindeutige Treffer (z. B. vergrößerter Außenkreis einer Ringskizze)
-  for (const s of offen) {
-    const kandidaten = zielFormen.filter((f) => !benutzteFids.has(f.fid!) && passtForm(f, s));
-    if (kandidaten.length !== 1) {
-      return {
-        ok: false,
-        fehler:
-          "Kontur-Referenzen dieser alten Skizze sind mehrdeutig und konnten nicht sicher zugeordnet werden. Bitte Konturen trennen oder Skizze neu anlegen.",
-      };
-    }
-    const fid = kandidaten[0].fid!;
-    benutzteFids.add(fid);
-    map[s.contourKey!] = fid;
-  }
-  return { ok: true, zielFormMap: map };
-}
-
-/** Aktualisiert ein Bauteil mit einer gespeicherten Skizze (inkl. Neulösen & Ersetzen der verknüpften Formen mit stabiler Bezugshöhe). */
+/** Aktualisiert ein Bauteil mit einer gespeicherten Skizze (inkl. Neulösen & Ersetzen der verknüpften Formen mit expliziter Bezugshöhe). */
 export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten, basisHoehe: number): { ok: boolean; teil: Eigenteil; fehler: string[] } {
   const geloest = skizzeLoesen(skizze.elemente, skizze.bedingungen);
   if (!geloest.ok) return { ok: false, teil, fehler: geloest.fehler };
-
-  const mapRek = skizzeZielFormMapRekonstruieren(teil, skizze);
-  if (!mapRek.ok) return { ok: false, teil, fehler: [mapRek.fehler] };
 
   const alteFidsList = skizze.zielFormFids ?? [];
   const alteFids = new Set(alteFidsList);
   const erstIdx = teil.formen.findIndex((f) => f.fid && alteFids.has(f.fid));
 
-  // Ursprüngliche Bezugshöhe Z beibehalten bzw. aus referenzierter Vorgänger-Form neu ableiten
+  // Explizite Bezugshöhe Z aus referenzierter Vorgänger-Form bzw. gespeicherter basis_z_mm übernehmen
   let bezugZ = skizze.basis_z_mm;
   if (skizze.bezug_fid) {
     const refForm = teil.formen.find((f) => f.fid === skizze.bezug_fid && f.aktiv !== false && !f.loch && f.operation !== "abziehen");
@@ -788,21 +697,10 @@ export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten,
     }
   }
   if (bezugZ === undefined) {
-    if (erstIdx >= 0) {
-      let maxZ = 0;
-      for (const f of teil.formen.slice(0, erstIdx)) {
-        if (f.aktiv === false || f.loch || f.operation === "abziehen") continue;
-        const zf = f.z_mm ?? 0;
-        const hf = f.h_mm ?? Math.max(0.4, teil.hoehe_mm - zf);
-        maxZ = Math.max(maxZ, zf + hf);
-      }
-      bezugZ = maxZ > 0 ? maxZ : basisHoehe;
-    } else {
-      bezugZ = basisHoehe;
-    }
+    bezugZ = basisHoehe;
   }
 
-  const aktualisierteSkizze: SkizzeDaten = { ...skizze, zielFormMap: mapRek.zielFormMap, basis_z_mm: bezugZ, elemente: geloest.elemente };
+  const aktualisierteSkizze: SkizzeDaten = { ...skizze, basis_z_mm: bezugZ, elemente: geloest.elemente };
   const res = skizzeZuFormen(aktualisierteSkizze, bezugZ);
   if (!res.ok) return { ok: false, teil, fehler: res.fehler };
 
@@ -828,85 +726,4 @@ export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten,
     teil: { ...teil, formen: aktualisierteFormen, skizzen: skizzenListe },
     fehler: [],
   };
-}
-
-/** Ordnet einer alten Seitenflächen-Skizze ohne zielSeitenlochIds eindeutig ihre erzeugten Seitenlöcher zu. */
-export function seitenloecherFuerAlteSkizzeAufloesen(
-  teil: Eigenteil,
-  skizze: SkizzeDaten,
-): { ok: true; indizes: Set<number> } | { ok: false; fehler: string } {
-  if (skizze.flaeche === "oben" || (skizze.zielSeitenlochIds && skizze.zielSeitenlochIds.length > 0)) {
-    return { ok: true, indizes: new Set<number>() };
-  }
-  const seitenloecher = teil.seitenloecher ?? [];
-  const fremdeIds = new Set<string>();
-  for (const s of teil.skizzen ?? []) {
-    if (s.id === skizze.id) continue;
-    for (const slId of s.zielSeitenlochIds ?? []) fremdeIds.add(slId);
-  }
-  const indizes = new Set<number>();
-  const tol = 0.05;
-  const passtSeitenloch = (
-    sl: NonNullable<Eigenteil["seitenloecher"]>[number],
-    el: SkizzeElement,
-    sk: SkizzeDaten,
-  ): boolean => {
-    const tiefe = sk.operation === "aufbauen" ? Math.max(0.4, bereinigen(sk.tiefe_mm)) : Math.max(0, bereinigen(sk.tiefe_mm));
-    if (sl.seite !== sk.flaeche) return false;
-    if ((sl.operation ?? "abziehen") !== sk.operation) return false;
-    if (Math.abs((sl.tiefe_mm ?? 0) - tiefe) > tol) return false;
-    if (el.typ === "kreis") {
-      return (
-        sl.art === "rund" &&
-        Math.abs(sl.pos_mm - bereinigen(el.cx)) <= tol &&
-        Math.abs(sl.z_mm - bereinigen(el.cy)) <= tol &&
-        Math.abs((sl.d_mm ?? 0) - bereinigen(el.r * 2)) <= tol
-      );
-    }
-    if (el.typ === "rechteck") {
-      return (
-        sl.art === "rechteck" &&
-        Math.abs(sl.pos_mm - bereinigen(el.x + el.b / 2)) <= tol &&
-        Math.abs(sl.z_mm - bereinigen(el.y + el.t / 2)) <= tol &&
-        Math.abs((sl.b_mm ?? 0) - bereinigen(el.b)) <= tol &&
-        Math.abs((sl.h_mm ?? 0) - bereinigen(el.t)) <= tol
-      );
-    }
-    return false;
-  };
-
-  for (const el of skizze.elemente) {
-    if (el.typ !== "kreis" && el.typ !== "rechteck") continue;
-    const kandidaten: number[] = [];
-    for (let i = 0; i < seitenloecher.length; i++) {
-      if (indizes.has(i)) continue;
-      const sl = seitenloecher[i];
-      if (sl.id && fremdeIds.has(sl.id)) continue;
-      if (passtSeitenloch(sl, el, skizze)) {
-        kandidaten.push(i);
-      }
-    }
-    if (kandidaten.length !== 1) {
-      return {
-        ok: false,
-        fehler:
-          "Alte Seitenflächen-Skizze konnte nicht eindeutig zugeordnet werden (Aktion blockiert, um verwaiste oder falsche Seiten-Operationen zu verhindern).",
-      };
-    }
-    const trefferIdx = kandidaten[0];
-    const trefferSl = seitenloecher[trefferIdx];
-    for (const andere of teil.skizzen ?? []) {
-      if (andere.id === skizze.id || andere.flaeche !== skizze.flaeche) continue;
-      if (andere.zielSeitenlochIds && andere.zielSeitenlochIds.length > 0) continue;
-      if (andere.elemente.some((ael) => (ael.typ === "kreis" || ael.typ === "rechteck") && passtSeitenloch(trefferSl, ael, andere))) {
-        return {
-          ok: false,
-          fehler:
-            "Alte Seitenflächen-Skizze konnte nicht eindeutig zugeordnet werden: mehrere Skizzen passen auf dieselbe Seiten-Operation (Aktion blockiert).",
-        };
-      }
-    }
-    indizes.add(trefferIdx);
-  }
-  return { ok: true, indizes };
 }

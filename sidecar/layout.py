@@ -46,7 +46,7 @@ from sidecar.kabel import (  # noqa: E402
 
 
 FORMAT = "cadstudio.projekt"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 
 def neue_id(prefix: str = "B") -> str:
@@ -139,10 +139,14 @@ class Projekt:
 
     @staticmethod
     def from_dict(data: dict) -> "Projekt":
-        if data.get("format") not in (None, FORMAT):
-            raise ValueError("Unbekanntes Projektdateiformat.")
-        if int(data.get("version", 1)) > FORMAT_VERSION:
-            raise ValueError("Die Projektdatei ist neuer als diese CAD-Studio-Version.")
+        if not isinstance(data, dict) or data.get("format") not in (None, FORMAT):
+            raise ValueError("Unbekanntes oder veraltetes Projektdateiformat. Nur CAD-Studio-Projekte im Format v2 werden unterstützt.")
+        version = data.get("version")
+        if version is not None:
+            if int(version) < FORMAT_VERSION:
+                raise ValueError("Diese Projektdatei stammt aus einer älteren CAD-Studio-Version (Altformat) und wird nicht mehr unterstützt. Bitte ein neues Projekt anlegen.")
+            if int(version) > FORMAT_VERSION:
+                raise ValueError("Die Projektdatei ist neuer als diese CAD-Studio-Version.")
         return Projekt(
             name=data.get("name") or "Schublade",
             schublade=Schublade.from_dict(data.get("schublade") or {}),
@@ -1024,4 +1028,6 @@ def projekt_laden(pfad: Path) -> Projekt:
     import json
 
     data = json.loads(Path(pfad).read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("format") != FORMAT or data.get("version") is None:
+        raise ValueError("Diese Projektdatei stammt aus einer älteren CAD-Studio-Version (Altformat) und wird nicht mehr unterstützt. Bitte ein neues Projekt anlegen.")
     return Projekt.from_dict(data)

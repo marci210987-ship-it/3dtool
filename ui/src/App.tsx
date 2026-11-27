@@ -345,12 +345,19 @@ export function App() {
     try {
       const text = await file.text();
       const roh = JSON.parse(text);
-      if (roh?.format !== "cadstudio.projekt" || roh.version !== 1 || !roh.schublade || !Array.isArray(roh.boxen)) throw new Error("Ungültiges Projektformat.");
+      if (roh?.format === "cadstudio.projekt" && (roh.version === undefined || (typeof roh.version === "number" && roh.version < 2))) {
+        throw new Error("Diese Projektdatei stammt aus einer älteren CAD-Studio-Version und wird nicht mehr unterstützt. Bitte ein neues Projekt anlegen.");
+      }
+      if (roh?.format !== "cadstudio.projekt" || roh.version !== 2 || !roh.schublade || !Array.isArray(roh.boxen)) {
+        throw new Error("Ungültiges Projektformat.");
+      }
       // Die Dateiauswahl liefert keinen Speicherort. Der alte Pfad würde sonst überschrieben.
       await uebernehmen(roh, "");
 
       setMeldung("Projekt gelesen. Speichern legt eine neue Datei an.");
-    } catch { setMeldung("Die Datei ließ sich nicht als CAD-Studio-Projekt öffnen."); }
+    } catch (err) {
+      setMeldung(err instanceof Error && err.message.includes("älteren CAD-Studio-Version") ? err.message : "Die Datei ließ sich nicht als CAD-Studio-Projekt öffnen.");
+    }
   }
 
   useEffect(() => {

@@ -26,9 +26,11 @@ def _freecad() -> str | None:
 
 
 class GehaeusePruefung(unittest.TestCase):
-    def test_standard_ist_gueltig_und_alte_datei_laedt(self):
+    def test_standard_ist_gueltig_und_v2_roundtrip_sowie_v1_ablehnung(self):
         self.assertEqual(pruefe(standard()), [])
-        projekt = Projekt.from_dict({"format": "cadstudio.projekt", "version": 1, "name": "Alt"})
+        with self.assertRaises(ValueError):
+            Projekt.from_dict({"format": "cadstudio.projekt", "version": 1, "name": "Alt"})
+        projekt = Projekt.from_dict({"format": "cadstudio.projekt", "version": 2, "name": "Neu"})
         self.assertFalse(projekt.nur_gehaeuse)
         wieder = Projekt.from_dict(Projekt(name="Box", nur_gehaeuse=True, gehaeuse=standard()).to_dict())
         self.assertTrue(wieder.nur_gehaeuse)

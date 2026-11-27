@@ -5,7 +5,7 @@ export interface Sicherung { version: 1; zeit: string; projekt: Record<string, u
 export function leseSicherung(): Sicherung | null {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || "null");
-    return d?.version === 1 && d.projekt?.format === "cadstudio.projekt" && d.projekt?.schublade && Array.isArray(d.projekt.boxen) ? d : null;
+    return d?.version === 1 && d.projekt?.format === "cadstudio.projekt" && d.projekt?.version === 2 && d.projekt?.schublade && Array.isArray(d.projekt.boxen) ? d : null;
   } catch { return null; }
 }
 
