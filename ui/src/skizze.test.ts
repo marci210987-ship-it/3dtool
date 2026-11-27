@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { profileErkennen, skizzeLoesen, skizzeZuFormen, teilMitSkizzeAktualisieren, type SkizzeDaten, type SkizzeElement } from "./skizze";
+import { profileErkennen, seitenloecherFuerAlteSkizzeAufloesen, skizzeLoesen, skizzeZuFormen, teilMitSkizzeAktualisieren, type SkizzeDaten, type SkizzeElement } from "./skizze";
 import { neuesTeil } from "./zeichnen";
 
 describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeiten", () => {
@@ -194,5 +194,71 @@ describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeite
     expect(nach2.teil.formen[1].z_mm).toBe(10);
     expect(nach2.teil.formen[1].h_mm).toBe(6);
     expect(nach2.teil.formen[1].fid).toBe(fid1);
+  });
+
+  it("Phase 10.2: Zwei Kreise tauschen beim Größerziehen ihre fid nicht und Seiten-Skizzen lösen eindeutig auf", () => {
+    const basis = { ...neuesTeil([]), hoehe_mm: 10, formen: [{ typ: "rechteck" as const, fid: "b1", x: 0, y: 0, b: 80, t: 80, h_mm: 10, loch: false }] };
+    const sk: SkizzeDaten = {
+      id: "sk_2k",
+      name: "Zwei Kreise",
+      flaeche: "oben",
+      operation: "aufbauen",
+      tiefe_mm: 4,
+      elemente: [
+        { id: "k_a", typ: "kreis", cx: 20, cy: 20, r: 10 },
+        { id: "k_b", typ: "kreis", cx: 60, cy: 60, r: 5 },
+      ],
+      bedingungen: [],
+    };
+    const res1 = teilMitSkizzeAktualisieren(basis, sk, 10);
+    expect(res1.ok).toBe(true);
+    const kreise1 = res1.teil.formen.slice(1);
+    const fidA1 = kreise1.find((f) => f.typ === "kreis" && f.x === 20)?.fid;
+    const fidB1 = kreise1.find((f) => f.typ === "kreis" && f.x === 60)?.fid;
+    expect(fidA1).toBeTruthy();
+    expect(fidB1).toBeTruthy();
+    expect(fidA1).not.toBe(fidB1);
+
+    // Kreis B größer als Kreis A ziehen (r=5 -> r=15): profileErkennen sortiert B vor A, fids müssen bleiben!
+    const skEdit: SkizzeDaten = {
+      ...res1.teil.skizzen![0],
+      elemente: [
+        { id: "k_a", typ: "kreis", cx: 20, cy: 20, r: 10 },
+        { id: "k_b", typ: "kreis", cx: 60, cy: 60, r: 15 },
+      ],
+    };
+    const res2 = teilMitSkizzeAktualisieren(res1.teil, skEdit, 14);
+    expect(res2.ok).toBe(true);
+    const kreise2 = res2.teil.formen.slice(1);
+    expect(kreise2.find((f) => f.typ === "kreis" && f.x === 20)?.fid).toBe(fidA1);
+    expect(kreise2.find((f) => f.typ === "kreis" && f.x === 60)?.fid).toBe(fidB1);
+
+    // Alte Seiten-Skizze ohne zielSeitenlochIds: eindeutig vs. mehrdeutig
+    const altTeilEindeutig = {
+      ...basis,
+      seitenloecher: [{ seite: "vorne" as const, art: "rund" as const, operation: "abziehen" as const, pos_mm: 20, z_mm: 5, d_mm: 6, tiefe_mm: 4 }],
+    };
+    const altSkizze: SkizzeDaten = {
+      id: "sk_alt",
+      name: "Alt",
+      flaeche: "vorne",
+      operation: "abziehen",
+      tiefe_mm: 4,
+      elemente: [{ id: "c1", typ: "kreis", cx: 20, cy: 5, r: 3 }],
+      bedingungen: [],
+    };
+    const m1 = seitenloecherFuerAlteSkizzeAufloesen(altTeilEindeutig, altSkizze);
+    expect(m1.ok).toBe(true);
+    if (m1.ok) expect(Array.from(m1.indizes)).toEqual([0]);
+
+    const altTeilMehrdeutig = {
+      ...altTeilEindeutig,
+      seitenloecher: [
+        ...altTeilEindeutig.seitenloecher!,
+        { seite: "vorne" as const, art: "rund" as const, operation: "abziehen" as const, pos_mm: 20, z_mm: 5, d_mm: 6, tiefe_mm: 4 },
+      ],
+    };
+    const m2 = seitenloecherFuerAlteSkizzeAufloesen(altTeilMehrdeutig, altSkizze);
+    expect(m2.ok).toBe(false);
   });
 });

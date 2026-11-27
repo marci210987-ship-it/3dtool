@@ -19,6 +19,10 @@ export interface FormOptionen {
   gruppe_id?: string;
   z_mm?: number;
   h_mm?: number;
+  /** Optionale Referenz auf die tragende Vorgänger-Form (für dynamische Flächenbindung) */
+  bezug_fid?: string;
+  /** Ursprüngliche Bearbeitungstiefe relativ zur Oberkante der bezug_fid-Form */
+  bezug_tiefe_mm?: number;
   /** Fase oder Rundung am Oberrand der Form bzw. am Lochrand */
   kante_art?: KantenArt;
   kante_mm?: number;
@@ -56,6 +60,7 @@ export interface Seitenloch {
   art: "rund" | "schlitz" | "rechteck";
   operation?: "abziehen" | "aufbauen";
   aktiv?: boolean;
+  bool_gruppe?: string;
   pos_mm: number;
   z_mm: number;
   d_mm?: number;
@@ -1002,9 +1007,15 @@ export function booleschKombinieren(
       return { ok: false, fehler: "Mindestens ein ausgewähltes Bauteil enthält keine parametrischen Formen." };
     }
     const importierteFormen: Form[] = [];
+    const importierteSeiten: Seitenloch[] = [];
+    const seitenReihe: Seite[] = ["vorne", "rechts", "hinten", "links"];
     for (const t of andere) {
       const aktiveFormen = t.formen.filter((f) => f.aktiv !== false);
-      const nutzeGruppe = aktiveFormen.length > 1 || (op === "vereinigen" && basis.formen.some((f) => f.loch || f.operation === "abziehen"));
+      const aktiveSeiten = (t.seitenloecher ?? []).filter((sl) => sl.aktiv !== false);
+      const nutzeGruppe =
+        aktiveFormen.length > 1 ||
+        aktiveSeiten.length > 0 ||
+        (op === "vereinigen" && basis.formen.some((f) => f.loch || f.operation === "abziehen"));
       const grpId = nutzeGruppe ? crypto.randomUUID() : undefined;
       const dx = (t.x_mm ?? 0) - (basis.x_mm ?? 0);
       const dy = (t.y_mm ?? 0) - (basis.y_mm ?? 0);
@@ -1036,11 +1047,38 @@ export function booleschKombinieren(
           });
         }
       }
+      if (grpId) {
+        const schritte90 =
+          Math.abs(relWinkel) > 1e-6 && Math.abs(relWinkel - Math.round(relWinkel / 90) * 90) < 1e-3
+            ? ((Math.round(relWinkel / 90) % 4) + 4) % 4
+            : 0;
+        for (const sl of aktiveSeiten) {
+          const seiteIdx = seitenReihe.indexOf(sl.seite);
+          const zielSeite = schritte90 > 0 && seiteIdx >= 0 ? seitenReihe[(seiteIdx + schritte90) % 4] : sl.seite;
+          const posDelta = zielSeite === "vorne" || zielSeite === "hinten" ? dx : dy;
+          importierteSeiten.push({
+            ...sl,
+            id: crypto.randomUUID(),
+            seite: zielSeite,
+            bool_gruppe: grpId,
+            pos_mm: bereinigen(sl.pos_mm + posDelta),
+            z_mm: bereinigen(sl.z_mm + dz),
+          });
+        }
+      }
     }
     const entfernte = new Set(andere.map((t) => t.id));
     const neuTeile = teile
       .filter((t) => !entfernte.has(t.id))
-      .map((t) => (t.id === basis.id ? { ...t, formen: [...t.formen, ...importierteFormen] } : t));
+      .map((t) =>
+        t.id === basis.id
+          ? {
+              ...t,
+              formen: [...t.formen, ...importierteFormen],
+              ...(importierteSeiten.length > 0 ? { seitenloecher: [...(t.seitenloecher ?? []), ...importierteSeiten] } : {}),
+            }
+          : t,
+      );
     return { ok: true, teile: neuTeile, basisId: basis.id, auswahlIndex: 0 };
   }
   return { ok: false, fehler: "Bitte mindestens zwei Körper auswählen." };
@@ -1065,10 +1103,99 @@ export interface FlaechenSkizze {
  * Erzeugt aus einer Flächen-Skizze ein parametrisches Form- oder Seitenfeature auf `teil`,
  * sodass Maße, Position und Operation nachträglich editierbar und speicherbar bleiben.
  */
+/** Ermittelt die oberste aktive additive Form eines Bauteils (und vergibt bei Bedarf eine fid). */
+export function obersteTragForm(teil: Eigenteil): { fid: string; topZ: number; formen: Form[] } | null {
+  let besterIdx = -1;
+  let besterTop = -Infinity;
+  for (let i = 0; i < teil.formen.length; i++) {
+    const f = teil.formen[i];
+    if (f.aktiv === false || f.loch || f.operation === "abziehen") continue;
+    const topZ = formOberkante(f, teil.hoehe_mm);
+    if (topZ >= besterTop) {
+      besterTop = topZ;
+      besterIdx = i;
+    }
+  }
+  if (besterIdx < 0) return null;
+  const formen = [...teil.formen];
+  const ziel = formen[besterIdx];
+  const fid = ziel.fid || crypto.randomUUID();
+  if (!ziel.fid) {
+    formen[besterIdx] = { ...ziel, fid };
+  }
+  return { fid, topZ: bereinigen(besterTop), formen };
+}
+
+/** Aktualisiert abhängige Formen und Skizzen eines Bauteils anhand ihrer bezug_fid-Vorgänger. */
+export function formAbhaengigkeitenAktualisieren(teil: Eigenteil): Eigenteil {
+  const oberkanten = new Map<string, number>();
+  let geaendert = false;
+  const formen = teil.formen.map((f) => {
+    let aktualisiert = f;
+    if (f.bezug_fid) {
+      const refTop = oberkanten.get(f.bezug_fid);
+      if (refTop !== undefined) {
+        const istAbziehen = Boolean(f.loch || f.operation === "abziehen");
+        if (istAbziehen) {
+          const tiefe = f.bezug_tiefe_mm ?? (f.h_mm !== undefined ? Math.max(0, bereinigen(f.h_mm - 1)) : 0);
+          const neuZ = tiefe <= 0 ? 0 : Math.max(0, bereinigen(refTop - tiefe));
+          const neuH = tiefe <= 0 ? undefined : bereinigen(tiefe + 1);
+          if (f.z_mm !== neuZ || f.h_mm !== neuH) {
+            geaendert = true;
+            aktualisiert = { ...f, z_mm: neuZ, ...(neuH !== undefined ? { h_mm: neuH } : {}) };
+          }
+        } else if (f.z_mm !== refTop) {
+          geaendert = true;
+          aktualisiert = { ...f, z_mm: refTop };
+        }
+      }
+    }
+    if (aktualisiert.fid && aktualisiert.aktiv !== false && !aktualisiert.loch && aktualisiert.operation !== "abziehen") {
+      oberkanten.set(aktualisiert.fid, bereinigen(formOberkante(aktualisiert, teil.hoehe_mm)));
+    }
+    return aktualisiert;
+  });
+  const skizzen = (teil.skizzen ?? []).map((sk) => {
+    if (!sk.bezug_fid) return sk;
+    const refTop = oberkanten.get(sk.bezug_fid);
+    if (refTop !== undefined && sk.basis_z_mm !== refTop) {
+      geaendert = true;
+      return { ...sk, basis_z_mm: refTop };
+    }
+    return sk;
+  });
+  if (!geaendert) return teil;
+  return { ...teil, formen, ...(teil.skizzen ? { skizzen } : {}) };
+}
+
+/** Prüft, ob abhängige Formen auf eine gelöschte oder deaktivierte Vorgänger-Form verweisen. */
+export function verloreneFormBezuege(teil: Eigenteil): Array<{ fid: string; name: string; bezug_fid: string }> {
+  const gueltige = new Set<string>();
+  const verlorene: Array<{ fid: string; name: string; bezug_fid: string }> = [];
+  teil.formen.forEach((f, idx) => {
+    if (f.aktiv !== false && f.bezug_fid && !gueltige.has(f.bezug_fid)) {
+      verlorene.push({
+        fid: f.fid ?? `form_${idx}`,
+        name: formAnzeigename(f, idx, teil.formen),
+        bezug_fid: f.bezug_fid,
+      });
+    }
+    if (f.fid && f.aktiv !== false && !f.loch && f.operation !== "abziehen") {
+      gueltige.add(f.fid);
+    }
+  });
+  return verlorene;
+}
+
 export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): Eigenteil {
   const tiefe = skizze.operation === "aufbauen" ? Math.max(MIN_MM, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
   if (skizze.flaeche === "oben") {
-    const obenZ = gesamthoehe(teil);
+    const trag = obersteTragForm(teil);
+    const basisFormen = trag ? trag.formen : teil.formen;
+    const obenZ = trag ? trag.topZ : gesamthoehe(teil);
+    const bezugOpt = trag
+      ? { bezug_fid: trag.fid, ...(skizze.operation === "abziehen" ? { bezug_tiefe_mm: tiefe } : {}) }
+      : {};
     const z0 =
       skizze.operation === "aufbauen"
         ? obenZ
@@ -1091,6 +1218,7 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
             r: bereinigen(Math.max(MIN_MM / 2, skizze.d_mm / 2)),
             z_mm: z0,
             ...(h0 !== undefined ? { h_mm: h0 } : {}),
+            ...bezugOpt,
             loch: skizze.operation === "abziehen",
             operation: skizze.operation === "aufbauen" ? "vereinigen" : "abziehen",
           }
@@ -1103,10 +1231,11 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
             t: bereinigen(Math.max(MIN_MM, skizze.h_mm)),
             z_mm: z0,
             ...(h0 !== undefined ? { h_mm: h0 } : {}),
+            ...bezugOpt,
             loch: skizze.operation === "abziehen",
             operation: skizze.operation === "aufbauen" ? "vereinigen" : "abziehen",
           };
-    return { ...teil, formen: [...teil.formen, f] };
+    return { ...teil, formen: [...basisFormen, f] };
   }
   const sl: Seitenloch =
     skizze.kontur === "kreis"

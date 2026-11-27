@@ -1,9 +1,13 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+import * as apiMod from "./api";
 import { Zeichnen } from "./zeichenblatt";
 import { Eigenteil, neuesTeil } from "./zeichnen";
 
@@ -684,6 +688,12 @@ describe("Phase 9: Direkte 3D-Bearbeitung und Kantenwerkzeuge", () => {
         },
       ],
     };
+    vi.spyOn(apiMod, "api").mockImplementation(async (pfad: string) => {
+      if (pfad === "vorschau") {
+        return { ok: true, result: { ok: true, fehler: [], netze: [], hinweise: [], teile_gesamt: 1, teile_gezeigt: 1 } as never };
+      }
+      return { ok: true };
+    });
     render(<Huelle start={[quader]} />);
 
     // Konstruktionshistorie zeigt Grundkörper, Seitenaufbau und Verrundung
@@ -698,6 +708,7 @@ describe("Phase 9: Direkte 3D-Bearbeitung und Kantenwerkzeuge", () => {
     await benutzer.click(screen.getByTestId("kanten-art-fase"));
     await benutzer.clear(screen.getByTestId("kanten-wert"));
     await benutzer.type(screen.getByTestId("kanten-wert"), "1.5");
+    await waitFor(() => expect((screen.getByTestId("kanten-bestaetigen") as HTMLButtonElement).disabled).toBe(false));
     await benutzer.click(screen.getByTestId("kanten-bestaetigen"));
     expect(screen.getByTestId("historie-kante-0").textContent).toContain("Verrundung 1 (1.5 mm, 1K)");
 
@@ -722,5 +733,99 @@ describe("Phase 9: Direkte 3D-Bearbeitung und Kantenwerkzeuge", () => {
     expect(screen.getByTestId("kanten-panel")).toBeTruthy();
     await benutzer.click(screen.getByTestId("kanten-abbrechen"));
     expect(screen.queryByTestId("kanten-panel")).toBeNull();
+  });
+});
+
+describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
+  it("erzwingt Kantenvalidierung auch ohne WebGL und blockiert ungültige 40-mm-Verrundung", async () => {
+    const benutzer = userEvent.setup();
+    vi.spyOn(apiMod, "api").mockImplementation(async (pfad: string, daten?: Record<string, unknown>) => {
+      if (pfad === "vorschau") {
+        const body = daten as { projekt?: { eigene?: Array<{ kanten_ops?: Array<{ wert_mm?: number }> }> } };
+        const wert = body?.projekt?.eigene?.[0]?.kanten_ops?.[0]?.wert_mm ?? 0;
+        if (wert >= 10) {
+          return { ok: false, fehler: `Verrundung mit ${wert} mm ist zu groß.` };
+        }
+        return { ok: true, result: { ok: true, fehler: [], netze: [], hinweise: [], teile_gesamt: 1, teile_gezeigt: 1 } as never };
+      }
+      return { ok: true };
+    });
+
+    const quader: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 15,
+      formen: [{ typ: "rechteck", fid: "f_1", x: 0, y: 0, b: 60, t: 40, h_mm: 15, loch: false }],
+      kanten_ops: [
+        {
+          id: "kop_1",
+          name: "Verrundung 1",
+          art: "rund",
+          wert_mm: 2,
+          aktiv: true,
+          kanten: [{ id: "k_1", typ: "gerade", mitte: [30, 0, 15], laenge: 60 }],
+        },
+      ],
+    };
+    render(<Huelle start={[quader]} />);
+
+    await benutzer.click(screen.getByTestId("historie-kante-0"));
+    await benutzer.clear(screen.getByTestId("kanten-wert"));
+    await benutzer.type(screen.getByTestId("kanten-wert"), "40");
+    await waitFor(() => expect(screen.getByTestId("kanten-fehler").textContent).toContain("40 mm"));
+    expect((screen.getByTestId("kanten-bestaetigen") as HTMLButtonElement).disabled).toBe(true);
+
+    await benutzer.clear(screen.getByTestId("kanten-wert"));
+    await benutzer.type(screen.getByTestId("kanten-wert"), "2,5");
+    await waitFor(() => expect((screen.getByTestId("kanten-bestaetigen") as HTMLButtonElement).disabled).toBe(false));
+    await benutzer.click(screen.getByTestId("kanten-bestaetigen"));
+    expect(screen.getByTestId("historie-kante-0").textContent).toContain("Verrundung 1 (2.5 mm, 1K)");
+  });
+
+  it("löscht eindeutige alte Seiten-Skizzen atomar mit Undo/Redo und blockiert mehrdeutige Löschungen", async () => {
+    const benutzer = userEvent.setup();
+    const eindeutig: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 15,
+      formen: [{ typ: "rechteck", fid: "f_1", x: 0, y: 0, b: 60, t: 40, h_mm: 15, loch: false }],
+      skizzen: [
+        {
+          id: "sk_alt",
+          name: "Alte Seitenskizze",
+          flaeche: "vorne",
+          operation: "abziehen",
+          tiefe_mm: 4,
+          elemente: [{ id: "c1", typ: "kreis", cx: 20, cy: 6, r: 3 }],
+          bedingungen: [],
+        },
+      ],
+      seitenloecher: [
+        { seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 },
+      ],
+    };
+    const { unmount } = render(<Huelle start={[eindeutig]} />);
+    expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
+    expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
+
+    await benutzer.click(screen.getByTestId("historie-skizze-del-0"));
+    expect(screen.queryByTestId("historie-skizze-0")).toBeNull();
+    expect(screen.queryByTestId("historie-seite-0")).toBeNull();
+
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
+    expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
+    unmount();
+
+    const mehrdeutig: Eigenteil = {
+      ...eindeutig,
+      seitenloecher: [
+        { seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 },
+        { seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 },
+      ],
+    };
+    render(<Huelle start={[mehrdeutig]} />);
+    await benutzer.click(screen.getByTestId("historie-skizze-del-0"));
+    expect(screen.getByTestId("historie-fehler").textContent).toContain("nicht eindeutig");
+    expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
+    expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
   });
 });

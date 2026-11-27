@@ -7,7 +7,7 @@ import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
 import { neueLeereSkizze, SkizzePanel } from "./skizze_panel";
-import { teilMitSkizzeAktualisieren, type SkizzeDaten } from "./skizze";
+import { seitenloecherFuerAlteSkizzeAufloesen, teilMitSkizzeAktualisieren, type SkizzeDaten } from "./skizze";
 import { KantenPanel } from "./kanten_panel";
 import { HistoriePanel } from "./historie_panel";
 import {
@@ -54,7 +54,10 @@ import {
   Eigenteil,
   abstandsvorschlag,
   fangpunkte,
+  formAbhaengigkeitenAktualisieren,
   formAnzeigename,
+  obersteTragForm,
+  verloreneFormBezuege,
   formDrehen,
   formHatDrehachse,
   formMitte,
@@ -228,6 +231,7 @@ export function Zeichnen({
   const [vollbild, setVollbild] = useState(false);
   const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
   const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }>({ status: "leer", volumenCm3: 0 });
+  const [historieFehler, setHistorieFehler] = useState("");
   const [gewaehlteKanten, setGewaehlteKanten] = useState<KantenSignatur[]>([]);
   const [kanteArt, setKanteArt] = useState<"rund" | "fase">("rund");
   const [kanteWertText, setKanteWertText] = useState("2");
@@ -380,7 +384,7 @@ export function Zeichnen({
       if (jetzt - letzteEingabe.current > 800) merke();
       letzteEingabe.current = jetzt;
     }
-    onChangeProp(neu.map((t) => bedingungenAnwenden(bedingungenBereinigen(t))));
+    onChangeProp(neu.map((t) => formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t)))));
   }
 
   function rueckgaengig() {
@@ -2710,7 +2714,11 @@ export function Zeichnen({
                 onSkizzeAendern={setAktiveSkizze}
                 onAnwenden={(sk) => {
                   if (sk.flaeche === "oben") {
-                    const res = teilMitSkizzeAktualisieren(teil, sk, gesamthoehe(teil));
+                    const istNeu = !(teil.skizzen ?? []).some((s) => s.id === sk.id);
+                    const trag = istNeu && !sk.bezug_fid ? obersteTragForm(teil) : null;
+                    const basisTeil = trag ? { ...teil, formen: trag.formen } : teil;
+                    const zielSkizze = trag ? { ...sk, bezug_fid: trag.fid } : sk;
+                    const res = teilMitSkizzeAktualisieren(basisTeil, zielSkizze, gesamthoehe(basisTeil));
                     if (!res.ok) return;
                     onChange(teile.map((t) => (t.id === teil.id ? res.teil : t)));
                   } else {
@@ -2782,7 +2790,6 @@ export function Zeichnen({
                 }
                 validierungAusstehend={
                   gewaehlteKanten.length > 0 &&
-                  !status3d.ohneWebGL &&
                   (() => {
                     const w = Number(kanteWertText.replace(",", "."));
                     const nw = Number.isFinite(w) && w > 0 ? Math.round(w * 1000) / 1000 : 0;
@@ -3962,6 +3969,20 @@ export function Zeichnen({
               </div>
             )}
             {!teil.mesh_stl && (
+              <>
+              {historieFehler && (
+                <p className="fehler" role="alert" data-testid="historie-fehler" style={{ marginBottom: 6 }}>
+                  {historieFehler}
+                </p>
+              )}
+              {(() => {
+                const verlorene = verloreneFormBezuege(teil);
+                return verlorene.length > 0 ? (
+                  <p className="fehler" role="alert" data-testid="bezug-warnung" style={{ marginBottom: 6 }}>
+                    Referenz verloren: {verlorene.map((v) => v.name).join(", ")} (Vorgänger-Form gelöscht oder deaktiviert).
+                  </p>
+                ) : null;
+              })()}
               <HistoriePanel
                 teil={teil}
                 auswahlForm={auswahl}
@@ -3995,6 +4016,12 @@ export function Zeichnen({
                   const neuAktiv = sk.aktiv === false;
                   const zielFids = new Set(sk.zielFormFids ?? []);
                   const zielSlIds = new Set(sk.zielSeitenlochIds ?? []);
+                  const altMatch = seitenloecherFuerAlteSkizzeAufloesen(teil, sk);
+                  if (!altMatch.ok) {
+                    setHistorieFehler(altMatch.fehler);
+                    return;
+                  }
+                  setHistorieFehler("");
                   onChange(
                     teile.map((t) =>
                       t.id === teil.id
@@ -4006,8 +4033,8 @@ export function Zeichnen({
                                 ? { ...f, aktiv: neuAktiv }
                                 : f,
                             ),
-                            seitenloecher: (t.seitenloecher ?? []).map((sl) =>
-                              sl.id && zielSlIds.has(sl.id) ? { ...sl, aktiv: neuAktiv } : sl,
+                            seitenloecher: (t.seitenloecher ?? []).map((sl, idx) =>
+                              (sl.id && zielSlIds.has(sl.id)) || altMatch.indizes.has(idx) ? { ...sl, aktiv: neuAktiv } : sl,
                             ),
                           }
                         : t,
@@ -4016,8 +4043,15 @@ export function Zeichnen({
                 }}
                 onSkizzeLoeschen={(skizzeId) => {
                   const sk = (teil.skizzen ?? []).find((s) => s.id === skizzeId);
-                  const zielFids = new Set(sk?.zielFormFids ?? []);
-                  const zielSlIds = new Set(sk?.zielSeitenlochIds ?? []);
+                  if (!sk) return;
+                  const zielFids = new Set(sk.zielFormFids ?? []);
+                  const zielSlIds = new Set(sk.zielSeitenlochIds ?? []);
+                  const altMatch = seitenloecherFuerAlteSkizzeAufloesen(teil, sk);
+                  if (!altMatch.ok) {
+                    setHistorieFehler(altMatch.fehler);
+                    return;
+                  }
+                  setHistorieFehler("");
                   onChange(
                     teile.map((t) =>
                       t.id === teil.id
@@ -4025,7 +4059,9 @@ export function Zeichnen({
                             ...t,
                             skizzen: (t.skizzen ?? []).filter((s) => s.id !== skizzeId),
                             formen: t.formen.filter((f) => !(f.fid && zielFids.has(f.fid)) && !f.fid?.startsWith(`${skizzeId}_`)),
-                            seitenloecher: (t.seitenloecher ?? []).filter((sl) => !sl.id || !zielSlIds.has(sl.id)),
+                            seitenloecher: (t.seitenloecher ?? []).filter(
+                              (sl, idx) => (!sl.id || !zielSlIds.has(sl.id)) && !altMatch.indizes.has(idx),
+                            ),
                           }
                         : t,
                     ),
@@ -4107,6 +4143,7 @@ export function Zeichnen({
                   if (bearbeiteKantenOpId === opId) setBearbeiteKantenOpId(null);
                 }}
               />
+              </>
             )}
             {fehler.length > 0 && (
               <div className="alarm" role="alert" data-testid="zeichnen-fehler">

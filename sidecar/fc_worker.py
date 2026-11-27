@@ -579,6 +579,34 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
     return plus
 
 
+def _seitenloecher_anwenden(plus, seitenloecher: list, chronologisch: bool):
+    if not seitenloecher:
+        return plus
+    box = None if chronologisch else _genaue_bbox(plus)
+    for seitenloch in seitenloecher:
+        if seitenloch.get("aktiv") is False:
+            continue
+        if chronologisch:
+            box = _genaue_bbox(plus)
+        wk = _seitenloch_werkzeug(seitenloch, box)
+        vol_vorher = float(plus.Volume)
+        if seitenloch.get("operation") == "aufbauen":
+            plus = plus.fuse(wk)
+        else:
+            plus = plus.cut(wk)
+            if chronologisch and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                raise ValueError(
+                    "Flächen-Operation (%s): Ausschnitt trifft keine gültige Fläche am aktuellen Körper."
+                    % (seitenloch.get("seite") or "Seite")
+                )
+        if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
+            raise ValueError("Die Flächen-Operation ergibt keinen gültigen Volumenkörper.")
+        if not plus.isValid():
+            raise ValueError("Die Flächen-Operation hat eine ungültige Geometrie erzeugt.")
+        plus = plus.removeSplitter()
+    return plus
+
+
 def _eigen_shape(params: dict):
     """Extrudiert die gezeichneten Formen inkl. eigenständiger boolescher Körpergruppen."""
     hoehe = float(params["Hoehe"])
@@ -623,6 +651,12 @@ def _eigen_shape(params: dict):
         grp_solid = _formen_zu_solid(grp["formen"], hoehe, boden, hoehe_gesamt, True)
         if grp_solid is None or grp_solid.isNull() or len(grp_solid.Solids) == 0 or grp_solid.Volume <= 1e-6:
             raise ValueError("Der kombinierte Teilkörper enthält kein gültiges Volumen.")
+        grp_seiten = [
+            s for s in (params.get("Seitenloecher") or [])
+            if s.get("bool_gruppe") == gid and s.get("aktiv") is not False
+        ]
+        if grp_seiten:
+            grp_solid = _seitenloecher_anwenden(grp_solid, grp_seiten, True)
         bop = grp["op"]
         if bop == "abziehen":
             plus = plus.cut(grp_solid)
@@ -638,28 +672,11 @@ def _eigen_shape(params: dict):
     plus = _form_kanten(plus, params["Formen"], hoehe_gesamt, boden)
     plus = _kante_bearbeiten(plus, True, int(params.get("KanteObenArt") or 0), float(params.get("KanteObenMm") or 0.0), "Obere Kante")
     plus = _kante_bearbeiten(plus, False, 1, float(params.get("KanteUntenMm") or 0.0), "Untere Fase")
-    hat_seiten = False
-    for seitenloch in params.get("Seitenloecher") or []:
-        if seitenloch.get("aktiv") is False:
-            continue
-        hat_seiten = True
-        box = _genaue_bbox(plus)
-        wk = _seitenloch_werkzeug(seitenloch, box)
-        vol_vorher = float(plus.Volume)
-        if seitenloch.get("operation") == "aufbauen":
-            plus = plus.fuse(wk)
-        else:
-            plus = plus.cut(wk)
-            if abs(vol_vorher - float(plus.Volume)) <= 1e-5:
-                raise ValueError(
-                    "Flächen-Operation (%s): Ausschnitt trifft keine gültige Fläche am aktuellen Körper."
-                    % (seitenloch.get("seite") or "Seite")
-                )
-        if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
-            raise ValueError("Die Flächen-Operation ergibt keinen gültigen Volumenkörper.")
-        if not plus.isValid():
-            raise ValueError("Die Flächen-Operation hat eine ungültige Geometrie erzeugt.")
-        plus = plus.removeSplitter()
+    basis_seiten = [
+        s for s in (params.get("Seitenloecher") or [])
+        if not s.get("bool_gruppe") and s.get("aktiv") is not False
+    ]
+    plus = _seitenloecher_anwenden(plus, basis_seiten, chronologisch)
     plus = _kanten_ops_anwenden(plus, params.get("KantenOps") or [])
     return plus
 

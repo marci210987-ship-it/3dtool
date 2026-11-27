@@ -340,6 +340,7 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
             id="E_SEITE",
             name="SeitenTest",
             hoehe_mm=20,
+            auswertung_modus="chronologisch",
             formen=[{"typ": "rechteck", "fid": "b", "x": 0, "y": 0, "b": 30, "t": 30, "h_mm": 20, "loch": False}],
             seitenloecher=[
                 {"seite": "vorne", "art": "rechteck", "operation": "aufbauen", "pos_mm": 15, "z_mm": 10, "b_mm": 16, "h_mm": 12, "tiefe_mm": 8},
@@ -524,6 +525,87 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
         )
         v_lk = vorschau_bauen({**_leeres_projekt_dict("P10_1_LegK"), "nur_eigene": True, "eigene": [legacy_kante.to_dict()]}, teil_ids=["E_LEG_K"])
         self.assertFalse(v_lk.get("ok"))
+
+    def test_phase_10_2_legacy_side_ops_downstream_pocket_and_boolean_side_features(self):
+        # 1. Phase-9-Projekt (kein AuswertungModus="chronologisch") mit Aufbau + Seitentasche behält exaktes Phase-9-Volumen
+        # Grundkörper 10x10x10 (1000) + Aufbau 4x4x4 auf Seite vorne (+64) - Durchgangs-Seitentasche 2x2 von links (-36?)
+        # Hier konkret: Grundkörper 10x10x10 + Aufbau vorne (4x4, tiefe 4 -> +64) + Seitentasche links (4x4, pos=5, z=5, tiefe=2):
+        # In Phase 9 wurde box vor der Seitenloecher-Schleife berechnet -> XMin=0 (nicht verschoben),
+        # in Phase 10.1 wurde box neu berechnet -> falls ein Aufbau auf links (+XMin=-2) liegt, verschob sich die Tasche!
+        legacy_p9 = Eigenteil(
+            id="E_P9_SIDE",
+            name="LegacyP9",
+            hoehe_mm=10,
+            formen=[{"typ": "rechteck", "fid": "g1", "x": 0, "y": 0, "b": 10, "t": 10, "h_mm": 10, "loch": False}],
+            seitenloecher=[
+                {"seite": "links", "art": "rechteck", "operation": "aufbauen", "pos_mm": 5, "z_mm": 5, "b_mm": 4, "h_mm": 4, "tiefe_mm": 5},
+                {"seite": "links", "art": "rechteck", "operation": "abziehen", "pos_mm": 5, "z_mm": 5, "b_mm": 2, "h_mm": 2, "tiefe_mm": 2},
+            ],
+        )
+        v_p9 = vorschau_bauen({**_leeres_projekt_dict("P10_2_LegacyP9"), "nur_eigene": True, "eigene": [legacy_p9.to_dict()]}, teil_ids=["E_P9_SIDE"])
+        self.assertTrue(v_p9.get("ok"), v_p9)
+        # Phase-9-Semantik (1000 + 80 - 2*2*(2+1) = 1068.0 mm^3 statt 1072.0 mm^3 in chronologisch)
+        self.assertAlmostEqual(v_p9["netze"][0]["volumen_mm3"], 1068.0, delta=0.5)
+
+        # 2. Grundkörper (20x20x10) -> Aufsatz (10x10, h=5 statt 3) -> Tasche (4x4, z=13, h=3) -> Verrundung (0.5 mm) + STL/3MF/STEP
+        komb = Eigenteil(
+            id="E_KETTE",
+            name="Kette",
+            hoehe_mm=10,
+            auswertung_modus="chronologisch",
+            formen=[
+                {"typ": "rechteck", "fid": "f_base", "x": 0, "y": 0, "b": 20, "t": 20, "z_mm": 0, "h_mm": 10, "loch": False},
+                {"typ": "rechteck", "fid": "f_auf", "x": 5, "y": 5, "b": 10, "t": 10, "z_mm": 10, "h_mm": 5, "loch": False, "bezug_fid": "f_base"},
+                {"typ": "rechteck", "fid": "f_tasche", "x": 8, "y": 8, "b": 4, "t": 4, "z_mm": 13, "h_mm": 3, "loch": True, "operation": "abziehen", "bezug_fid": "f_auf", "bezug_tiefe_mm": 2},
+            ],
+            kanten_ops=[
+                {
+                    "id": "kop_kette",
+                    "name": "Verrundung 1",
+                    "art": "rund",
+                    "wert_mm": 0.5,
+                    "aktiv": True,
+                    "kanten": [{"id": "k_top", "typ": "gerade", "mitte": [10.0, 5.0, 15.0], "richtung": [1.0, 0.0, 0.0], "laenge": 10.0}],
+                }
+            ],
+        )
+        proj_kette = {**_leeres_projekt_dict("P10_2_Kette"), "nur_eigene": True, "eigene": [komb.to_dict()]}
+        v_kette = vorschau_bauen(proj_kette, teil_ids=["E_KETTE"])
+        self.assertTrue(v_kette.get("ok"), v_kette)
+        # 4000 + 500 - 32 = 4468 mm^3 (abzgl. kleine Verrundung ~0.5 mm^3)
+        self.assertLess(v_kette["netze"][0]["volumen_mm3"], 4468.5)
+        self.assertGreater(v_kette["netze"][0]["volumen_mm3"], 4460.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            p_kette = Projekt(
+                name="P10_2_Kette",
+                schublade=Schublade(innenbreite_mm=200, innentiefe_mm=200),
+                nur_eigene=True,
+                eigene=[komb],
+            )
+            res = generiere(p_kette, Path(tmp) / "export")
+            self.assertTrue(res.get("ok"), res)
+            d = res["teile"][0]["dateien"][0]
+            self.assertTrue(Path(d["stl"]).is_file())
+            self.assertTrue(Path(d["threemf"]).is_file())
+            self.assertTrue(Path(d["step"]).is_file())
+
+        # 3. Boolesche Vereinigung zweier Körper (je 20x20x15 = 6000 mm^3), zweiter Körper hat Seitentasche (4x4, tiefe 3 = 48 mm^3) -> 11952 mm^3
+        bool_seite = Eigenteil(
+            id="E_BOOL_SEITE",
+            name="BoolSeite",
+            hoehe_mm=15,
+            auswertung_modus="chronologisch",
+            formen=[
+                {"typ": "rechteck", "fid": "b1", "x": 0, "y": 0, "b": 20, "t": 20, "z_mm": 0, "h_mm": 15, "loch": False},
+                {"typ": "rechteck", "fid": "b2", "x": 20, "y": 0, "b": 20, "t": 20, "z_mm": 0, "h_mm": 15, "loch": False, "bool_gruppe": "grp_2", "bool_op": "vereinigen"},
+            ],
+            seitenloecher=[
+                {"id": "sl_b2", "seite": "vorne", "art": "rechteck", "operation": "abziehen", "bool_gruppe": "grp_2", "pos_mm": 30, "z_mm": 7.5, "b_mm": 4, "h_mm": 4, "tiefe_mm": 3},
+            ],
+        )
+        v_bs = vorschau_bauen({**_leeres_projekt_dict("P10_2_BoolSeite"), "nur_eigene": True, "eigene": [bool_seite.to_dict()]}, teil_ids=["E_BOOL_SEITE"])
+        self.assertTrue(v_bs.get("ok"), v_bs)
+        self.assertAlmostEqual(v_bs["netze"][0]["volumen_mm3"], 11952.0, delta=0.5)
 
 
 if __name__ == "__main__":

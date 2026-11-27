@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bedingungenAnwenden } from "./bedingungen";
-import { abstandsvorschlag, bauteileAusrichten, booleschKombinieren, flaecheSkizzeAnwenden, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verschieben, verschiebenMitFang, type Form } from "./zeichnen";
+import { abstandsvorschlag, bauteileAusrichten, booleschKombinieren, flaecheSkizzeAnwenden, formAbhaengigkeitenAktualisieren, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verloreneFormBezuege, verschieben, verschiebenMitFang, type Eigenteil, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
   it("rastet auf das Raster ein", () => {
@@ -592,5 +592,77 @@ describe("Tragende Fläche genau bestimmen", () => {
       expect(sub.teile[0].formen[2].bool_gruppe).toBe(sub.teile[0].formen[1].bool_gruppe);
       expect(sub.teile[0].formen[2]).toMatchObject({ loch: true, operation: "abziehen", bool_op: "abziehen" });
     }
+  });
+
+  it("Phase 10.2: Übernimmt Seiten-Features beim booleschen Kombinieren und führt abhängige Taschen nach", () => {
+    const t1 = {
+      ...neuesTeil([]),
+      id: "B1",
+      hoehe_mm: 15,
+      formen: [{ typ: "rechteck" as const, fid: "f1", x: 0, y: 0, b: 20, t: 20, h_mm: 15, loch: false }],
+    };
+    const t2 = {
+      ...neuesTeil([t1]),
+      id: "B2",
+      x_mm: 20,
+      hoehe_mm: 15,
+      formen: [{ typ: "rechteck" as const, fid: "f2", x: 0, y: 0, b: 20, t: 20, h_mm: 15, loch: false }],
+      seitenloecher: [
+        { id: "sl_1", seite: "vorne" as const, art: "rechteck" as const, operation: "abziehen" as const, pos_mm: 10, z_mm: 7.5, b_mm: 4, h_mm: 4, tiefe_mm: 3 },
+      ],
+    };
+    const komb = booleschKombinieren([t1, t2], "B1", ["B1", "B2"], [], "vereinigen");
+    expect(komb.ok).toBe(true);
+    if (komb.ok) {
+      const ergebnis = komb.teile[0];
+      expect(ergebnis.seitenloecher?.length).toBe(1);
+      expect(ergebnis.seitenloecher![0].bool_gruppe).toBe(ergebnis.formen[1].bool_gruppe);
+      expect(ergebnis.seitenloecher![0].pos_mm).toBe(30);
+    }
+
+    // Grundkörper -> Aufsatz (h=3 -> 5) -> Tasche (bezug_fid auf Aufsatz)
+    let teil: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck" as const, fid: "grund", x: 0, y: 0, b: 40, t: 40, z_mm: 0, h_mm: 10, loch: false }],
+    };
+    teil = flaecheSkizzeAnwenden(teil, {
+      flaeche: "oben",
+      kontur: "rechteck",
+      operation: "aufbauen",
+      u_mm: 20,
+      v_mm: 20,
+      b_mm: 20,
+      h_mm: 20,
+      d_mm: 20,
+      tiefe_mm: 3,
+    });
+    const aufsatzFid = teil.formen[1].fid!;
+    teil = flaecheSkizzeAnwenden(teil, {
+      flaeche: "oben",
+      kontur: "rechteck",
+      operation: "abziehen",
+      u_mm: 20,
+      v_mm: 20,
+      b_mm: 8,
+      h_mm: 8,
+      d_mm: 8,
+      tiefe_mm: 2,
+    });
+    expect(teil.formen[2].bezug_fid).toBe(aufsatzFid);
+    expect(teil.formen[2].z_mm).toBe(11);
+
+    // Aufsatzhöhe 3 -> 5 mm ändern und Abhängigkeiten nachführen
+    const geaendert = {
+      ...teil,
+      formen: teil.formen.map((f, i) => (i === 1 ? { ...f, h_mm: 5 } : f)),
+    };
+    const nach = formAbhaengigkeitenAktualisieren(geaendert);
+    expect(nach.formen[2].z_mm).toBe(13);
+    expect(nach.formen[2].h_mm).toBe(3);
+
+    // Verlorene Referenz erkennen, wenn Aufsatz gelöscht wird
+    const ohneAufsatz = { ...nach, formen: [nach.formen[0], nach.formen[2]] };
+    expect(verloreneFormBezuege(ohneAufsatz).length).toBe(1);
   });
 });

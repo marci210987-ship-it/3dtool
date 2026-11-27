@@ -25,13 +25,17 @@ export interface SkizzeDaten {
   aktiv?: boolean;
   /** Feste Bezugshöhe Z beim Erstellen auf einer Fläche */
   basis_z_mm?: number;
+  /** Optionale Referenz auf die tragende Vorgänger-Form */
+  bezug_fid?: string;
   zielFormFids?: string[];
+  zielFormMap?: Record<string, string>;
   zielSeitenlochIds?: string[];
 }
 
 export interface ProfilStufe {
   tiefe: number;
   art: "poly" | "kreis";
+  contourKey?: string;
   punkte?: Punkt[];
   cx?: number;
   cy?: number;
@@ -89,26 +93,29 @@ function bogenPunkte(el: Extract<SkizzeElement, { typ: "bogen" }>, segmente = 12
 export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilErgebnis {
   const fehler: string[] = [];
   const warnungen: string[] = [];
-  const polygone: Punkt[][] = [];
-  const kreise: Array<{ cx: number; cy: number; r: number }> = [];
+  const polygone: Array<{ punkte: Punkt[]; key: string }> = [];
+  const kreise: Array<{ cx: number; cy: number; r: number; key: string }> = [];
 
   // 1. Rechtecke und Kreise direkt aufnehmen
   const segmente: Array<{ start: Punkt; ende: Punkt; punkte: Punkt[]; id: string }> = [];
   for (const el of elemente) {
     if (el.typ === "rechteck") {
       if (el.b >= 0.4 && el.t >= 0.4) {
-        polygone.push([
-          [bereinigen(el.x), bereinigen(el.y)],
-          [bereinigen(el.x + el.b), bereinigen(el.y)],
-          [bereinigen(el.x + el.b), bereinigen(el.y + el.t)],
-          [bereinigen(el.x), bereinigen(el.y + el.t)],
-        ]);
+        polygone.push({
+          key: `rect:${el.id}`,
+          punkte: [
+            [bereinigen(el.x), bereinigen(el.y)],
+            [bereinigen(el.x + el.b), bereinigen(el.y)],
+            [bereinigen(el.x + el.b), bereinigen(el.y + el.t)],
+            [bereinigen(el.x), bereinigen(el.y + el.t)],
+          ],
+        });
       } else {
         fehler.push("Rechteck ist kleiner als 0,4 mm.");
       }
     } else if (el.typ === "kreis") {
       if (el.r * 2 >= 0.4) {
-        kreise.push({ cx: bereinigen(el.cx), cy: bereinigen(el.cy), r: bereinigen(el.r) });
+        kreise.push({ cx: bereinigen(el.cx), cy: bereinigen(el.cy), r: bereinigen(el.r), key: `kreis:${el.id}` });
       } else {
         fehler.push("Kreisdurchmesser ist kleiner als 0,4 mm.");
       }
@@ -146,6 +153,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
     if (verbraucht.has(i)) continue;
     verbraucht.add(i);
     const kette: Punkt[] = [...segmente[i].punkte];
+    const ketteIds: string[] = [segmente[i].id];
     let aktuellEnde = segmente[i].ende;
     let geschlossen = false;
 
@@ -178,6 +186,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
         break;
       }
       verbraucht.add(naechster);
+      ketteIds.push(segmente[naechster].id);
       const pts = umdrehen ? [...segmente[naechster].punkte].reverse() : segmente[naechster].punkte;
       kette.push(...pts.slice(1));
       aktuellEnde = pts[pts.length - 1];
@@ -195,7 +204,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
         } else if (polyFlaeche(bereinigt) < 0.1) {
           fehler.push("Geschlossene Kontur hat keine gültige Fläche.");
         } else {
-          polygone.push(bereinigt);
+          polygone.push({ punkte: bereinigt, key: `poly:${[...ketteIds].sort().join(",")}` });
         }
       }
     } else {
@@ -209,11 +218,11 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
 
   // 4. Einheitliche Verschachtelungslogik für Polygone und Kreise (beliebige Tiefe + Schnittprüfung)
   type Kontur =
-    | { art: "poly"; punkte: Punkt[]; flaeche: number }
-    | { art: "kreis"; cx: number; cy: number; r: number; flaeche: number };
+    | { art: "poly"; punkte: Punkt[]; flaeche: number; key: string }
+    | { art: "kreis"; cx: number; cy: number; r: number; flaeche: number; key: string };
   const konturen: Kontur[] = [
-    ...polygone.map((p) => ({ art: "poly" as const, punkte: p, flaeche: polyFlaeche(p) })),
-    ...kreise.map((k) => ({ art: "kreis" as const, cx: k.cx, cy: k.cy, r: k.r, flaeche: Math.PI * k.r * k.r })),
+    ...polygone.map((p) => ({ art: "poly" as const, punkte: p.punkte, flaeche: polyFlaeche(p.punkte), key: p.key })),
+    ...kreise.map((k) => ({ art: "kreis" as const, cx: k.cx, cy: k.cy, r: k.r, flaeche: Math.PI * k.r * k.r, key: k.key })),
   ].sort((a, b) => b.flaeche - a.flaeche);
 
   const abstandPunktSegment2D = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
@@ -309,11 +318,11 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
     const k = konturen[i];
     const istInnen = tiefe % 2 === 1;
     if (k.art === "poly") {
-      stufen.push({ tiefe, art: "poly", punkte: k.punkte });
+      stufen.push({ tiefe, art: "poly", contourKey: k.key, punkte: k.punkte });
       if (istInnen) innenPoly.push(k.punkte);
       else aussenPolys.push(k.punkte);
     } else {
-      stufen.push({ tiefe, art: "kreis", cx: k.cx, cy: k.cy, r: k.r });
+      stufen.push({ tiefe, art: "kreis", contourKey: k.key, cx: k.cx, cy: k.cy, r: k.r });
       if (istInnen) kreiseInnen.push({ cx: k.cx, cy: k.cy, r: k.r });
       else kreiseAussen.push({ cx: k.cx, cy: k.cy, r: k.r });
     }
@@ -594,50 +603,78 @@ export function skizzeLoesen(
 }
 
 /** Wandelt eine gelöste Skizze auf der Oberseite in parametrische Formen (inkl. Innenkonturen) um. */
-export function skizzeZuFormen(skizze: SkizzeDaten, teilHoehe: number): { ok: boolean; formen: Form[]; fehler: string[] } {
+export function skizzeZuFormen(
+  skizze: SkizzeDaten,
+  teilHoehe: number,
+): { ok: boolean; formen: Form[]; zielFormMap: Record<string, string>; fehler: string[] } {
   const geloest = skizzeLoesen(skizze.elemente, skizze.bedingungen);
-  if (!geloest.ok) return { ok: false, formen: [], fehler: geloest.fehler };
+  if (!geloest.ok) return { ok: false, formen: [], zielFormMap: {}, fehler: geloest.fehler };
   const prof = profileErkennen(geloest.elemente);
-  if (prof.fehler.length > 0) return { ok: false, formen: [], fehler: prof.fehler };
+  if (prof.fehler.length > 0) return { ok: false, formen: [], zielFormMap: {}, fehler: prof.fehler };
 
   const tiefe = skizze.operation === "aufbauen" ? Math.max(0.4, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
   const z0 = skizze.operation === "aufbauen" ? teilHoehe : tiefe <= 0 ? 0 : Math.max(0, bereinigen(teilHoehe - tiefe));
   const h0 = skizze.operation === "aufbauen" ? tiefe : tiefe <= 0 ? undefined : bereinigen(tiefe + 1);
   const op = skizze.operation === "aufbauen" ? "vereinigen" : "abziehen";
   const loch = skizze.operation === "abziehen";
+  const bezugOpt = skizze.bezug_fid
+    ? { bezug_fid: skizze.bezug_fid, ...(skizze.operation === "abziehen" ? { bezug_tiefe_mm: tiefe } : {}) }
+    : {};
 
   const alteFids = skizze.zielFormFids ?? [];
+  const zielMap = skizze.zielFormMap ?? {};
+  const neuMap: Record<string, string> = {};
+  const benutzte = new Set<string>();
   const formen: Form[] = [];
   let fidIdx = 0;
-  const naechsteFid = () => alteFids[fidIdx++] ?? crypto.randomUUID();
+  const fidFuerStufe = (key?: string): string => {
+    const gemappt = key ? zielMap[key] : undefined;
+    if (gemappt && !benutzte.has(gemappt)) {
+      benutzte.add(gemappt);
+      if (key) neuMap[key] = gemappt;
+      return gemappt;
+    }
+    while (fidIdx < alteFids.length) {
+      const alt = alteFids[fidIdx++];
+      if (alt && !benutzte.has(alt)) {
+        benutzte.add(alt);
+        if (key) neuMap[key] = alt;
+        return alt;
+      }
+    }
+    const neu = crypto.randomUUID();
+    benutzte.add(neu);
+    if (key) neuMap[key] = neu;
+    return neu;
+  };
   if (prof.stufen && prof.stufen.length > 0) {
     for (const s of prof.stufen) {
       const istInnen = s.tiefe % 2 === 1;
       const stufeOp = istInnen ? "abziehen" : op;
       const stufeLoch = istInnen ? true : loch;
       if (s.art === "poly" && s.punkte) {
-        formen.push({ typ: "polygon", fid: naechsteFid(), punkte: s.punkte, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: stufeLoch, operation: stufeOp });
+        formen.push({ typ: "polygon", fid: fidFuerStufe(s.contourKey), punkte: s.punkte, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), ...bezugOpt, loch: stufeLoch, operation: stufeOp });
       } else if (s.art === "kreis" && s.cx !== undefined && s.cy !== undefined && s.r !== undefined) {
-        formen.push({ typ: "kreis", fid: naechsteFid(), x: s.cx, y: s.cy, r: s.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: stufeLoch, operation: stufeOp });
+        formen.push({ typ: "kreis", fid: fidFuerStufe(s.contourKey), x: s.cx, y: s.cy, r: s.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), ...bezugOpt, loch: stufeLoch, operation: stufeOp });
       }
     }
   } else {
     for (const poly of prof.aussen ?? []) {
-      formen.push({ typ: "polygon", fid: naechsteFid(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
+      formen.push({ typ: "polygon", fid: fidFuerStufe(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), ...bezugOpt, loch, operation: op });
     }
     for (const kr of prof.kreiseAussen) {
-      formen.push({ typ: "kreis", fid: naechsteFid(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch, operation: op });
+      formen.push({ typ: "kreis", fid: fidFuerStufe(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), ...bezugOpt, loch, operation: op });
     }
     // Innenkonturen werden immer ausgeschnitten
     for (const poly of prof.innen) {
-      formen.push({ typ: "polygon", fid: naechsteFid(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+      formen.push({ typ: "polygon", fid: fidFuerStufe(), punkte: poly, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), ...bezugOpt, loch: true, operation: "abziehen" });
     }
     for (const kr of prof.kreiseInnen) {
-      formen.push({ typ: "kreis", fid: naechsteFid(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), loch: true, operation: "abziehen" });
+      formen.push({ typ: "kreis", fid: fidFuerStufe(), x: kr.cx, y: kr.cy, r: kr.r, z_mm: z0, ...(h0 !== undefined ? { h_mm: h0 } : {}), ...bezugOpt, loch: true, operation: "abziehen" });
     }
   }
-  if (formen.length === 0) return { ok: false, formen: [], fehler: ["Kein geschlossenes Profil gefunden."] };
-  return { ok: true, formen, fehler: [] };
+  if (formen.length === 0) return { ok: false, formen: [], zielFormMap: {}, fehler: ["Kein geschlossenes Profil gefunden."] };
+  return { ok: true, formen, zielFormMap: neuMap, fehler: [] };
 }
 
 /** Aktualisiert ein Bauteil mit einer gespeicherten Skizze (inkl. Neulösen & Ersetzen der verknüpften Formen mit stabiler Bezugshöhe). */
@@ -649,8 +686,16 @@ export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten,
   const alteFids = new Set(alteFidsList);
   const erstIdx = teil.formen.findIndex((f) => f.fid && alteFids.has(f.fid));
 
-  // Ursprüngliche Bezugshöhe Z dauerhaft beibehalten (nicht aus eigener Gesamthöhe ableiten!)
+  // Ursprüngliche Bezugshöhe Z beibehalten bzw. aus referenzierter Vorgänger-Form neu ableiten
   let bezugZ = skizze.basis_z_mm;
+  if (skizze.bezug_fid) {
+    const refForm = teil.formen.find((f) => f.fid === skizze.bezug_fid && f.aktiv !== false && !f.loch && f.operation !== "abziehen");
+    if (refForm) {
+      const zf = refForm.z_mm ?? 0;
+      const hf = refForm.h_mm ?? Math.max(0.4, teil.hoehe_mm - zf);
+      bezugZ = bereinigen(zf + hf);
+    }
+  }
   if (bezugZ === undefined) {
     if (erstIdx >= 0) {
       let maxZ = 0;
@@ -673,7 +718,7 @@ export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten,
   const aktivFlag = skizze.aktiv === false ? false : undefined;
   const neueFormenMitAktiv = aktivFlag === false ? res.formen.map((f) => ({ ...f, aktiv: false })) : res.formen;
   const neueFids = neueFormenMitAktiv.map((f) => f.fid!).filter(Boolean);
-  const skizzeMitFids: SkizzeDaten = { ...aktualisierteSkizze, zielFormFids: neueFids };
+  const skizzeMitFids: SkizzeDaten = { ...aktualisierteSkizze, zielFormFids: neueFids, zielFormMap: res.zielFormMap };
   const skizzenListe =
     teil.skizzen?.some((s) => s.id === skizze.id)
       ? teil.skizzen.map((s) => (s.id === skizze.id ? skizzeMitFids : s))
@@ -692,4 +737,65 @@ export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten,
     teil: { ...teil, formen: aktualisierteFormen, skizzen: skizzenListe },
     fehler: [],
   };
+}
+
+/** Ordnet einer alten Seitenflächen-Skizze ohne zielSeitenlochIds eindeutig ihre erzeugten Seitenlöcher zu. */
+export function seitenloecherFuerAlteSkizzeAufloesen(
+  teil: Eigenteil,
+  skizze: SkizzeDaten,
+): { ok: true; indizes: Set<number> } | { ok: false; fehler: string } {
+  if (skizze.flaeche === "oben" || (skizze.zielSeitenlochIds && skizze.zielSeitenlochIds.length > 0)) {
+    return { ok: true, indizes: new Set<number>() };
+  }
+  const seitenloecher = teil.seitenloecher ?? [];
+  const fremdeIds = new Set<string>();
+  for (const s of teil.skizzen ?? []) {
+    if (s.id === skizze.id) continue;
+    for (const slId of s.zielSeitenlochIds ?? []) fremdeIds.add(slId);
+  }
+  const indizes = new Set<number>();
+  const tol = 0.05;
+  const sollTiefe = skizze.operation === "aufbauen" ? Math.max(0.4, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
+
+  for (const el of skizze.elemente) {
+    if (el.typ !== "kreis" && el.typ !== "rechteck") continue;
+    const kandidaten: number[] = [];
+    for (let i = 0; i < seitenloecher.length; i++) {
+      if (indizes.has(i)) continue;
+      const sl = seitenloecher[i];
+      if (sl.id && fremdeIds.has(sl.id)) continue;
+      if (sl.seite !== skizze.flaeche) continue;
+      if ((sl.operation ?? "abziehen") !== skizze.operation) continue;
+      if (Math.abs((sl.tiefe_mm ?? 0) - sollTiefe) > tol) continue;
+      if (el.typ === "kreis") {
+        if (
+          sl.art === "rund" &&
+          Math.abs(sl.pos_mm - bereinigen(el.cx)) <= tol &&
+          Math.abs(sl.z_mm - bereinigen(el.cy)) <= tol &&
+          Math.abs((sl.d_mm ?? 0) - bereinigen(el.r * 2)) <= tol
+        ) {
+          kandidaten.push(i);
+        }
+      } else {
+        if (
+          sl.art === "rechteck" &&
+          Math.abs(sl.pos_mm - bereinigen(el.x + el.b / 2)) <= tol &&
+          Math.abs(sl.z_mm - bereinigen(el.y + el.t / 2)) <= tol &&
+          Math.abs((sl.b_mm ?? 0) - bereinigen(el.b)) <= tol &&
+          Math.abs((sl.h_mm ?? 0) - bereinigen(el.t)) <= tol
+        ) {
+          kandidaten.push(i);
+        }
+      }
+    }
+    if (kandidaten.length !== 1) {
+      return {
+        ok: false,
+        fehler:
+          "Alte Seitenflächen-Skizze konnte nicht eindeutig zugeordnet werden (Aktion blockiert, um verwaiste oder falsche Seiten-Operationen zu verhindern).",
+      };
+    }
+    indizes.add(kandidaten[0]);
+  }
+  return { ok: true, indizes };
 }
