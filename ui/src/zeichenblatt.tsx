@@ -37,6 +37,8 @@ import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./im
 import { leseStlBuffer } from "./stl_import";
 import { stlBereichStrecken, stlBereichVerschieben, type Achse as StlAchse, type StlBereichBox } from "./stl_bereich";
 import {
+  alteBezuegeRekonstruieren,
+  alteBezuegeVorAenderungUebernehmen,
   aussenBox,
   aussenmass,
   bauteileAusrichten,
@@ -384,7 +386,14 @@ export function Zeichnen({
       if (jetzt - letzteEingabe.current > 800) merke();
       letzteEingabe.current = jetzt;
     }
-    onChangeProp(neu.map((t) => formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t)))));
+    const vorherById = new Map(teile.map((t) => [t.id, t]));
+    onChangeProp(
+      neu.map((t) =>
+        formAbhaengigkeitenAktualisieren(
+          alteBezuegeVorAenderungUebernehmen(vorherById.get(t.id), bedingungenAnwenden(bedingungenBereinigen(t))),
+        ),
+      ),
+    );
   }
 
   function rueckgaengig() {
@@ -2719,7 +2728,11 @@ export function Zeichnen({
                     const basisTeil = trag ? { ...teil, formen: trag.formen } : teil;
                     const zielSkizze = trag ? { ...sk, bezug_fid: trag.fid } : sk;
                     const res = teilMitSkizzeAktualisieren(basisTeil, zielSkizze, gesamthoehe(basisTeil));
-                    if (!res.ok) return;
+                    if (!res.ok) {
+                      if (res.fehler.length > 0) setHistorieFehler(res.fehler.join(" "));
+                      return;
+                    }
+                    setHistorieFehler("");
                     onChange(teile.map((t) => (t.id === teil.id ? res.teil : t)));
                   } else {
                     const alteSlIds = new Set(sk.zielSeitenlochIds ?? []);
@@ -3977,11 +3990,21 @@ export function Zeichnen({
               )}
               {(() => {
                 const verlorene = verloreneFormBezuege(teil);
-                return verlorene.length > 0 ? (
-                  <p className="fehler" role="alert" data-testid="bezug-warnung" style={{ marginBottom: 6 }}>
-                    Referenz verloren: {verlorene.map((v) => v.name).join(", ")} (Vorgänger-Form gelöscht oder deaktiviert).
-                  </p>
-                ) : null;
+                const mehrdeutige = alteBezuegeRekonstruieren(teil).mehrdeutig;
+                return (
+                  <>
+                    {verlorene.length > 0 && (
+                      <p className="fehler" role="alert" data-testid="bezug-warnung" style={{ marginBottom: 6 }}>
+                        Referenz verloren: {verlorene.map((v) => v.name).join(", ")} (Vorgänger-Form gelöscht oder deaktiviert).
+                      </p>
+                    )}
+                    {mehrdeutige.length > 0 && (
+                      <p className="fehler" role="alert" data-testid="bezug-mehrdeutig-warnung" style={{ marginBottom: 6 }}>
+                        Bezug mehrdeutig: {mehrdeutige.map((m) => m.name).join(", ")} – bitte Vorgänger-Fläche neu auswählen.
+                      </p>
+                    )}
+                  </>
+                );
               })()}
               <HistoriePanel
                 teil={teil}

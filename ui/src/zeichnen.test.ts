@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bedingungenAnwenden } from "./bedingungen";
-import { abstandsvorschlag, bauteileAusrichten, booleschKombinieren, flaecheSkizzeAnwenden, formAbhaengigkeitenAktualisieren, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verloreneFormBezuege, verschieben, verschiebenMitFang, type Eigenteil, type Form } from "./zeichnen";
+import { abstandsvorschlag, alteBezuegeRekonstruieren, alteBezuegeVorAenderungUebernehmen, bauteileAusrichten, booleschKombinieren, flaecheSkizzeAnwenden, formAbhaengigkeitenAktualisieren, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verloreneFormBezuege, verschieben, verschiebenMitFang, type Eigenteil, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
   it("rastet auf das Raster ein", () => {
@@ -664,5 +664,40 @@ describe("Tragende Fläche genau bestimmen", () => {
     // Verlorene Referenz erkennen, wenn Aufsatz gelöscht wird
     const ohneAufsatz = { ...nach, formen: [nach.formen[0], nach.formen[2]] };
     expect(verloreneFormBezuege(ohneAufsatz).length).toBe(1);
+  });
+
+  it("Phase 10.3: Rekonstruiert fehlende bezug_fid in alten Projekten und blockiert mehrdeutige Zuordnungen", () => {
+    const altTeil: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", x: 0, y: 0, b: 40, t: 40, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "rechteck", x: 5, y: 5, b: 20, t: 20, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", x: 10, y: 10, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
+      ],
+    };
+    const geaendert: Eigenteil = {
+      ...altTeil,
+      formen: altTeil.formen.map((f, i) => (i === 1 ? { ...f, h_mm: 5 } : f)),
+    };
+    const nach = formAbhaengigkeitenAktualisieren(alteBezuegeVorAenderungUebernehmen(altTeil, geaendert));
+    expect(nach.formen[2].z_mm).toBe(13);
+    expect(nach.formen[2].h_mm).toBe(3);
+    expect(nach.formen[2].bezug_fid).toBeTruthy();
+
+    // Mehrdeutig: Zwei Aufsätze bei Z=10..13 überlappen dieselbe Tasche -> nicht raten!
+    const mehrdeutig: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", x: 0, y: 0, b: 40, t: 40, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "rechteck", x: 5, y: 5, b: 20, t: 20, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", x: 8, y: 8, b: 20, t: 20, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", x: 10, y: 10, b: 6, t: 6, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
+      ],
+    };
+    const rek = alteBezuegeRekonstruieren(mehrdeutig);
+    expect(rek.mehrdeutig.length).toBe(1);
+    expect(rek.teil.formen[3].bezug_fid).toBeUndefined();
   });
 });

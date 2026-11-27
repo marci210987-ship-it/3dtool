@@ -1168,6 +1168,129 @@ export function formAbhaengigkeitenAktualisieren(teil: Eigenteil): Eigenteil {
   return { ...teil, formen, ...(teil.skizzen ? { skizzen } : {}) };
 }
 
+function boxUeberlappt2D(a: [number, number, number, number], b: [number, number, number, number]): boolean {
+  return a[0] <= b[2] + 0.05 && a[2] >= b[0] - 0.05 && a[1] <= b[3] + 0.05 && a[3] >= b[1] - 0.05;
+}
+
+/** Rekonstruiert fehlende bezug_fid-Referenzen in alten Projekten anhand der Vorgänger-Geometrie (ohne Mehrdeutiges zu raten). */
+export function alteBezuegeRekonstruieren(teil: Eigenteil): {
+  teil: Eigenteil;
+  geaendert: boolean;
+  mehrdeutig: Array<{ fid: string; name: string }>;
+} {
+  const formen = teil.formen.map((f) => ({ ...f }));
+  const tragende: Array<{ idx: number; fid: string; topZ: number; box: [number, number, number, number] }> = [];
+  const mehrdeutig: Array<{ fid: string; name: string }> = [];
+  let geaendert = false;
+
+  const referenziere = (kandidatIdx: number): string => {
+    const ziel = formen[kandidatIdx];
+    if (!ziel.fid) {
+      formen[kandidatIdx] = { ...ziel, fid: crypto.randomUUID() };
+      geaendert = true;
+    }
+    return formen[kandidatIdx].fid!;
+  };
+
+  for (let i = 0; i < formen.length; i++) {
+    const f = formen[i];
+    if (f.aktiv === false || f.bool_gruppe) continue;
+    const istAbziehen = Boolean(f.loch || f.operation === "abziehen");
+    if (!f.bezug_fid) {
+      if (istAbziehen && f.h_mm !== undefined && f.z_mm !== undefined) {
+        const tiefe = bereinigen(f.h_mm - 1);
+        const zielTop = bereinigen(f.z_mm + tiefe);
+        if (tiefe > 0 && zielTop > 0) {
+          const fBox = formBox(f);
+          const aufHoehe = tragende.filter((c) => Math.abs(c.topZ - zielTop) <= 0.05);
+          const mitUeberlappt = aufHoehe.filter((c) => boxUeberlappt2D(c.box, fBox));
+          const kandidaten = mitUeberlappt.length > 0 ? mitUeberlappt : aufHoehe;
+          if (kandidaten.length === 1) {
+            const refFid = referenziere(kandidaten[0].idx);
+            formen[i] = { ...f, bezug_fid: refFid, bezug_tiefe_mm: tiefe };
+            geaendert = true;
+          } else if (kandidaten.length > 1) {
+            mehrdeutig.push({ fid: f.fid ?? `form_${i}`, name: formAnzeigename(f, i, formen) });
+          }
+        }
+      } else if (!istAbziehen && (f.z_mm ?? 0) > 0) {
+        const zielZ = bereinigen(f.z_mm!);
+        const fBox = formBox(f);
+        const aufHoehe = tragende.filter((c) => Math.abs(c.topZ - zielZ) <= 0.05);
+        const mitUeberlappt = aufHoehe.filter((c) => boxUeberlappt2D(c.box, fBox));
+        const kandidaten = mitUeberlappt.length > 0 ? mitUeberlappt : aufHoehe;
+        if (kandidaten.length === 1) {
+          const refFid = referenziere(kandidaten[0].idx);
+          formen[i] = { ...f, bezug_fid: refFid };
+          geaendert = true;
+        } else if (kandidaten.length > 1) {
+          mehrdeutig.push({ fid: f.fid ?? `form_${i}`, name: formAnzeigename(f, i, formen) });
+        }
+      }
+    }
+    if (!istAbziehen) {
+      tragende.push({
+        idx: i,
+        fid: formen[i].fid ?? `trag_${i}`,
+        topZ: bereinigen(formOberkante(formen[i], teil.hoehe_mm)),
+        box: formBox(formen[i]),
+      });
+    }
+  }
+
+  const skizzen = (teil.skizzen ?? []).map((sk) => {
+    if (sk.bezug_fid || sk.flaeche !== "oben" || sk.basis_z_mm === undefined || sk.basis_z_mm <= 0) return sk;
+    const zielFids = new Set(sk.zielFormFids ?? []);
+    const erstIdx = formen.findIndex((f) => f.fid && zielFids.has(f.fid));
+    const grenze = erstIdx >= 0 ? erstIdx : formen.length;
+    const kandidaten = tragende.filter((c) => c.idx < grenze && Math.abs(c.topZ - sk.basis_z_mm!) <= 0.05);
+    if (kandidaten.length === 1) {
+      const refFid = referenziere(kandidaten[0].idx);
+      geaendert = true;
+      return { ...sk, bezug_fid: refFid };
+    }
+    return sk;
+  });
+
+  if (!geaendert) return { teil, geaendert: false, mehrdeutig };
+  return { teil: { ...teil, formen, ...(teil.skizzen ? { skizzen } : {}) }, geaendert: true, mehrdeutig };
+}
+
+/** Überträgt aus dem Vorher-Stand rekonstruierte Legacy-Bezüge vor der Abhängigkeitsberechnung auf das bearbeitete Teil. */
+export function alteBezuegeVorAenderungUebernehmen(alt: Eigenteil | undefined, neu: Eigenteil): Eigenteil {
+  if (!alt) return neu;
+  const { teil: altRek, geaendert } = alteBezuegeRekonstruieren(alt);
+  if (!geaendert) return neu;
+  const altByFid = new Map<string, Form>();
+  altRek.formen.forEach((f) => {
+    if (f.fid) altByFid.set(f.fid, f);
+  });
+  const gleicheLaenge = neu.formen.length === altRek.formen.length;
+  const formen = neu.formen.map((f, idx) => {
+    const quelle = (f.fid ? altByFid.get(f.fid) : undefined) ?? (gleicheLaenge && alt.formen[idx]?.typ === f.typ ? altRek.formen[idx] : undefined);
+    if (!quelle) return f;
+    let aktualisiert = f;
+    if (!aktualisiert.fid && quelle.fid) {
+      aktualisiert = { ...aktualisiert, fid: quelle.fid };
+    }
+    if (!aktualisiert.bezug_fid && quelle.bezug_fid) {
+      aktualisiert = {
+        ...aktualisiert,
+        bezug_fid: quelle.bezug_fid,
+        ...(quelle.bezug_tiefe_mm !== undefined ? { bezug_tiefe_mm: quelle.bezug_tiefe_mm } : {}),
+      };
+    }
+    return aktualisiert;
+  });
+  const altSkMap = new Map((altRek.skizzen ?? []).map((s) => [s.id, s]));
+  const skizzen = (neu.skizzen ?? []).map((sk) => {
+    const q = altSkMap.get(sk.id);
+    if (q?.bezug_fid && !sk.bezug_fid) return { ...sk, bezug_fid: q.bezug_fid };
+    return sk;
+  });
+  return { ...neu, formen, ...(neu.skizzen ? { skizzen } : {}) };
+}
+
 /** Prüft, ob abhängige Formen auf eine gelöschte oder deaktivierte Vorgänger-Form verweisen. */
 export function verloreneFormBezuege(teil: Eigenteil): Array<{ fid: string; name: string; bezug_fid: string }> {
   const gueltige = new Set<string>();

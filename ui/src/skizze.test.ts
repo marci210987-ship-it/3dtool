@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { profileErkennen, seitenloecherFuerAlteSkizzeAufloesen, skizzeLoesen, skizzeZuFormen, teilMitSkizzeAktualisieren, type SkizzeDaten, type SkizzeElement } from "./skizze";
-import { neuesTeil } from "./zeichnen";
+import { neuesTeil, type Eigenteil } from "./zeichnen";
 
 describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeiten", () => {
   it("erkennt geschlossenes L-Profil aus verbundenen Linien inkl. Kreis-Innenkontur", () => {
@@ -260,5 +260,80 @@ describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeite
     };
     const m2 = seitenloecherFuerAlteSkizzeAufloesen(altTeilMehrdeutig, altSkizze);
     expect(m2.ok).toBe(false);
+  });
+
+  it("Phase 10.3: Rekonstruiert alte Skizzen ohne zielFormMap beim Kreis-Resize (6->2 mm) und blockiert gemeinsame Seiten-OP", () => {
+    const basisAlt: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", fid: "b1", x: 0, y: 0, b: 60, t: 40, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "kreis", fid: "fid_15", x: 15, y: 15, r: 6, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
+        { typ: "kreis", fid: "fid_35", x: 35, y: 15, r: 4, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
+        { typ: "kreis", fid: "tasche_15", x: 15, y: 15, r: 1, z_mm: 12, h_mm: 3, loch: true, operation: "abziehen", bezug_fid: "fid_15", bezug_tiefe_mm: 2 },
+      ],
+      skizzen: [
+        {
+          id: "sk_legacy",
+          name: "Alte Kreisskizze",
+          flaeche: "oben",
+          operation: "aufbauen",
+          tiefe_mm: 4,
+          basis_z_mm: 10,
+          zielFormFids: ["fid_15", "fid_35"],
+          elemente: [
+            { id: "k1", typ: "kreis", cx: 15, cy: 15, r: 6 },
+            { id: "k2", typ: "kreis", cx: 35, cy: 15, r: 4 },
+          ],
+          bedingungen: [],
+        },
+      ],
+    };
+
+    // Kreis bei X=15 von r=6 auf r=2 mm verkleinern -> Sortierreihenfolge kehrt sich um, fids müssen bleiben!
+    const skBearbeitet: SkizzeDaten = {
+      ...basisAlt.skizzen![0],
+      elemente: [
+        { id: "k1", typ: "kreis", cx: 15, cy: 15, r: 2 },
+        { id: "k2", typ: "kreis", cx: 35, cy: 15, r: 4 },
+      ],
+    };
+    const res = teilMitSkizzeAktualisieren(basisAlt, skBearbeitet, 10);
+    expect(res.ok).toBe(true);
+    const f15 = res.teil.formen.find((f) => f.fid === "fid_15");
+    const f35 = res.teil.formen.find((f) => f.fid === "fid_35");
+    expect(f15).toMatchObject({ typ: "kreis", x: 15, r: 2 });
+    expect(f35).toMatchObject({ typ: "kreis", x: 35, r: 4 });
+    expect(res.teil.formen.find((f) => f.fid === "tasche_15")?.bezug_fid).toBe("fid_15");
+
+    // Zwei alte Seitenskizzen passen zu derselben Seiten-Operation -> beide Richtungen blockieren!
+    const teilZweiSkizzen: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 15,
+      formen: [{ typ: "rechteck", fid: "g", x: 0, y: 0, b: 40, t: 30, h_mm: 15, loch: false }],
+      skizzen: [
+        {
+          id: "sk_s1",
+          name: "Seite 1",
+          flaeche: "vorne",
+          operation: "abziehen",
+          tiefe_mm: 4,
+          elemente: [{ id: "c1", typ: "kreis", cx: 20, cy: 6, r: 3 }],
+          bedingungen: [],
+        },
+        {
+          id: "sk_s2",
+          name: "Seite 2",
+          flaeche: "vorne",
+          operation: "abziehen",
+          tiefe_mm: 4,
+          elemente: [{ id: "c2", typ: "kreis", cx: 20, cy: 6, r: 3 }],
+          bedingungen: [],
+        },
+      ],
+      seitenloecher: [{ seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 }],
+    };
+    const rDual = seitenloecherFuerAlteSkizzeAufloesen(teilZweiSkizzen, teilZweiSkizzen.skizzen![0]);
+    expect(rDual.ok).toBe(false);
   });
 });

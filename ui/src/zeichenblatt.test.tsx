@@ -828,4 +828,56 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
     expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
   });
+
+  it("Phase 10.3: Repariert alte Projektdatei bei Aufsatz-Änderung und blockiert Löschen gemeinsamer Seitenskizzen", async () => {
+    const benutzer = userEvent.setup();
+    const altProjekt: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", x: 0, y: 0, b: 40, t: 40, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "rechteck", x: 5, y: 5, b: 20, t: 20, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", x: 10, y: 10, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
+      ],
+      skizzen: [
+        {
+          id: "sk_s1",
+          name: "Seite 1",
+          flaeche: "vorne",
+          operation: "abziehen",
+          tiefe_mm: 4,
+          elemente: [{ id: "c1", typ: "kreis", cx: 20, cy: 6, r: 3 }],
+          bedingungen: [],
+        },
+        {
+          id: "sk_s2",
+          name: "Seite 2",
+          flaeche: "vorne",
+          operation: "abziehen",
+          tiefe_mm: 4,
+          elemente: [{ id: "c2", typ: "kreis", cx: 20, cy: 6, r: 3 }],
+          bedingungen: [],
+        },
+      ],
+      seitenloecher: [{ seite: "vorne", art: "rund", operation: "abziehen", pos_mm: 20, z_mm: 6, d_mm: 6, tiefe_mm: 4 }],
+    };
+    render(<Huelle start={[altProjekt]} />);
+
+    // Aufsatz (Form 1) Höhe von 3 auf 5 mm erhöhen -> Tasche (Form 2) wandert auf z=13 mm
+    await benutzer.click(screen.getByTestId("historie-form-1"));
+    const hInput = screen.getByTestId("form-h") as HTMLInputElement;
+    await benutzer.clear(hInput);
+    await benutzer.type(hInput, "5");
+    await benutzer.click(screen.getByTestId("historie-form-2"));
+    expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("13");
+
+    // Zwei Skizzen auf derselben Seiten-OP: Löschen & Deaktivieren blockiert!
+    await benutzer.click(screen.getByTestId("historie-skizze-del-0"));
+    expect(screen.getByTestId("historie-fehler").textContent).toContain("mehrere Skizzen");
+    expect(screen.getByTestId("historie-skizze-0")).toBeTruthy();
+    expect(screen.getByTestId("historie-seite-0")).toBeTruthy();
+
+    await benutzer.click(screen.getByTestId("historie-skizze-toggle-0"));
+    expect(screen.getByTestId("historie-fehler").textContent).toContain("mehrere Skizzen");
+  });
 });
