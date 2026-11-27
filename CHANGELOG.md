@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 0.9.0
+
+**CAD Studio 0.9 Beta** (Windows-Release-Vorbereitung, Branch `release/0.9-beta-windows`):
+
+- **Projektformat v2:** Neues einheitliches Projektformat (`cadstudio.projekt`, `version: 2`) mit expliziter Speicherung aller Feature-Referenzen (`bezug_fid`, `bezug_tiefe_mm`, `zielFormMap`, `zielFormFids`, `zielSeitenlochIds`, `bool_gruppe`). Veraltete v1-/Altprojekte werden verständlich und ohne Veränderung abgelehnt.
+- **Konstruktion & 3D-Export:** Grundkörper, freie Skizzen, Flächenskizzen, boolesche Körperoperationen, selektive Verrundungen/Fasen, Undo/Redo, STL-Import/Bereichsbearbeitung sowie STL-, 3MF- und STEP-Export.
+- **Hinweise für Windows:** Benötigt eine separate Installation von **FreeCAD 1.1.x**. Der Installer ist **nicht code-signiert** (bei **SmartScreen** über *Weitere Informationen → Trotzdem ausführen* starten; getestet auf **Marcels PC** und Windows-CI).
+
 ## Unreleased – STL-Import (`feat/cad-studio-stl-import`)
 
 - **Separater STL-Import (ASCII & binär):** Neuer Dateieingang *„3D-Modell importieren (STL)“* unter *„Import & eigene Vorlagen“* ([`ui/src/stl_import.ts`](file:///C:/Users/frohn/.gemini/antigravity/scratch/3dtool/ui/src/stl_import.ts), [`ui/src/zeichenblatt.tsx`](file:///C:/Users/frohn/.gemini/antigravity/scratch/3dtool/ui/src/zeichenblatt.tsx)) mittels `THREE.STLLoader`; übernimmt Originalabmessungen in mm, normalisiert auf lokalen Ursprung `(0, 0, 0)` und lehnt beschädigte/leere STL-Dateien verständlich ab. Der bestehende SVG-/DXF-Import bleibt unverändert.
