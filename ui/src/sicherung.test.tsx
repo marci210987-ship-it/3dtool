@@ -32,4 +32,49 @@ describe("Projektwiederherstellung", () => {
     act(() => vi.advanceTimersByTime(1100));
     expect(result.current.hinweis).toMatch(/fehlgeschlagen/);
   });
+
+  it("erlaubt Tauri-Fensterschließen und fragt nur bei ungesicherten Änderungen", async () => {
+    vi.useRealTimers();
+
+    let closeHandler: ((ev: { preventDefault: () => void }) => void) | null = null;
+    const unlisten = vi.fn();
+    vi.doMock("@tauri-apps/api/window", () => ({
+      getCurrentWindow: () => ({
+        onCloseRequested: async (fn: (ev: { preventDefault: () => void }) => void) => {
+          closeHandler = fn;
+          return unlisten;
+        },
+      }),
+    }));
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    try {
+      const { rerender, unmount } = renderHook(({ p }) => useSicherung(p, "test.json", true), { initialProps: { p: leer } });
+      await vi.waitFor(() => expect(closeHandler).not.toBeNull());
+
+      // Ohne ungespeicherte Änderungen -> nicht blockieren
+      const evClean = { preventDefault: vi.fn() };
+      closeHandler!(evClean);
+      expect(evClean.preventDefault).not.toHaveBeenCalled();
+
+      // Mit ungespeicherten Änderungen + Abbruch -> blockieren
+      rerender({ p: { ...leer, name: "Geändert" } });
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+      const evDirtyCancel = { preventDefault: vi.fn() };
+      closeHandler!(evDirtyCancel);
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(evDirtyCancel.preventDefault).toHaveBeenCalledTimes(1);
+
+      // Mit ungespeicherten Änderungen + Bestätigung -> Schließen zulassen
+      confirmSpy.mockReturnValue(true);
+      const evDirtyOk = { preventDefault: vi.fn() };
+      closeHandler!(evDirtyOk);
+      expect(evDirtyOk.preventDefault).not.toHaveBeenCalled();
+
+      unmount();
+      expect(unlisten).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+      vi.doUnmock("@tauri-apps/api/window");
+    }
+  });
 });

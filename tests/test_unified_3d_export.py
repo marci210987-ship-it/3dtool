@@ -681,6 +681,13 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
         self.assertAlmostEqual(v_k["netze"][0]["volumen_mm3"], 5340.71, delta=5.0)
         self.assertAlmostEqual(v_k["netze"][0]["bbox_mm"][5], 15.0, delta=0.1)
 
+    def test_tauri_window_close_capabilities_vorhanden(self):
+        caps_pfad = Path(__file__).resolve().parents[1] / "src-tauri" / "capabilities" / "default.json"
+        caps = json.loads(caps_pfad.read_text(encoding="utf-8"))
+        perms = set(caps.get("permissions") or [])
+        self.assertIn("core:window:allow-destroy", perms)
+        self.assertIn("core:window:allow-close", perms)
+
 
 if __name__ == "__main__":
     unittest.main()

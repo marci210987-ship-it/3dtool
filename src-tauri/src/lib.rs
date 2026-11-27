@@ -152,6 +152,7 @@ pub fn run() {
                     if let Ok(mut kind) = dienst.0.lock() {
                         if let Some(mut prozess) = kind.take() {
                             let _ = prozess.kill();
+                            let _ = prozess.wait();
                         }
                     }
                 }
