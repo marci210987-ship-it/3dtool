@@ -377,14 +377,14 @@ export function Zeichnen({
     zukunft.current = [];
   }
 
-  function onChange(neu: Eigenteil[], art: "einmal" | "zug" | "tippen" = "einmal") {
+  function onChange(neu: Eigenteil[], art: "einmal" | "zug" | "tippen" = "einmal"): boolean {
     const vorherById = new Map(teile.map((t) => [t.id, t]));
     const geprueft: Eigenteil[] = [];
     for (const t of neu) {
       const res = aenderungMitBezugPruefen(vorherById.get(t.id), bedingungenAnwenden(bedingungenBereinigen(t)));
       if (!res.ok) {
         setHistorieFehler(res.fehler);
-        return;
+        return false;
       }
       geprueft.push(res.teil);
     }
@@ -397,6 +397,7 @@ export function Zeichnen({
       letzteEingabe.current = jetzt;
     }
     onChangeProp(geprueft);
+    return true;
   }
 
   function rueckgaengig() {
@@ -4067,8 +4068,10 @@ export function Zeichnen({
                   );
                 }}
                 onFormLoeschen={(idx) => {
-                  formen(teil.formen.filter((_, i) => i !== idx));
-                  if (auswahl === idx) setAuswahl(null);
+                  const ok = onChange(
+                    teile.map((t) => (t.id === teil.id ? { ...t, formen: t.formen.filter((_, i) => i !== idx) } : t)),
+                  );
+                  if (ok && auswahl === idx) setAuswahl(null);
                 }}
                 onSkizzeOeffnen={(skizzeId) => {
                   const sk = (teil.skizzen ?? []).find((s) => s.id === skizzeId);

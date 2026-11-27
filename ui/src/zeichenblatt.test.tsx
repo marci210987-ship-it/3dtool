@@ -922,4 +922,39 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     await benutzer.click(screen.getByTestId("historie-form-3"));
     expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("11");
   });
+
+  it("Phase 10.5: Blockiert Löschen und Deaktivieren eines mehrdeutigen Trägers ohne fid (kein Undo-Eintrag) und erlaubt es nach Neuauswahl", async () => {
+    const benutzer = userEvent.setup();
+    const altOhneFid: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", x: 0, y: 0, b: 50, t: 50, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "rechteck", x: 5, y: 5, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", x: 10, y: 10, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", x: 12, y: 12, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
+      ],
+    };
+    render(<Huelle start={[altOhneFid]} />);
+    const undo = screen.getByTestId("rueckgaengig") as HTMLButtonElement;
+    expect(undo.disabled).toBe(true);
+
+    // Träger 1 löschen -> blockiert, kein Undo-Eintrag, alle 4 Formen bleiben vorhanden
+    await benutzer.click(screen.getByTestId("historie-form-del-1"));
+    expect(screen.getByTestId("historie-fehler").textContent).toContain("Mehrdeutige Abhängigkeit");
+    expect(screen.getByTestId("historie-form-3")).toBeTruthy();
+    expect(undo.disabled).toBe(true);
+
+    // Träger 1 deaktivieren -> ebenfalls blockiert
+    await benutzer.click(screen.getByTestId("historie-form-toggle-1"));
+    expect(screen.getByTestId("historie-fehler").textContent).toContain("Mehrdeutige Abhängigkeit");
+    expect(undo.disabled).toBe(true);
+
+    // Manuell auf Aufsatz 1 (Index 1) zuordnen -> danach lässt sich der ungenutzte Träger 2 regulär löschen
+    await benutzer.selectOptions(screen.getByTestId("bezug-neuauswahl-3"), "1");
+    expect(screen.queryByTestId("bezug-mehrdeutig-warnung")).toBeNull();
+    await benutzer.click(screen.getByTestId("historie-form-del-2"));
+    expect(screen.queryByTestId("historie-form-3")).toBeNull();
+    expect(screen.getByTestId("historie-form-2")).toBeTruthy();
+  });
 });

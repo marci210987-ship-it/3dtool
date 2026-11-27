@@ -652,6 +652,22 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
             vol = float(proc.stdout.split("STEP_VOL=")[-1].strip().splitlines()[0])
             self.assertAlmostEqual(vol, 36502.65, delta=1.0)
 
+        # Zwei getrennte Kreiskörper (10,10, r=10, h=12) und (27,27, r=10, z=10, h=5): BBox überlappt, Geometrie getrennt
+        kreise_teil = Eigenteil(
+            id="E_KREISE_10_5",
+            name="GetrennteKreise",
+            hoehe_mm=10,
+            formen=[
+                {"typ": "kreis", "fid": "kA", "x": 10, "y": 10, "r": 10, "z_mm": 0, "h_mm": 12, "loch": False},
+                {"typ": "kreis", "fid": "kB", "x": 27, "y": 27, "r": 10, "z_mm": 10, "h_mm": 5, "loch": False},
+            ],
+        )
+        v_k = vorschau_bauen({**_leeres_projekt_dict("P10_5_Kreise"), "nur_eigene": True, "eigene": [kreise_teil.to_dict()]}, teil_ids=["E_KREISE_10_5"])
+        self.assertTrue(v_k.get("ok"), v_k)
+        # pi*10^2*(12+5) = 5340.71 mm^3, ZMax = 15 mm (nicht 17 mm!)
+        self.assertAlmostEqual(v_k["netze"][0]["volumen_mm3"], 5340.71, delta=5.0)
+        self.assertAlmostEqual(v_k["netze"][0]["bbox_mm"][5], 15.0, delta=0.1)
+
 
 if __name__ == "__main__":
     unittest.main()

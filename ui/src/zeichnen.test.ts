@@ -751,5 +751,54 @@ describe("Tragende Fläche genau bestimmen", () => {
       expect(nachManuell.teil.formen[3].z_mm).toBe(13);
       expect(nachManuell.teil.formen[3].bezug_fid).toBe("aufsatz_1");
     }
+
+    // Phase 10.5 (1): Zwei Kreise (10,10, r=10) und (27,27, r=10) haben überlappende BBox, sind aber getrennt -> keine Verknüpfung!
+    const kreisGetrennt: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "kreis", fid: "kA", x: 10, y: 10, r: 10, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "kreis", fid: "kB", x: 27, y: 27, r: 10, z_mm: 10, h_mm: 5, loch: false },
+        { typ: "kreis", fid: "kC", x: 22, y: 10, r: 10, z_mm: 10, h_mm: 5, loch: false },
+      ],
+    };
+    const kRes = aenderungMitBezugPruefen(kreisGetrennt, {
+      ...kreisGetrennt,
+      formen: kreisGetrennt.formen.map((f, i) => (i === 0 ? { ...f, h_mm: 12 } : f)),
+    });
+    expect(kRes.ok).toBe(true);
+    if (kRes.ok) {
+      expect(kRes.teil.formen[1].z_mm).toBe(10);
+      expect(kRes.teil.formen[1].bezug_fid).toBeUndefined();
+      expect(kRes.teil.formen[2].z_mm).toBe(12);
+      expect(kRes.teil.formen[2].bezug_fid).toBe("kA");
+    }
+
+    // Phase 10.5 (2): Alte Tasche OHNE fid + zwei Träger -> Löschen, Deaktivieren, Ersetzen eines Trägers blockiert!
+    const altOhneFid: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", x: 0, y: 0, b: 50, t: 50, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "rechteck", x: 5, y: 5, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", x: 10, y: 10, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", x: 12, y: 12, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
+      ],
+    };
+    expect(aenderungMitBezugPruefen(altOhneFid, { ...altOhneFid, formen: altOhneFid.formen.filter((_, i) => i !== 1) }).ok).toBe(false);
+    expect(
+      aenderungMitBezugPruefen(altOhneFid, {
+        ...altOhneFid,
+        formen: altOhneFid.formen.map((f, i) => (i === 1 ? { ...f, aktiv: false } : f)),
+      }).ok,
+    ).toBe(false);
+    expect(
+      aenderungMitBezugPruefen(altOhneFid, {
+        ...altOhneFid,
+        formen: altOhneFid.formen.map((f, i) => (i === 1 ? { ...f, b: 12 } : f)),
+      }).ok,
+    ).toBe(false);
+    // Tasche selbst löschen bleibt erlaubt
+    expect(aenderungMitBezugPruefen(altOhneFid, { ...altOhneFid, formen: altOhneFid.formen.filter((_, i) => i !== 3) }).ok).toBe(true);
   });
 });

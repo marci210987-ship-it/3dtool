@@ -1174,6 +1174,121 @@ function boxUeberlappt2D(a: [number, number, number, number], b: [number, number
   return ueberX > 0.05 && ueberY > 0.05;
 }
 
+type Kontur2D =
+  | { art: "kreis"; cx: number; cy: number; r: number }
+  | { art: "poly"; punkte: Punkt[] };
+
+function formAlsKontur2D(f: Form, rolle: "oben" | "unten" | "voll" = "voll"): Kontur2D | null {
+  if (f.typ === "kreis" || f.typ === "kugel") {
+    return { art: "kreis", cx: f.x, cy: f.y, r: Math.max(0, f.r) };
+  }
+  if (f.typ === "kegel") {
+    const r = rolle === "oben" ? Math.max(0, f.r2 ?? 0) : rolle === "unten" ? Math.max(0, f.r) : Math.max(f.r, f.r2 ?? 0);
+    return r > 0 ? { art: "kreis", cx: f.x, cy: f.y, r } : null;
+  }
+  if (f.typ === "rechteck") {
+    const ecken: Punkt[] = [
+      [f.x, f.y],
+      [f.x + f.b, f.y],
+      [f.x + f.b, f.y + f.t],
+      [f.x, f.y + f.t],
+    ];
+    if (Math.abs(f.winkel ?? 0) <= 1e-6) return { art: "poly", punkte: ecken };
+    const mitte: Punkt = [f.x + f.b / 2, f.y + f.t / 2];
+    return { art: "poly", punkte: ecken.map((p) => drehePunkt(p, mitte, f.winkel ?? 0)) };
+  }
+  if (f.typ === "polygon") {
+    return f.punkte.length >= 3 ? { art: "poly", punkte: f.punkte } : null;
+  }
+  if (f.typ === "ellipse") {
+    const pts: Punkt[] = [];
+    const n = 24;
+    const mitte: Punkt = [f.x, f.y];
+    for (let i = 0; i < n; i++) {
+      const w = (2 * Math.PI * i) / n;
+      const p: Punkt = [f.x + f.rx * Math.cos(w), f.y + f.ry * Math.sin(w)];
+      pts.push(Math.abs(f.winkel ?? 0) > 1e-6 ? drehePunkt(p, mitte, f.winkel ?? 0) : p);
+    }
+    return { art: "poly", punkte: pts };
+  }
+  const [x0, y0, x1, y1] = formBox(f);
+  return { art: "poly", punkte: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] };
+}
+
+function punktInPoly2D(p: Punkt, poly: Punkt[]): boolean {
+  let drinnen = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1];
+    const xj = poly[j][0], yj = poly[j][1];
+    const schnitt = yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi;
+    if (schnitt) drinnen = !drinnen;
+  }
+  return drinnen;
+}
+
+function abstandPunktSegment2D(px: number, py: number, a: Punkt, b: Punkt): number {
+  const vx = b[0] - a[0];
+  const vy = b[1] - a[1];
+  const l2 = vx * vx + vy * vy;
+  if (l2 <= 1e-12) return Math.hypot(px - a[0], py - a[1]);
+  const t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / l2));
+  return Math.hypot(px - (a[0] + t * vx), py - (a[1] + t * vy));
+}
+
+function segmenteSchneiden2D(a: Punkt, b: Punkt, c: Punkt, d: Punkt): boolean {
+  const orient = (p: Punkt, q: Punkt, r: Punkt) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const o1 = orient(a, b, c);
+  const o2 = orient(a, b, d);
+  const o3 = orient(c, d, a);
+  const o4 = orient(c, d, b);
+  return o1 * o2 < -1e-6 && o3 * o4 < -1e-6;
+}
+
+function kreisUeberlapptPoly2D(cx: number, cy: number, r: number, poly: Punkt[]): boolean {
+  if (punktInPoly2D([cx, cy], poly)) return true;
+  for (let i = 0; i < poly.length; i++) {
+    if (abstandPunktSegment2D(cx, cy, poly[i], poly[(i + 1) % poly.length]) < r - 0.05) return true;
+  }
+  return false;
+}
+
+/** Prüft, ob sich zwei Formen anhand ihrer tatsächlichen 2D-Konturgeometrie (nicht nur BBox) mit positiver Fläche überlappen. */
+export function formenUeberlappen2D(tragend: Form, kind: Form): boolean {
+  if (!boxUeberlappt2D(formBox(tragend), formBox(kind))) return false;
+  const kA = formAlsKontur2D(tragend, "oben");
+  const kB = formAlsKontur2D(kind, "unten");
+  if (!kA || !kB) return false;
+  if (kA.art === "kreis" && kB.art === "kreis") {
+    return Math.hypot(kA.cx - kB.cx, kA.cy - kB.cy) < kA.r + kB.r - 0.05;
+  }
+  if (kA.art === "kreis" && kB.art === "poly") {
+    return kreisUeberlapptPoly2D(kA.cx, kA.cy, kA.r, kB.punkte);
+  }
+  if (kA.art === "poly" && kB.art === "kreis") {
+    return kreisUeberlapptPoly2D(kB.cx, kB.cy, kB.r, kA.punkte);
+  }
+  if (kA.art === "poly" && kB.art === "poly") {
+    const pA = kA.punkte;
+    const pB = kB.punkte;
+    if (pA.some((p) => punktInPoly2D(p, pB)) || pB.some((p) => punktInPoly2D(p, pA))) return true;
+    for (let i = 0; i < pA.length; i++) {
+      const a1 = pA[i];
+      const a2 = pA[(i + 1) % pA.length];
+      if (punktInPoly2D([(a1[0] + a2[0]) / 2, (a1[1] + a2[1]) / 2], pB)) return true;
+      for (let j = 0; j < pB.length; j++) {
+        if (segmenteSchneiden2D(a1, a2, pB[j], pB[(j + 1) % pB.length])) return true;
+      }
+    }
+    for (let j = 0; j < pB.length; j++) {
+      const b1 = pB[j];
+      const b2 = pB[(j + 1) % pB.length];
+      if (punktInPoly2D([(b1[0] + b2[0]) / 2, (b1[1] + b2[1]) / 2], pA)) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 export interface MehrdeutigerBezug {
   idx: number;
   fid: string;
@@ -1188,7 +1303,7 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
   mehrdeutig: MehrdeutigerBezug[];
 } {
   const formen = teil.formen.map((f) => ({ ...f }));
-  const tragende: Array<{ idx: number; fid: string; name: string; topZ: number; box: [number, number, number, number] }> = [];
+  const tragende: Array<{ idx: number; fid: string; name: string; topZ: number; form: Form }> = [];
   const mehrdeutig: MehrdeutigerBezug[] = [];
   let geaendert = false;
 
@@ -1210,9 +1325,8 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
         const tiefe = bereinigen(f.h_mm - 1);
         const zielTop = bereinigen(f.z_mm + tiefe);
         if (tiefe > 0 && zielTop > 0) {
-          const fBox = formBox(f);
           const kandidaten = tragende.filter(
-            (c) => Math.abs(c.topZ - zielTop) <= 0.05 && boxUeberlappt2D(c.box, fBox),
+            (c) => Math.abs(c.topZ - zielTop) <= 0.05 && formenUeberlappen2D(c.form, f),
           );
           if (kandidaten.length === 1) {
             const refFid = referenziere(kandidaten[0].idx);
@@ -1229,9 +1343,8 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
         }
       } else if (!istAbziehen && (f.z_mm ?? 0) > 0) {
         const zielZ = bereinigen(f.z_mm!);
-        const fBox = formBox(f);
         const kandidaten = tragende.filter(
-          (c) => Math.abs(c.topZ - zielZ) <= 0.05 && boxUeberlappt2D(c.box, fBox),
+          (c) => Math.abs(c.topZ - zielZ) <= 0.05 && formenUeberlappen2D(c.form, f),
         );
         if (kandidaten.length === 1) {
           const refFid = referenziere(kandidaten[0].idx);
@@ -1253,7 +1366,7 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
         fid: formen[i].fid ?? `trag_${i}`,
         name: formAnzeigename(formen[i], i, formen),
         topZ: bereinigen(formOberkante(formen[i], teil.hoehe_mm)),
-        box: formBox(formen[i]),
+        form: formen[i],
       });
     }
   }
@@ -1264,13 +1377,11 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
     const erstIdx = formen.findIndex((f) => f.fid && zielFids.has(f.fid));
     const grenze = erstIdx >= 0 ? erstIdx : formen.length;
     const skFormen = formen.filter((f) => f.fid && zielFids.has(f.fid));
-    let skBox: [number, number, number, number] | null = null;
-    for (const sf of skFormen) {
-      const b = formBox(sf);
-      skBox = skBox ? [Math.min(skBox[0], b[0]), Math.min(skBox[1], b[1]), Math.max(skBox[2], b[2]), Math.max(skBox[3], b[3])] : b;
-    }
     const kandidaten = tragende.filter(
-      (c) => c.idx < grenze && Math.abs(c.topZ - sk.basis_z_mm!) <= 0.05 && (!skBox || boxUeberlappt2D(c.box, skBox)),
+      (c) =>
+        c.idx < grenze &&
+        Math.abs(c.topZ - sk.basis_z_mm!) <= 0.05 &&
+        (skFormen.length === 0 || skFormen.some((sf) => formenUeberlappen2D(c.form, sf))),
     );
     if (kandidaten.length === 1) {
       const refFid = referenziere(kandidaten[0].idx);
@@ -1294,7 +1405,19 @@ export function aenderungMitBezugPruefen(
   if (altRek.mehrdeutig.length > 0) {
     for (const m of altRek.mehrdeutig) {
       const altF = alt.formen[m.idx];
-      const neuF = (altF?.fid ? neu.formen.find((f) => f.fid === altF.fid) : undefined) ?? (neu.formen.length === alt.formen.length ? neu.formen[m.idx] : undefined);
+      let neuF: Form | undefined;
+      if (altF?.fid) {
+        neuF = neu.formen.find((f) => f.fid === altF.fid);
+      } else if (neu.formen.length === alt.formen.length) {
+        neuF = neu.formen[m.idx];
+      } else if (
+        neu.formen.length === alt.formen.length - 1 &&
+        JSON.stringify([...alt.formen.slice(0, m.idx), ...alt.formen.slice(m.idx + 1)]) === JSON.stringify(neu.formen)
+      ) {
+        neuF = undefined;
+      } else {
+        neuF = altF;
+      }
       const aufgeloest = !neuF || neuF.aktiv === false || Boolean(neuF.bezug_fid);
       if (!aufgeloest) {
         const vorgaengerGeaendert =
