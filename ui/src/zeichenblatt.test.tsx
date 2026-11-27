@@ -880,4 +880,46 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     await benutzer.click(screen.getByTestId("historie-skizze-toggle-0"));
     expect(screen.getByTestId("historie-fehler").textContent).toContain("mehrere Skizzen");
   });
+
+  it("Phase 10.4: Blockiert Änderungen bei mehrdeutiger Referenz vollständig und erlaubt sie nach manueller Neuauswahl inkl. Undo/Redo", async () => {
+    const benutzer = userEvent.setup();
+    const mehrdeutig: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", fid: "g0", x: 0, y: 0, b: 50, t: 50, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "rechteck", fid: "a1", x: 5, y: 5, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", fid: "a2", x: 10, y: 10, b: 25, t: 25, z_mm: 10, h_mm: 3, loch: false },
+        { typ: "rechteck", fid: "t1", x: 12, y: 12, b: 8, t: 8, z_mm: 11, h_mm: 3, loch: true, operation: "abziehen" },
+      ],
+    };
+    render(<Huelle start={[mehrdeutig]} />);
+    expect(screen.getByTestId("bezug-mehrdeutig-warnung")).toBeTruthy();
+
+    // Höhe von Aufsatz 1 ändern -> muss vollständig blockiert werden!
+    await benutzer.click(screen.getByTestId("historie-form-1"));
+    const hInput = screen.getByTestId("form-h") as HTMLInputElement;
+    await benutzer.clear(hInput);
+    await benutzer.type(hInput, "5");
+    expect(screen.getByTestId("historie-fehler").textContent).toContain("Mehrdeutige Abhängigkeit");
+    await benutzer.click(screen.getByTestId("historie-form-3"));
+    expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("11");
+    await benutzer.click(screen.getByTestId("historie-form-1"));
+    expect((screen.getByTestId("form-h") as HTMLInputElement).value).toBe("3");
+
+    // Vorgänger manuell auf Aufsatz 1 (Index 1) setzen -> Warnung verschwindet, Änderung wird möglich
+    await benutzer.selectOptions(screen.getByTestId("bezug-neuauswahl-3"), "1");
+    expect(screen.queryByTestId("bezug-mehrdeutig-warnung")).toBeNull();
+
+    await benutzer.click(screen.getByTestId("historie-form-1"));
+    await benutzer.clear(screen.getByTestId("form-h"));
+    await benutzer.type(screen.getByTestId("form-h"), "5");
+    await benutzer.click(screen.getByTestId("historie-form-3"));
+    expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("13");
+
+    // Undo setzt z_mm zurück
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    await benutzer.click(screen.getByTestId("historie-form-3"));
+    expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("11");
+  });
 });

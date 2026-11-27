@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bedingungenAnwenden } from "./bedingungen";
-import { abstandsvorschlag, alteBezuegeRekonstruieren, alteBezuegeVorAenderungUebernehmen, bauteileAusrichten, booleschKombinieren, flaecheSkizzeAnwenden, formAbhaengigkeitenAktualisieren, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verloreneFormBezuege, verschieben, verschiebenMitFang, type Eigenteil, type Form } from "./zeichnen";
+import { abstandsvorschlag, aenderungMitBezugPruefen, alteBezuegeRekonstruieren, alteBezuegeVorAenderungUebernehmen, bauteileAusrichten, booleschKombinieren, flaecheSkizzeAnwenden, formAbhaengigkeitenAktualisieren, masseSetzen, masswertText, aussenmass, fangpunkteVon, ausrichten, formAnzeigename, formDrehen, formHatDrehachse, formMitte, formVerschieben3D, gitter, kopieren, kreismuster, laesstSichDrehen, reihe, spiegeln, bezugsrahmen, einrasten, fangpunkte, formBox, formHoehen, formOberkante, gesamthoehe, hoehenanteil, massangaben, VORLAGEN, zahlText, kreisAus, neuesTeil, polygonAus, polygonSelbstschnitt, gruppeBox, gruppeKopieren, gruppeSpiegeln, gruppeVerschieben, langlochAus, traghoehe, formEnthaelt, textMasse, textNormal, aussenBox, punktEinfuegen, punktLoeschen, punktVerschieben, rechteckAus, rechteckMm, runden, teilDuplizieren, teilVerschieben3D, teilVonServer, teilWeltBox, verloreneFormBezuege, verschieben, verschiebenMitFang, type Eigenteil, type Form } from "./zeichnen";
 
 describe("Zeichnen", () => {
   it("rastet auf das Raster ein", () => {
@@ -699,5 +699,57 @@ describe("Tragende Fläche genau bestimmen", () => {
     const rek = alteBezuegeRekonstruieren(mehrdeutig);
     expect(rek.mehrdeutig.length).toBe(1);
     expect(rek.teil.formen[3].bezug_fid).toBeUndefined();
+
+    // Phase 10.4 (1): Unabhängige Körper ohne XY-Überlappung dürfen bei gleicher Z-Höhe NICHT verknüpft werden
+    const unabhaengig: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", fid: "u1", x: 0, y: 0, b: 20, t: 20, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "rechteck", fid: "u2", x: 40, y: 0, b: 20, t: 20, z_mm: 10, h_mm: 5, loch: false },
+        { typ: "rechteck", fid: "u_touch", x: 20, y: 0, b: 10, t: 20, z_mm: 10, h_mm: 5, loch: false },
+        { typ: "rechteck", fid: "u_gestapelt", x: 5, y: 5, b: 10, t: 10, z_mm: 10, h_mm: 5, loch: false },
+      ],
+    };
+    const uEdit: Eigenteil = {
+      ...unabhaengig,
+      formen: unabhaengig.formen.map((f, i) => (i === 0 ? { ...f, h_mm: 12 } : f)),
+    };
+    const uRes = aenderungMitBezugPruefen(unabhaengig, uEdit);
+    expect(uRes.ok).toBe(true);
+    if (uRes.ok) {
+      expect(uRes.teil.formen[1].z_mm).toBe(10);
+      expect(uRes.teil.formen[1].bezug_fid).toBeUndefined();
+      expect(uRes.teil.formen[2].z_mm).toBe(10);
+      expect(uRes.teil.formen[2].bezug_fid).toBeUndefined();
+      expect(uRes.teil.formen[3].z_mm).toBe(12);
+      expect(uRes.teil.formen[3].bezug_fid).toBe("u1");
+    }
+
+    // Phase 10.4 (2): Mehrdeutige Referenz blockiert Änderung vollständig, bis Vorgänger manuell gewählt wird
+    const mEdit = {
+      ...mehrdeutig,
+      formen: mehrdeutig.formen.map((f, i) => (i === 1 ? { ...f, h_mm: 5 } : f)),
+    };
+    const mBlock = aenderungMitBezugPruefen(mehrdeutig, mEdit);
+    expect(mBlock.ok).toBe(false);
+
+    // Nach manueller Neuauswahl + Speichern/Laden funktioniert die Änderung
+    const manuell: Eigenteil = {
+      ...mehrdeutig,
+      formen: mehrdeutig.formen.map((f, i) =>
+        i === 1 ? { ...f, fid: "aufsatz_1" } : i === 3 ? { ...f, bezug_fid: "aufsatz_1", bezug_tiefe_mm: 2 } : f,
+      ),
+    };
+    const geladen = teilVonServer(JSON.parse(JSON.stringify(manuell)) as Record<string, unknown>);
+    const nachManuell = aenderungMitBezugPruefen(geladen, {
+      ...geladen,
+      formen: geladen.formen.map((f, i) => (i === 1 ? { ...f, h_mm: 5 } : f)),
+    });
+    expect(nachManuell.ok).toBe(true);
+    if (nachManuell.ok) {
+      expect(nachManuell.teil.formen[3].z_mm).toBe(13);
+      expect(nachManuell.teil.formen[3].bezug_fid).toBe("aufsatz_1");
+    }
   });
 });

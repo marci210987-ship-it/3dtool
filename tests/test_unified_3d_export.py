@@ -607,6 +607,51 @@ class UnifiedWorkspaceBackendTest(unittest.TestCase):
         self.assertTrue(v_bs.get("ok"), v_bs)
         self.assertAlmostEqual(v_bs["netze"][0]["volumen_mm3"], 11952.0, delta=0.5)
 
+    def test_phase_10_4_ringskizze_und_step_reimport_sowie_unabhaengige_koerper(self):
+        # Ringskizze nach Außenradius 6->7 mm, Innenradius 3 mm: STEP-Export & Re-Import über FreeCAD prüfen
+        ring_teil = Eigenteil(
+            id="E_RING_10_4",
+            name="RingSkizze",
+            hoehe_mm=10,
+            auswertung_modus="chronologisch",
+            formen=[
+                {"typ": "rechteck", "fid": "basis", "x": 0, "y": 0, "b": 60, "t": 60, "z_mm": 0, "h_mm": 10, "loch": False},
+                {"typ": "kreis", "fid": "ring_aussen", "x": 25, "y": 25, "r": 7, "z_mm": 10, "h_mm": 4, "loch": False, "operation": "vereinigen"},
+                {"typ": "kreis", "fid": "ring_innen", "x": 25, "y": 25, "r": 3, "z_mm": 10, "h_mm": 4, "loch": True, "operation": "abziehen"},
+            ],
+        )
+        p_ring = Projekt(
+            name="P10_4_Ring",
+            schublade=Schublade(innenbreite_mm=200, innentiefe_mm=200),
+            nur_eigene=True,
+            eigene=[ring_teil],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            # Speichern & neu laden
+            json_pfad = Path(tmp) / "ring.cadstudio.json"
+            json_pfad.write_text(json.dumps(p_ring.to_dict(), ensure_ascii=False), encoding="utf-8")
+            p_geladen = projekt_laden(json_pfad)
+            self.assertEqual(p_geladen.eigene[0].formen[1]["fid"], "ring_aussen")
+            self.assertEqual(p_geladen.eigene[0].formen[2]["fid"], "ring_innen")
+
+            res = generiere(p_geladen, Path(tmp) / "export")
+            self.assertTrue(res.get("ok"), res)
+            step_pfad = Path(res["teile"][0]["dateien"][0]["step"])
+            self.assertTrue(step_pfad.is_file())
+            # STEP über FreeCADCmd wieder einlesen und Volumen prüfen: 60*60*10 + pi*(7^2 - 3^2)*4 = 36000 + 502.65 = 36502.65 mm^3
+            import subprocess
+            cmd, _ = freecad_befehl()
+            self.assertIsNotNone(cmd)
+            proc = subprocess.run(
+                [*cmd, "-c", f"import Part; s=Part.read({str(step_pfad)!r}); print('STEP_VOL=', round(s.Volume, 2))"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("STEP_VOL=", proc.stdout)
+            vol = float(proc.stdout.split("STEP_VOL=")[-1].strip().splitlines()[0])
+            self.assertAlmostEqual(vol, 36502.65, delta=1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

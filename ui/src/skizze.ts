@@ -712,6 +712,9 @@ export function skizzeZielFormMapRekonstruieren(
     return [sx / pts.length, sy / pts.length];
   };
   const passtForm = (f: Form, s: ProfilStufe): boolean => {
+    const stufeLoch = s.tiefe % 2 === 1 ? true : skizze.operation === "abziehen";
+    const formLoch = Boolean(f.loch || f.operation === "abziehen");
+    if (formLoch !== stufeLoch) return false;
     if (s.art === "kreis" && f.typ === "kreis" && s.cx !== undefined && s.cy !== undefined) {
       return dist(f.x, f.y, s.cx, s.cy) <= tol;
     }
@@ -722,11 +725,31 @@ export function skizzeZielFormMapRekonstruieren(
     }
     return false;
   };
+  const passtExakt = (f: Form, s: ProfilStufe): boolean => {
+    if (!passtForm(f, s)) return false;
+    if (s.art === "kreis" && f.typ === "kreis" && s.r !== undefined) {
+      return Math.abs(f.r - s.r) <= tol;
+    }
+    return true;
+  };
 
   const map: Record<string, string> = {};
   const benutzteFids = new Set<string>();
+  const offen: ProfilStufe[] = [];
+  // 1. Durchgang: Exakte Geometrie- & Rollentreffer (z. B. unveränderter Innenkreis einer Ringskizze)
   for (const s of quelleProf.stufen) {
     if (!s.contourKey) continue;
+    const exakt = zielFormen.filter((f) => !benutzteFids.has(f.fid!) && passtExakt(f, s));
+    if (exakt.length === 1) {
+      const fid = exakt[0].fid!;
+      benutzteFids.add(fid);
+      map[s.contourKey] = fid;
+    } else {
+      offen.push(s);
+    }
+  }
+  // 2. Durchgang: Verbleibende eindeutige Treffer (z. B. vergrößerter Außenkreis einer Ringskizze)
+  for (const s of offen) {
     const kandidaten = zielFormen.filter((f) => !benutzteFids.has(f.fid!) && passtForm(f, s));
     if (kandidaten.length !== 1) {
       return {
@@ -737,7 +760,7 @@ export function skizzeZielFormMapRekonstruieren(
     }
     const fid = kandidaten[0].fid!;
     benutzteFids.add(fid);
-    map[s.contourKey] = fid;
+    map[s.contourKey!] = fid;
   }
   return { ok: true, zielFormMap: map };
 }

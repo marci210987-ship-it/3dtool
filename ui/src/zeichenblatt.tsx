@@ -37,8 +37,8 @@ import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./im
 import { leseStlBuffer } from "./stl_import";
 import { stlBereichStrecken, stlBereichVerschieben, type Achse as StlAchse, type StlBereichBox } from "./stl_bereich";
 import {
+  aenderungMitBezugPruefen,
   alteBezuegeRekonstruieren,
-  alteBezuegeVorAenderungUebernehmen,
   aussenBox,
   aussenmass,
   bauteileAusrichten,
@@ -56,7 +56,6 @@ import {
   Eigenteil,
   abstandsvorschlag,
   fangpunkte,
-  formAbhaengigkeitenAktualisieren,
   formAnzeigename,
   obersteTragForm,
   verloreneFormBezuege,
@@ -379,6 +378,17 @@ export function Zeichnen({
   }
 
   function onChange(neu: Eigenteil[], art: "einmal" | "zug" | "tippen" = "einmal") {
+    const vorherById = new Map(teile.map((t) => [t.id, t]));
+    const geprueft: Eigenteil[] = [];
+    for (const t of neu) {
+      const res = aenderungMitBezugPruefen(vorherById.get(t.id), bedingungenAnwenden(bedingungenBereinigen(t)));
+      if (!res.ok) {
+        setHistorieFehler(res.fehler);
+        return;
+      }
+      geprueft.push(res.teil);
+    }
+    setHistorieFehler("");
     if (art === "einmal") {
       merke();
     } else if (art === "tippen") {
@@ -386,14 +396,7 @@ export function Zeichnen({
       if (jetzt - letzteEingabe.current > 800) merke();
       letzteEingabe.current = jetzt;
     }
-    const vorherById = new Map(teile.map((t) => [t.id, t]));
-    onChangeProp(
-      neu.map((t) =>
-        formAbhaengigkeitenAktualisieren(
-          alteBezuegeVorAenderungUebernehmen(vorherById.get(t.id), bedingungenAnwenden(bedingungenBereinigen(t))),
-        ),
-      ),
-    );
+    onChangeProp(geprueft);
   }
 
   function rueckgaengig() {
@@ -3999,9 +4002,50 @@ export function Zeichnen({
                       </p>
                     )}
                     {mehrdeutige.length > 0 && (
-                      <p className="fehler" role="alert" data-testid="bezug-mehrdeutig-warnung" style={{ marginBottom: 6 }}>
-                        Bezug mehrdeutig: {mehrdeutige.map((m) => m.name).join(", ")} – bitte Vorgänger-Fläche neu auswählen.
-                      </p>
+                      <div className="fehler" role="alert" data-testid="bezug-mehrdeutig-warnung" style={{ marginBottom: 6 }}>
+                        <p style={{ margin: 0 }}>
+                          Bezug mehrdeutig: {mehrdeutige.map((m) => m.name).join(", ")} – bitte Vorgänger-Fläche manuell neu auswählen.
+                        </p>
+                        {mehrdeutige.map((m) => (
+                          <label key={m.idx} style={{ display: "block", marginTop: 4 }}>
+                            Vorgänger für {m.name}:{" "}
+                            <select
+                              data-testid={`bezug-neuauswahl-${m.idx}`}
+                              defaultValue=""
+                              onChange={(e) => {
+                                const kIdx = Number(e.target.value);
+                                if (!Number.isInteger(kIdx) || kIdx < 0) return;
+                                onChange(
+                                  teile.map((t) => {
+                                    if (t.id !== teil.id) return t;
+                                    const formenNeu = [...t.formen];
+                                    const kForm = formenNeu[kIdx];
+                                    const mForm = formenNeu[m.idx];
+                                    if (!kForm || !mForm) return t;
+                                    const kFid = kForm.fid || crypto.randomUUID();
+                                    if (!kForm.fid) formenNeu[kIdx] = { ...kForm, fid: kFid };
+                                    const istAbz = Boolean(mForm.loch || mForm.operation === "abziehen");
+                                    const tiefe = istAbz && mForm.h_mm !== undefined ? Math.max(0, bereinigen(mForm.h_mm - 1)) : undefined;
+                                    formenNeu[m.idx] = {
+                                      ...mForm,
+                                      bezug_fid: kFid,
+                                      ...(tiefe !== undefined ? { bezug_tiefe_mm: tiefe } : {}),
+                                    };
+                                    return { ...t, formen: formenNeu };
+                                  }),
+                                );
+                              }}
+                            >
+                              <option value="">-- Vorgänger wählen --</option>
+                              {m.kandidaten.map((k) => (
+                                <option key={k.idx} value={k.idx}>
+                                  {k.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ))}
+                      </div>
                     )}
                   </>
                 );

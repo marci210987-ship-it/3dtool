@@ -1169,18 +1169,27 @@ export function formAbhaengigkeitenAktualisieren(teil: Eigenteil): Eigenteil {
 }
 
 function boxUeberlappt2D(a: [number, number, number, number], b: [number, number, number, number]): boolean {
-  return a[0] <= b[2] + 0.05 && a[2] >= b[0] - 0.05 && a[1] <= b[3] + 0.05 && a[3] >= b[1] - 0.05;
+  const ueberX = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+  const ueberY = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  return ueberX > 0.05 && ueberY > 0.05;
+}
+
+export interface MehrdeutigerBezug {
+  idx: number;
+  fid: string;
+  name: string;
+  kandidaten: Array<{ idx: number; fid: string; name: string }>;
 }
 
 /** Rekonstruiert fehlende bezug_fid-Referenzen in alten Projekten anhand der Vorgänger-Geometrie (ohne Mehrdeutiges zu raten). */
 export function alteBezuegeRekonstruieren(teil: Eigenteil): {
   teil: Eigenteil;
   geaendert: boolean;
-  mehrdeutig: Array<{ fid: string; name: string }>;
+  mehrdeutig: MehrdeutigerBezug[];
 } {
   const formen = teil.formen.map((f) => ({ ...f }));
-  const tragende: Array<{ idx: number; fid: string; topZ: number; box: [number, number, number, number] }> = [];
-  const mehrdeutig: Array<{ fid: string; name: string }> = [];
+  const tragende: Array<{ idx: number; fid: string; name: string; topZ: number; box: [number, number, number, number] }> = [];
+  const mehrdeutig: MehrdeutigerBezug[] = [];
   let geaendert = false;
 
   const referenziere = (kandidatIdx: number): string => {
@@ -1202,29 +1211,39 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
         const zielTop = bereinigen(f.z_mm + tiefe);
         if (tiefe > 0 && zielTop > 0) {
           const fBox = formBox(f);
-          const aufHoehe = tragende.filter((c) => Math.abs(c.topZ - zielTop) <= 0.05);
-          const mitUeberlappt = aufHoehe.filter((c) => boxUeberlappt2D(c.box, fBox));
-          const kandidaten = mitUeberlappt.length > 0 ? mitUeberlappt : aufHoehe;
+          const kandidaten = tragende.filter(
+            (c) => Math.abs(c.topZ - zielTop) <= 0.05 && boxUeberlappt2D(c.box, fBox),
+          );
           if (kandidaten.length === 1) {
             const refFid = referenziere(kandidaten[0].idx);
             formen[i] = { ...f, bezug_fid: refFid, bezug_tiefe_mm: tiefe };
             geaendert = true;
           } else if (kandidaten.length > 1) {
-            mehrdeutig.push({ fid: f.fid ?? `form_${i}`, name: formAnzeigename(f, i, formen) });
+            mehrdeutig.push({
+              idx: i,
+              fid: f.fid ?? `form_${i}`,
+              name: formAnzeigename(f, i, formen),
+              kandidaten: kandidaten.map((k) => ({ idx: k.idx, fid: k.fid, name: k.name })),
+            });
           }
         }
       } else if (!istAbziehen && (f.z_mm ?? 0) > 0) {
         const zielZ = bereinigen(f.z_mm!);
         const fBox = formBox(f);
-        const aufHoehe = tragende.filter((c) => Math.abs(c.topZ - zielZ) <= 0.05);
-        const mitUeberlappt = aufHoehe.filter((c) => boxUeberlappt2D(c.box, fBox));
-        const kandidaten = mitUeberlappt.length > 0 ? mitUeberlappt : aufHoehe;
+        const kandidaten = tragende.filter(
+          (c) => Math.abs(c.topZ - zielZ) <= 0.05 && boxUeberlappt2D(c.box, fBox),
+        );
         if (kandidaten.length === 1) {
           const refFid = referenziere(kandidaten[0].idx);
           formen[i] = { ...f, bezug_fid: refFid };
           geaendert = true;
         } else if (kandidaten.length > 1) {
-          mehrdeutig.push({ fid: f.fid ?? `form_${i}`, name: formAnzeigename(f, i, formen) });
+          mehrdeutig.push({
+            idx: i,
+            fid: f.fid ?? `form_${i}`,
+            name: formAnzeigename(f, i, formen),
+            kandidaten: kandidaten.map((k) => ({ idx: k.idx, fid: k.fid, name: k.name })),
+          });
         }
       }
     }
@@ -1232,6 +1251,7 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
       tragende.push({
         idx: i,
         fid: formen[i].fid ?? `trag_${i}`,
+        name: formAnzeigename(formen[i], i, formen),
         topZ: bereinigen(formOberkante(formen[i], teil.hoehe_mm)),
         box: formBox(formen[i]),
       });
@@ -1243,7 +1263,15 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
     const zielFids = new Set(sk.zielFormFids ?? []);
     const erstIdx = formen.findIndex((f) => f.fid && zielFids.has(f.fid));
     const grenze = erstIdx >= 0 ? erstIdx : formen.length;
-    const kandidaten = tragende.filter((c) => c.idx < grenze && Math.abs(c.topZ - sk.basis_z_mm!) <= 0.05);
+    const skFormen = formen.filter((f) => f.fid && zielFids.has(f.fid));
+    let skBox: [number, number, number, number] | null = null;
+    for (const sf of skFormen) {
+      const b = formBox(sf);
+      skBox = skBox ? [Math.min(skBox[0], b[0]), Math.min(skBox[1], b[1]), Math.max(skBox[2], b[2]), Math.max(skBox[3], b[3])] : b;
+    }
+    const kandidaten = tragende.filter(
+      (c) => c.idx < grenze && Math.abs(c.topZ - sk.basis_z_mm!) <= 0.05 && (!skBox || boxUeberlappt2D(c.box, skBox)),
+    );
     if (kandidaten.length === 1) {
       const refFid = referenziere(kandidaten[0].idx);
       geaendert = true;
@@ -1254,6 +1282,39 @@ export function alteBezuegeRekonstruieren(teil: Eigenteil): {
 
   if (!geaendert) return { teil, geaendert: false, mehrdeutig };
   return { teil: { ...teil, formen, ...(teil.skizzen ? { skizzen } : {}) }, geaendert: true, mehrdeutig };
+}
+
+/** Prüft eine Änderung gegen mehrdeutige Alt-Referenzen und überträgt eindeutige rekonstruierte Bezüge vor Nachführung. */
+export function aenderungMitBezugPruefen(
+  alt: Eigenteil | undefined,
+  neu: Eigenteil,
+): { ok: true; teil: Eigenteil } | { ok: false; fehler: string } {
+  if (!alt) return { ok: true, teil: formAbhaengigkeitenAktualisieren(neu) };
+  const altRek = alteBezuegeRekonstruieren(alt);
+  if (altRek.mehrdeutig.length > 0) {
+    for (const m of altRek.mehrdeutig) {
+      const altF = alt.formen[m.idx];
+      const neuF = (altF?.fid ? neu.formen.find((f) => f.fid === altF.fid) : undefined) ?? (neu.formen.length === alt.formen.length ? neu.formen[m.idx] : undefined);
+      const aufgeloest = !neuF || neuF.aktiv === false || Boolean(neuF.bezug_fid);
+      if (!aufgeloest) {
+        const vorgaengerGeaendert =
+          neu.hoehe_mm !== alt.hoehe_mm ||
+          neu.formen.length !== alt.formen.length ||
+          m.kandidaten.some((k) => {
+            const aK = alt.formen[k.idx];
+            const nK = neu.formen[k.idx];
+            return JSON.stringify(aK) !== JSON.stringify(nK);
+          });
+        if (vorgaengerGeaendert) {
+          return {
+            ok: false,
+            fehler: `Mehrdeutige Abhängigkeit bei „${m.name}“: Änderung blockiert. Bitte zuerst Vorgänger-Fläche manuell neu auswählen.`,
+          };
+        }
+      }
+    }
+  }
+  return { ok: true, teil: formAbhaengigkeitenAktualisieren(alteBezuegeVorAenderungUebernehmen(alt, neu)) };
 }
 
 /** Überträgt aus dem Vorher-Stand rekonstruierte Legacy-Bezüge vor der Abhängigkeitsberechnung auf das bearbeitete Teil. */

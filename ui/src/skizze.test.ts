@@ -336,4 +336,73 @@ describe("skizze: Freie Skizzen, Profilerkennung und geometrische Abhängigkeite
     const rDual = seitenloecherFuerAlteSkizzeAufloesen(teilZweiSkizzen, teilZweiSkizzen.skizzen![0]);
     expect(rDual.ok).toBe(false);
   });
+
+  it("Phase 10.4: Rekonstruiert alte Ringskizze (Außen 6->7 mm, Innen 3 mm, gleicher Mittelpunkt) eindeutig", () => {
+    const ringAlt: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [
+        { typ: "rechteck", fid: "basis", x: 0, y: 0, b: 60, t: 60, z_mm: 0, h_mm: 10, loch: false },
+        { typ: "kreis", fid: "ring_aussen", x: 25, y: 25, r: 6, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
+        { typ: "kreis", fid: "ring_innen", x: 25, y: 25, r: 3, z_mm: 10, h_mm: 4, loch: true, operation: "abziehen" },
+      ],
+      skizzen: [
+        {
+          id: "sk_ring",
+          name: "Alter Ring",
+          flaeche: "oben",
+          operation: "aufbauen",
+          tiefe_mm: 4,
+          basis_z_mm: 10,
+          zielFormFids: ["ring_aussen", "ring_innen"],
+          elemente: [
+            { id: "k_out", typ: "kreis", cx: 25, cy: 25, r: 6 },
+            { id: "k_in", typ: "kreis", cx: 25, cy: 25, r: 3 },
+          ],
+          bedingungen: [],
+        },
+      ],
+    };
+    const ringEdit: SkizzeDaten = {
+      ...ringAlt.skizzen![0],
+      elemente: [
+        { id: "k_out", typ: "kreis", cx: 25, cy: 25, r: 7 },
+        { id: "k_in", typ: "kreis", cx: 25, cy: 25, r: 3 },
+      ],
+    };
+    const res = teilMitSkizzeAktualisieren(ringAlt, ringEdit, 10);
+    expect(res.ok).toBe(true);
+    const fOut = res.teil.formen.find((f) => f.fid === "ring_aussen");
+    const fIn = res.teil.formen.find((f) => f.fid === "ring_innen");
+    expect(fOut).toMatchObject({ typ: "kreis", x: 25, y: 25, r: 7, loch: false });
+    expect(fIn).toMatchObject({ typ: "kreis", x: 25, y: 25, r: 3, loch: true });
+
+    // Tatsächlich mehrdeutiger Fall (zwei identische Kreise gleicher Rolle und Radius am selben Mittelpunkt) bleibt blockiert
+    const doppelt: Eigenteil = {
+      ...ringAlt,
+      formen: [
+        ringAlt.formen[0],
+        { typ: "kreis", fid: "d1", x: 25, y: 25, r: 5, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
+        { typ: "kreis", fid: "d2", x: 25, y: 25, r: 5, z_mm: 10, h_mm: 4, loch: false, operation: "vereinigen" },
+      ],
+      skizzen: [
+        {
+          id: "sk_dup",
+          name: "Doppelt",
+          flaeche: "oben",
+          operation: "aufbauen",
+          tiefe_mm: 4,
+          basis_z_mm: 10,
+          zielFormFids: ["d1", "d2"],
+          elemente: [
+            { id: "c1", typ: "kreis", cx: 25, cy: 25, r: 5 },
+            { id: "c2", typ: "kreis", cx: 25, cy: 25, r: 5 },
+          ],
+          bedingungen: [],
+        },
+      ],
+    };
+    const rDoppelt = teilMitSkizzeAktualisieren(doppelt, doppelt.skizzen![0], 10);
+    expect(rDoppelt.ok).toBe(false);
+  });
 });
