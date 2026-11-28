@@ -1016,7 +1016,7 @@ def auftrag_bauen(projekt: Projekt) -> dict:
     return {"ok": True, "fehler": [], "ansicht": ansicht, "teile": teile}
 
 
-def projekt_speichern(projekt: Projekt, pfad: Path) -> None:
+def projekt_speichern(projekt: Projekt, pfad: Path, *, ueberschreiben: bool = True) -> None:
     import json
     import os
     import tempfile
@@ -1031,13 +1031,15 @@ def projekt_speichern(projekt: Projekt, pfad: Path) -> None:
             fh.write(inhalt)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp_path, pfad)
-    except Exception:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+        if ueberschreiben:
+            os.replace(tmp_path, pfad)
+        elif os.name == "nt":
+            # Unter Windows schlägt rename fehl, falls das Ziel zwischenzeitlich belegt wurde.
+            os.rename(tmp_path, pfad)
+        else:
+            os.link(tmp_path, pfad)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def projekt_laden(pfad: Path) -> Projekt:

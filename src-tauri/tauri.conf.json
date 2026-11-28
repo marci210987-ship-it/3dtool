@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:47321 http://localhost:47321; img-src 'self' data: blob: http://127.0.0.1:47321; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:47321 http://127.0.0.1:47322 http://127.0.0.1:47323 http://127.0.0.1:47324 http://127.0.0.1:47325; img-src 'self' data: blob: http://127.0.0.1:47321 http://127.0.0.1:47322 http://127.0.0.1:47323 http://127.0.0.1:47324 http://127.0.0.1:47325; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

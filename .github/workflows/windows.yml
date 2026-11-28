@@ -59,7 +59,10 @@ jobs:
           npm test
           npm run build
       - name: Python-Tests mit FreeCAD
-        run: python -m unittest tests.test_layout tests.test_stlcheck tests.test_detect tests.test_projekt tests.test_server tests.test_abnahme tests.test_sonder tests.test_eigenteil tests.test_vorlagen tests.test_ersatzteil tests.test_kabel tests.test_gehaeuse tests.test_erweitert tests.test_autofill_optimierer tests.test_verbesserungen
+        shell: pwsh
+        run: |
+          $python = Join-Path (Split-Path $env:FREECADCMD -Parent) "python.exe"
+          & $python -m unittest discover -s tests -v
       - name: Browser für Playwright
         run: npx playwright install chromium
       - name: Bedienung (Playwright, mit FreeCAD-Export)
@@ -184,3 +187,44 @@ jobs:
             $null = $prozess2.WaitForExit(10000)
           }
           if (-not $prozess2.HasExited) { Stop-Process -Id $prozess2.Id -Force -ErrorAction SilentlyContinue }
+
+      - name: Belegten Standardport und Neustart mit installierter App prüfen
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem @("$env:LOCALAPPDATA\CAD Studio", "$env:ProgramFiles\CAD Studio") -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Installierte App fehlt" }
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=47821"
+          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 47321)
+          $listener.ExclusiveAddressUse = $true
+          $listener.Start()
+          try {
+            foreach ($lauf in 1..2) {
+              $app = Start-Process -FilePath $exe.FullName -PassThru -WindowStyle Hidden
+              try {
+                $dienst = $null
+                $port = $null
+                for ($i = 0; $i -lt 60; $i++) {
+                  $app.Refresh()
+                  if ($app.HasExited) { throw "CAD Studio hat sich vorzeitig beendet" }
+                  $dienst = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='python.exe'" | Select-Object -First 1
+                  if ($dienst) {
+                    $port = Get-NetTCPConnection -OwningProcess $dienst.ProcessId -State Listen -ErrorAction SilentlyContinue |
+                      Where-Object { $_.LocalAddress -eq "127.0.0.1" -and $_.LocalPort -in (47322..47325) } |
+                      Select-Object -ExpandProperty LocalPort -First 1
+                  }
+                  if ($port -and $app.MainWindowHandle -ne 0) { break }
+                  Start-Sleep -Milliseconds 500
+                }
+                if (-not $port -or $app.MainWindowHandle -eq 0) { throw "Ausweichport oder Fenster fehlt" }
+                if ($dienst.ExecutablePath -ne (Join-Path $exe.DirectoryName "python\python.exe")) { throw "Eingebettetes Python fehlt" }
+                node scripts/windows-port-smoke.cjs $port
+                if ($LASTEXITCODE) { throw "WebView konnte Ausweichport nicht verwenden" }
+                if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000)) { throw "App schließt nicht über WM_CLOSE" }
+                if (Get-Process -Id $dienst.ProcessId -ErrorAction SilentlyContinue) { throw "Python-Sidecar läuft nach WM_CLOSE weiter" }
+              } finally {
+                if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+              }
+            }
+          } finally {
+            $listener.Stop()
+          }

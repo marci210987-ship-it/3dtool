@@ -1076,7 +1076,18 @@ def _sicherer_dateiname(wert: str) -> str:
     return sauber.strip("_") or "teil"
 
 
-def baue_teil(teil: dict, out_dir: Path) -> dict:
+def _eindeutiger_dateistamm(basis: str, belegt: set[str]) -> str:
+    name = basis
+    nummer = 2
+    while name.casefold() in belegt:
+        name = f"{basis}_{nummer}"
+        nummer += 1
+    belegt.add(name.casefold())
+    return name
+
+
+def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -> dict:
+    belegt = dateistaemme if dateistaemme is not None else set()
     import FreeCAD as App
     import Mesh
     from hausraster_fcstd import export_step, export_stl
@@ -1084,7 +1095,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
     from sidecar.paths import HAUSRASTER_SRC
 
     if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict) and not _mesh_stl_hat_zusatz(teil["params"]):
-        datei_id = _sicherer_dateiname(teil["id"])
+        datei_id = _eindeutiger_dateistamm(_sicherer_dateiname(teil["id"]), belegt)
         stl = out_dir / ("%s.stl" % datei_id)
         threemf = out_dir / ("%s.3mf" % datei_id)
         fcstd = out_dir / ("%s.FCStd" % datei_id)
@@ -1148,7 +1159,9 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
     for name, shape in shapes.items():
         info = _solid_info(shape)
         sicher_id = _sicherer_dateiname(teil["id"])
-        datei_id = sicher_id if len(shapes) == 1 else "%s_%s" % (sicher_id, _sicherer_dateiname(name))
+        datei_id = _eindeutiger_dateistamm(
+            sicher_id if len(shapes) == 1 else "%s_%s" % (sicher_id, _sicherer_dateiname(name)), belegt,
+        )
         stl = out_dir / ("%s.stl" % datei_id)
         threemf = out_dir / ("%s.3mf" % datei_id)
         step = out_dir / ("%s.step" % datei_id)
@@ -1264,6 +1277,7 @@ def baue_alles(payload: dict) -> dict:
     status = Path(payload["status_file"]) if payload.get("status_file") else None
     ergebnisse = []
     teile = payload["teile"]
+    dateistaemme = {"projekt"}
     for index, teil in enumerate(teile, 1):
         if status:
             status.write_text(
@@ -1274,7 +1288,7 @@ def baue_alles(payload: dict) -> dict:
                 encoding="utf-8",
             )
         try:
-            ergebnisse.append(baue_teil(teil, out_dir))
+            ergebnisse.append(baue_teil(teil, out_dir, dateistaemme))
         except Exception as exc:
             ergebnisse.append(
                 {
@@ -1293,28 +1307,39 @@ def baue_alles(payload: dict) -> dict:
         try:
             from sidecar.cad_kernel.threemf import schreibe_3mf
 
+            import FreeCAD as App
+            import Mesh
+
             objekte_3mf = []
             for teil in teile:
-                if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict) and not _mesh_stl_hat_zusatz(teil["params"]):
-                    import FreeCAD as App
-                    import Mesh
-
-                    m = _mesh_stl_aus_daten(teil["params"]["MeshStl"], teil.get("global_lage") or {}, App, Mesh)
-                    punkte_3mf, dreiecke_3mf = m.Topology
-                    objekte_3mf.append((teil.get("name") or teil.get("id") or "STL", [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
-                    continue
-                shapes, _meta = _shapes_fuer(teil)
                 lage = teil.get("lage") or {}
+                positioniert = teil["rolle"] == "eigen" and bool(lage) and not teil.get("global_lage")
+                export_teil = {**teil, "global_lage": {"drehung": lage.get("drehung", 0)}} if positioniert else teil
+                name = teil.get("name") or teil.get("id")
+                hat_mitte = "mitte_x_mm" in lage and "mitte_y_mm" in lage
+                if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict) and not _mesh_stl_hat_zusatz(teil["params"]):
+                    m = _mesh_stl_aus_daten(teil["params"]["MeshStl"], export_teil.get("global_lage") or {}, App, Mesh)
+                    if positioniert and hat_mitte:
+                        bb = m.BoundBox
+                        m.translate(float(lage["mitte_x_mm"]) - (bb.XMin + bb.XMax) / 2,
+                                    float(lage["mitte_y_mm"]) - (bb.YMin + bb.YMax) / 2,
+                                    float(lage.get("z_mm", 0)) - bb.ZMin)
+                    punkte_3mf, dreiecke_3mf = m.Topology
+                    objekte_3mf.append((name or "STL", [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
+                    continue
+                shapes, _meta = _shapes_fuer(export_teil)
                 for s_name, shape in shapes.items():
-                    obj_name = teil.get("name") or teil.get("id") or s_name
-                    s_export = shape
-                    if teil.get("rolle") != "eigen" and isinstance(lage, dict) and "mitte_x_mm" in lage and "mitte_y_mm" in lage:
-                        import FreeCAD as App
-
-                        s_export = shape.copy()
-                        s_export.translate(App.Vector(float(lage["mitte_x_mm"]), float(lage["mitte_y_mm"]), 0.0))
-                    punkte_3mf, dreiecke_3mf = s_export.tessellate(0.08)
-                    objekte_3mf.append((obj_name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
+                    if hat_mitte and (positioniert or teil["rolle"] != "eigen"):
+                        x, y, z = float(lage["mitte_x_mm"]), float(lage["mitte_y_mm"]), float(lage.get("z_mm", 0))
+                        if positioniert:
+                            bb = _genaue_bbox(shape)
+                            x -= (bb.XMin + bb.XMax) / 2
+                            y -= (bb.YMin + bb.YMax) / 2
+                            z -= bb.ZMin
+                        shape = shape.copy()
+                        shape.translate(App.Vector(x, y, z))
+                    punkte_3mf, dreiecke_3mf = shape.tessellate(0.08)
+                    objekte_3mf.append((name or s_name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
             if objekte_3mf:
                 ziel_3mf = out_dir / "projekt.3mf"
                 schreibe_3mf(ziel_3mf, objekte_3mf)

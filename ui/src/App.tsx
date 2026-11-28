@@ -146,6 +146,8 @@ export function App() {
 
   const sicherung = useSicherung(projekt, speicherpfad, ansicht !== "start" && ansicht !== "einstellungen");
   useEffect(() => { setErgebnis(null); }, [projekt]);
+  const aktuellerProjektstand = useRef(projekt);
+  aktuellerProjektstand.current = projekt;
 
   useEffect(() => {
     let aktiv = true;
@@ -267,40 +269,78 @@ export function App() {
   }
 
   const speicherSeq = useRef(0);
+  const ladeSeq = useRef(0);
   const exportSeq = useRef(0);
+  const speicherWarteschlange = useRef(Promise.resolve());
+  const projektIdentitaet = useRef<{ id: string; pfad: string } | null>(null);
   const zeichenHistorieRef = useRef<{ vergangen: Eigenteil[][]; zukunft: Eigenteil[][] }>({ vergangen: [], zukunft: [] });
 
-  async function speichern() {
+  function identitaet() {
+    return projektIdentitaet.current ??= { id: crypto.randomUUID(), pfad: "" };
+  }
+
+  function projektWechseln(pfad = "") {
+    projektIdentitaet.current = { id: crypto.randomUUID(), pfad };
+    ladeSeq.current += 1;
+    planNr.current += 1;
+    exportSeq.current += 1;
+    zeichenHistorieRef.current = { vergangen: [], zukunft: [] };
+    setRechnet(false);
+    setJobId(null);
+    setJobText("");
+    setAbbruch(false);
+    setErgebnis(null);
+  }
+
+  function ladenBeginnen() {
+    const seq = ++ladeSeq.current;
+    const id = identitaet();
+    const stand = projektBegonnen.current ? aktuellerProjektstand.current : null;
+    return () => seq === ladeSeq.current && projektIdentitaet.current === id && (stand === null || aktuellerProjektstand.current === stand);
+  }
+
+  function speichern() {
     const seq = ++speicherSeq.current;
+    const id = identitaet();
     const zielPfad = speicherpfad;
+    const ersterSpeicherstand = !id.pfad;
     const zuSpeichern = projekt;
-    try {
-      const antwort = await api("save", { path: zielPfad, projekt: zuSpeichern });
-      if (seq !== speicherSeq.current) return;
-      if (!antwort.ok) {
-        setMeldung(antwort.fehler || "Speichern fehlgeschlagen.");
-        return;
+    const aktuell = () => projektIdentitaet.current === id && seq === speicherSeq.current;
+    const schreiben = async () => {
+      try {
+        const antwort = await api("save", { path: zielPfad || (ersterSpeicherstand ? id.pfad : ""), projekt: zuSpeichern, speicher_id: id.id, speicher_folge: seq });
+        if (antwort.ok && antwort.pfad) id.pfad = antwort.pfad;
+        if (!aktuell()) return;
+        if (!antwort.ok) {
+          setMeldung(antwort.fehler || "Speichern fehlgeschlagen.");
+          return;
+        }
+        sicherung.gespeichert(zuSpeichern);
+        setSpeicherpfad(id.pfad);
+        setMeldung(`Gespeichert: ${antwort.pfad}`);
+        void api<Array<{ pfad: string; name: string }>>("recent").then((liste) => {
+          if (aktuell()) setRecent(liste.result || []);
+        }).catch(() => {});
+      } catch {
+        if (aktuell()) setMeldung("Speichern fehlgeschlagen. Der lokale Dienst antwortet nicht.");
       }
-      sicherung.gespeichert(zuSpeichern);
-      setSpeicherpfad(antwort.pfad || zielPfad);
-      setMeldung(`Gespeichert: ${antwort.pfad}`);
-      const liste = await api<Array<{ pfad: string; name: string }>>("recent").catch(() => null);
-      if (seq === speicherSeq.current && liste) setRecent(liste.result || []);
-    } catch {
-      if (seq === speicherSeq.current) setMeldung("Speichern fehlgeschlagen. Der lokale Dienst antwortet nicht.");
-    }
+    };
+    speicherWarteschlange.current = speicherWarteschlange.current.then(schreiben);
+    return speicherWarteschlange.current;
   }
 
   async function oeffnen(pfad: string) {
     if (!sicherung.wechseln()) return;
+    const aktuell = ladenBeginnen();
     try {
       const antwort = await api("load", { path: pfad });
+      if (!aktuell()) return;
       if (!antwort.ok || !antwort.projekt) {
         setMeldung(antwort.fehler || "Projekt ließ sich nicht öffnen.");
         return;
       }
       await uebernehmen(antwort.projekt as Record<string, unknown>, antwort.pfad || pfad);
-    } catch { setMeldung("Projekt konnte nicht geladen werden. Bitte Dienst prüfen."); }
+    } catch { if (aktuell()) setMeldung("Projekt konnte nicht geladen werden. Bitte Dienst prüfen."); }
   }
 
   async function uebernehmen(roh: Record<string, unknown>, pfad: string, wiederherstellung = false) {
@@ -318,9 +358,8 @@ export function App() {
     const geladenNurGehaeuse = Boolean(roh.nur_gehaeuse);
     const normalisiert = anProjekt(geladenName, geladenSchublade, geladenBoxen, geladeneEigene, geladenNurEigene, geladeneErsatz, geladenNurErsatz, geladenesKabel, geladenNurKabel, geladenesGehaeuse, geladenNurGehaeuse);
 
-    speicherSeq.current += 1;
-    exportSeq.current += 1;
-    zeichenHistorieRef.current = { vergangen: [], zukunft: [] };
+    projektWechseln(pfad);
+    const id = projektIdentitaet.current;
     projektBegonnen.current = true;
     setName(geladenName);
     setSchublade(geladenSchublade);
@@ -349,14 +388,16 @@ export function App() {
       const { antwort, aktuell } = await planAbrufen(normalisiert);
       if (aktuell && antwort.result) setPlan(antwort.result);
     } catch {
-      setMeldung("Projekt geöffnet. Für die Planprüfung bitte den lokalen Dienst starten.");
+      if (projektIdentitaet.current === id) setMeldung("Projekt geöffnet. Für die Planprüfung bitte den lokalen Dienst starten.");
     }
   }
 
   async function dateiOeffnen(file: File) {
     if (!sicherung.wechseln()) return;
+    const aktuell = ladenBeginnen();
     try {
       const text = await file.text();
+      if (!aktuell()) return;
       const roh = JSON.parse(text);
       if (roh?.format === "cadstudio.projekt" && (roh.version === undefined || (typeof roh.version === "number" && roh.version < 2))) {
         throw new Error("Diese Projektdatei stammt aus einer älteren CAD-Studio-Version und wird nicht mehr unterstützt. Bitte ein neues Projekt anlegen.");
@@ -365,11 +406,11 @@ export function App() {
         throw new Error("Ungültiges Projektformat.");
       }
       // Die Dateiauswahl liefert keinen Speicherort. Der alte Pfad würde sonst überschrieben.
-      await uebernehmen(roh, "");
-
+      const geladen = uebernehmen(roh, "");
       setMeldung("Projekt gelesen. Speichern legt eine neue Datei an.");
+      await geladen;
     } catch (err) {
-      setMeldung(err instanceof Error && err.message.includes("älteren CAD-Studio-Version") ? err.message : "Die Datei ließ sich nicht als CAD-Studio-Projekt öffnen.");
+      if (aktuell()) setMeldung(err instanceof Error && err.message.includes("älteren CAD-Studio-Version") ? err.message : "Die Datei ließ sich nicht als CAD-Studio-Projekt öffnen.");
     }
   }
 
@@ -482,13 +523,16 @@ export function App() {
 
   async function exportAbbrechen() {
     if (!jobId) return;
+    const seq = exportSeq.current;
     setAbbruch(true);
     try {
       await api("cancel", { job: jobId });
+      if (seq !== exportSeq.current) return;
       setJobText("Export wird abgebrochen …");
       // Auch nach einer unterbrochenen Statusabfrage bleibt der Abbruch erreichbar.
       if (!rechnet) setJobId(null);
     } catch {
+      if (seq !== exportSeq.current) return;
       setAbbruch(false);
       setMeldung("Abbruch konnte nicht übermittelt werden. Bitte Verbindung zum Dienst prüfen.");
     }
@@ -505,6 +549,7 @@ export function App() {
         }}
         onKalibrieren={(teile) => {
           if (!sicherung.wechseln()) return;
+          projektWechseln();
           setEigene(teile); setBoxen([]); setNurEigene(true); setNurErsatz(false); setNurKabel(false); setNurGehaeuse(false);
           setName("Passungskalibrierung"); setSpeicherpfad(""); setErgebnis(null); setPlan(null); setSchritt(4); setAnsicht("arbeit");
           void planAbrufen(anProjekt("Passungskalibrierung", schublade, [], teile, true)).then(({ antwort, aktuell }) => { if (aktuell && antwort.result) setPlan(antwort.result); });
@@ -588,16 +633,14 @@ export function App() {
         </div>
       )}
 
-      {ansicht === "start" && projektBegonnen.current && <div className="fortsetzen"><button type="button" onClick={() => setAnsicht(nurGehaeuse ? "gehaeuse" : nurKabel ? "kabel" : nurErsatz ? "ersatz" : "arbeit")}>Aktuelles Projekt fortsetzen</button></div>}
+      {ansicht === "start" && projektBegonnen.current && <div className="fortsetzen"><button type="button" onClick={() => { ladeSeq.current += 1; setAnsicht(nurGehaeuse ? "gehaeuse" : nurKabel ? "kabel" : nurErsatz ? "ersatz" : "arbeit"); }}>Aktuelles Projekt fortsetzen</button></div>}
       {ansicht === "start" && (
         <Start
           recent={recent}
           onNeu={() => {
             if (!sicherung.wechseln()) return;
-            speicherSeq.current += 1;
-    exportSeq.current += 1;
-    zeichenHistorieRef.current = { vergangen: [], zukunft: [] };
-    projektBegonnen.current = true;
+            projektWechseln();
+            projektBegonnen.current = true;
             const neuSchublade = leereSchublade({
               spiel_mm: Number(einstellungen.schubladenspiel_mm ?? 1),
               verbinder_spiel_mm: Number(einstellungen.verbinder_spiel_mm ?? 0.2),
@@ -624,11 +667,10 @@ export function App() {
           onDateiOeffnen={dateiOeffnen}
           onBereich={async (id) => {
             if (!sicherung.wechseln()) return;
-            speicherSeq.current += 1;
-    exportSeq.current += 1;
-    zeichenHistorieRef.current = { vergangen: [], zukunft: [] };
-    projektBegonnen.current = true;
+            const aktuell = ladenBeginnen();
+            projektBegonnen.current = true;
             if (id === "schublade") {
+              projektWechseln(speicherpfad);
               setNurEigene(false);
               setNurErsatz(false);
               setNurKabel(false);
@@ -642,6 +684,8 @@ export function App() {
                 katalog = geladen.result || [];
                 setErsatzKatalog(katalog);
               }
+              if (!aktuell()) return;
+              projektWechseln();
               const start = ersatzStart(katalog);
               setName("Ersatzteil");
               setBoxen([]);
@@ -657,6 +701,7 @@ export function App() {
               setAnsicht("ersatz");
             }
             if (id === "zeichnen") {
+              projektWechseln();
               const start = [neuesTeil([])];
               setName("Eigene Teile");
               setBoxen([]);
@@ -679,6 +724,8 @@ export function App() {
                 katalog = geladen.result || [];
                 setKabelKatalog(katalog);
               }
+              if (!aktuell()) return;
+              projektWechseln();
               const start = kabelStart(katalog);
               setName("Kabelmanagement");
               setBoxen([]);
@@ -694,6 +741,7 @@ export function App() {
               setAnsicht("kabel");
             }
             if (id === "gehaeuse") {
+              projektWechseln();
               setName("Elektronikgehäuse");
               setBoxen([]);
               setEigene([]);

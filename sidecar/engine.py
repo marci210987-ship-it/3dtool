@@ -577,12 +577,28 @@ def projekt_ziel(pfad: str, name: str) -> Path:
     return ziel
 
 
-def speichere_und_merke(projekt_dict: dict, pfad: str) -> dict:
+_PROJEKT_SPEICHERSPERRE = threading.Lock()
+_PROJEKT_SPEICHERFOLGEN: dict[str, int] = {}
+
+
+def speichere_und_merke(projekt_dict: dict, pfad: str, speicher_id: str = "", speicher_folge: int = 0) -> dict:
     projekt = Projekt.from_dict(projekt_dict)
-    ziel = projekt_ziel(pfad, projekt.name)
-    projekt_speichern(projekt, ziel)
-    recent_merken(ziel, projekt.name)
-    return {"ok": True, "pfad": str(ziel.resolve())}
+    with _PROJEKT_SPEICHERSPERRE:
+        if speicher_id and speicher_folge <= _PROJEKT_SPEICHERFOLGEN.get(speicher_id, 0):
+            return {"ok": False, "fehler": "Dieser Speicherstand wurde durch eine neuere Speicherung ersetzt."}
+        erster_speicherstand = not (pfad or "").strip()
+        while True:
+            ziel = projekt_ziel(pfad, projekt.name)
+            try:
+                projekt_speichern(projekt, ziel, ueberschreiben=not erster_speicherstand)
+                break
+            except FileExistsError:
+                if not erster_speicherstand:
+                    raise
+        if speicher_id:
+            _PROJEKT_SPEICHERFOLGEN[speicher_id] = speicher_folge
+        recent_merken(ziel, projekt.name)
+        return {"ok": True, "pfad": str(ziel.resolve())}
 
 
 def lade_und_merke(pfad: str) -> dict:

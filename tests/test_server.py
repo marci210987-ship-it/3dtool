@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from unittest.mock import patch
+from uuid import uuid4
+
 import json
 import os
 import sys
@@ -131,6 +135,62 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(code, 200, inhalt)
         self.assertTrue(Path(inhalt["pfad"]).name.startswith("Neue_Schublade"))
         self.assertEqual(Path(inhalt["pfad"]).parent, (Path(self.tmp.name) / "projekte").resolve())
+
+    def _speichern(self, breite, pfad="", identitaet="", folge=0):
+        projekt = {
+            "format": "cadstudio.projekt", "version": 2, "name": "Parallel",
+            "schublade": {}, "boxen": [], "nur_eigene": True,
+            "eigene": [{"id": "E1", "formen": [
+                {"typ": "rechteck", "x": 0, "y": 0, "b": breite, "t": 10, "loch": False},
+            ]}],
+        }
+        status, antwort = self._rufen("POST", "/api", {
+            "cmd": "save", "path": pfad, "projekt": projekt,
+            "speicher_id": identitaet, "speicher_folge": folge,
+        }, token="a" * 32)
+        self.assertEqual(status, 200)
+        return antwort
+
+    def test_alter_speicherstand_wird_bei_vertauschter_ausfuehrung_abgelehnt(self):
+        pfad = str(Path(self.tmp.name) / "reihenfolge.json")
+        identitaet = uuid4().hex
+        self.assertTrue(self._speichern(43, pfad, identitaet, 2)["ok"])
+        self.assertFalse(self._speichern(41, pfad, identitaet, 1)["ok"])
+        self.assertEqual(json.loads(Path(pfad).read_text())["eigene"][0]["formen"][0]["b"], 43)
+
+    def test_parallele_erste_speicherungen_reservieren_verschiedene_pfade(self):
+        from sidecar import engine
+
+        schreiben = engine.projekt_speichern
+        wartet = threading.Event()
+        freigabe = threading.Event()
+
+        def angehalten(projekt, ziel, **optionen):
+            if projekt.eigene[0].formen[0]["b"] == 41:
+                wartet.set()
+                if not freigabe.wait(5):
+                    raise TimeoutError("Testfreigabe für erste Speicherung fehlt")
+            schreiben(projekt, ziel, **optionen)
+
+        with patch.object(engine, "projekt_speichern", angehalten), ThreadPoolExecutor(2) as pool:
+            erste = pool.submit(self._speichern, 41)
+            try:
+                self.assertTrue(wartet.wait(5))
+                zweite = pool.submit(self._speichern, 43)
+                try:
+                    zweite.result(timeout=0.25)
+                except TimeoutError:
+                    pass
+            finally:
+                freigabe.set()
+            a, b = erste.result(), zweite.result()
+
+        self.assertTrue(a["ok"])
+        self.assertTrue(b["ok"])
+        self.assertNotEqual(a["pfad"], b["pfad"])
+        for antwort, breite in ((a, 41), (b, 43)):
+            gespeichert = json.loads(Path(antwort["pfad"]).read_text())
+            self.assertEqual(gespeichert["eigene"][0]["formen"][0]["b"], breite)
 
 
 if __name__ == "__main__":

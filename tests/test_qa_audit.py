@@ -1,5 +1,6 @@
 import base64
 import json
+import math
 import struct
 import tempfile
 import unittest
@@ -364,7 +365,11 @@ class QAGeometryAndStressAuditTest(unittest.TestCase):
                 {"id": "B1", "name": "Box1", "x": 0, "y": 0, "ex": 1, "ey": 1, "ez": 4},
                 {"id": "B2", "name": "Box2", "x": 2, "y": 2, "ex": 1, "ey": 1, "ez": 4},
             ],
-            "eigene": [],
+            "eigene": [{
+                "id": "E9", "name": "Gedrehter Einsatz", "platziert": True,
+                "x_mm": 65, "y_mm": 10, "drehung": 90, "hoehe_mm": 10,
+                "formen": [{"typ": "rechteck", "x": 5, "y": 3, "b": 20, "t": 10, "h_mm": 10, "loch": False}],
+            }],
         }
         auftrag = auftrag_bauen(Projekt.from_dict(daten))
         self.assertTrue(auftrag["ok"], auftrag.get("fehler"))
@@ -372,10 +377,62 @@ class QAGeometryAndStressAuditTest(unittest.TestCase):
             res = baue_alles({"teile": auftrag["teile"], "out_dir": str(tmp)})
             self.assertTrue(res["ok"], res)
             bounds = _threemf_mesh_bounds(Path(res["gesamt_3mf"]))
-            # B1 und B2 dürfen nicht denselben Mittelpunkt haben
-            box_bounds = [b for name, b in bounds if name in ("Box1", "Box2")]
-            self.assertEqual(len(box_bounds), 2)
-            self.assertGreater(abs(box_bounds[0][0] - box_bounds[1][0]), 40.0)
+            import FreeCAD as App
+            import Part
+
+            nach_datei = {t["id"]: t["dateien"][0]["step"] for t in res["teile"]}
+            mesh_bounds = dict(bounds)
+
+            def platziertes_step(teil):
+                datei = Part.read(nach_datei[teil["id"]])
+                xmin, ymin, zmin, xmax, ymax, _ = mesh_bounds[teil["name"]]
+                lage = teil["lage"]
+                xy = ((xmin + xmax) / 2, (ymin + ymax) / 2)
+                self.assertAlmostEqual(xy[0], lage["mitte_x_mm"], delta=0.01)
+                self.assertAlmostEqual(xy[1], lage["mitte_y_mm"], delta=0.01)
+                self.assertAlmostEqual(zmin, lage.get("z_mm", 0.0), delta=0.01)
+                bb = datei.BoundBox
+                datei.translate(App.Vector(xy[0] - (bb.XMin + bb.XMax) / 2,
+                                           xy[1] - (bb.YMin + bb.YMax) / 2,
+                                           zmin - bb.ZMin))
+                return datei
+
+            platte = platziertes_step(next(t for t in auftrag["teile"] if t["rolle"] == "grundplatte"))
+            boxen = [platziertes_step(t) for t in auftrag["teile"] if t["rolle"] == "box"]
+            self.assertEqual(len(boxen), 2)
+            for box in boxen:
+                self.assertAlmostEqual(platte.common(box).Volume, 0.0, delta=0.01)
+            self.assertAlmostEqual(boxen[0].common(boxen[1]).Volume, 0.0, delta=0.01)
+            eigen = next(t for t in auftrag["teile"] if t["id"] == "E9")
+            xmin, ymin, zmin, xmax, ymax, _ = mesh_bounds[eigen["name"]]
+            self.assertAlmostEqual(xmin, 65, delta=0.01)
+            self.assertAlmostEqual(ymin, 10, delta=0.01)
+            self.assertAlmostEqual(zmin, 0.8, delta=0.01)
+            self.assertAlmostEqual(xmax - xmin, 10, delta=0.01)
+            self.assertAlmostEqual(ymax - ymin, 20, delta=0.01)
+
+    def test_bereinigte_datei_ids_behalten_unterschiedliche_step_geometrien(self):
+        import Part
+
+        d = self._base_projekt([
+            {
+                "id": teil_id, "name": teil_id, "hoehe_mm": 10,
+                "formen": [
+                    {"typ": "rechteck", "x": 0, "y": 0, "b": 30, "t": 30, "h_mm": 10, "loch": False},
+                    *([{"typ": "kreis", "x": 12, "y": 12, "r": 3, "loch": True}] if bohrung else []),
+                ],
+            }
+            for teil_id, bohrung in (("E A", True), ("E+A", False))
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            auftrag = auftrag_bauen(Projekt.from_dict(d))
+            res = baue_alles({"teile": auftrag["teile"], "out_dir": tmp})
+            self.assertTrue(res["ok"], res)
+            pfade = [t["dateien"][0]["step"] for t in res["teile"]]
+            self.assertNotEqual(Path(pfade[0]).name.casefold(), Path(pfade[1]).name.casefold())
+            gelocht, voll = map(Part.read, pfade)
+            self.assertAlmostEqual(gelocht.Volume, 9000 - 90 * math.pi, delta=0.01)
+            self.assertAlmostEqual(voll.Volume, 9000, delta=0.01)
 
 
 if __name__ == "__main__":

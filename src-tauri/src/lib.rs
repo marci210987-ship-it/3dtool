@@ -90,14 +90,11 @@ fn dienst_log() -> Option<File> {
     File::create(ordner.join("dienst.log")).ok()
 }
 
-fn freien_port_waehlen() -> u16 {
-    if TcpListener::bind(("127.0.0.1", 47321)).is_ok() {
-        return 47321;
-    }
-    TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|l| l.local_addr())
-        .map(|addr| addr.port())
-        .unwrap_or(47321)
+// Jeder Port in dieser Liste ist auch in der Desktop-CSP eingetragen.
+const DIENST_PORTS: std::ops::RangeInclusive<u16> = 47321..=47325;
+
+fn freien_port_waehlen() -> Option<u16> {
+    DIENST_PORTS.into_iter().find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok())
 }
 
 fn dienst_starten(root: &Path, token: &str, port: u16) -> Option<Child> {
@@ -170,7 +167,9 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let token = neues_token();
-            let port = freien_port_waehlen();
+            let port = freien_port_waehlen().ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::AddrInUse, "Kein freier CAD-Studio-Dienstport (47321–47325).")
+            })?;
             let root = wurzel_zur_laufzeit(app.handle());
             let kind = dienst_starten(&root, &token, port);
             app.manage(token);

@@ -66,19 +66,6 @@ test.describe("Geometrie-Persistenz nach Hinzufügen eines Quaders", () => {
       const boxNachEsc = JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}");
       expect(boxNachEsc.max[2]).toBeCloseTo(22, 1);
 
-      // Projekt speichern und Exportvorschau prüfen
-      const exportPromise = page.waitForEvent("download", { timeout: 3000 }).catch(() => null);
-      await page.getByTestId("workbench-speichern").click();
-      const download = await exportPromise;
-      if (download) {
-        await download.saveAs(projektPfad);
-        await page.goto("/");
-        await page.getByTestId("start-oeffnen").setInputFiles(projektPfad);
-        await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
-        const boxGeladen = JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}");
-        expect(boxGeladen.max[2]).toBeCloseTo(22, 1);
-      }
-
       // Export-Ansicht prüfen: 3D-Exportvorschau enthält den hinzugefügten Quader ebenfalls
       await page.getByTestId("weiter-export").click();
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
@@ -86,7 +73,7 @@ test.describe("Geometrie-Persistenz nach Hinzufügen eines Quaders", () => {
       expect(boxExport.max[2]).toBeCloseTo(22, 1);
 
       // Zurück zur Bearbeitung: Undo/Redo-Verlauf muss nach dem Schrittwechsel erhalten sein
-      await page.getByRole("button", { name: /Zurück|Bearbeiten|Eigene Teile/i }).first().click();
+      await page.getByRole("button", { name: "← Zurück zur Workbench", exact: true }).click();
       await expect(page.getByTestId("rueckgaengig")).toBeEnabled();
       await page.getByTestId("rueckgaengig").click();
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
@@ -96,6 +83,21 @@ test.describe("Geometrie-Persistenz nach Hinzufügen eines Quaders", () => {
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
       const boxNachRedo = JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}");
       expect(boxNachRedo.max[2]).toBeCloseTo(22, 1);
+      // Die Workbench schreibt über den Sidecar. Die tatsächliche Datei muss sich erneut öffnen lassen.
+      const speicherantwort = page.waitForResponse((r) => r.request().method() === "POST"
+        && r.url().endsWith("/api") && r.request().postDataJSON().cmd === "save");
+      await page.getByTestId("workbench-speichern").click();
+      const gespeichert = await (await speicherantwort).json();
+      expect(gespeichert.ok).toBe(true);
+      fs.copyFileSync(gespeichert.pfad, projektPfad);
+      const projekt = JSON.parse(fs.readFileSync(projektPfad, "utf8"));
+      expect(projekt.eigene[0].formen).toHaveLength(1);
+      expect(projekt.eigene[0].mesh_stl).toBeTruthy();
+      await page.getByRole("button", { name: "← Startseite", exact: true }).click();
+      await page.getByTestId("start-oeffnen").setInputFiles(projektPfad);
+      await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+      const boxGeladen = JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}");
+      expect(boxGeladen.max[2]).toBeCloseTo(22, 1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

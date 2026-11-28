@@ -361,7 +361,10 @@ class Handler(BaseHTTPRequestHandler):
                 _json(self, 200, {"ok": antwort["ok"], "fehler": "; ".join(antwort.get("fehler") or []), "result": antwort})
                 return
             if cmd == "save":
-                _json(self, 200, speichere_und_merke(anfrage.get("projekt") or {}, anfrage.get("path") or ""))
+                _json(self, 200, speichere_und_merke(
+                    anfrage.get("projekt") or {}, anfrage.get("path") or "",
+                    str(anfrage.get("speicher_id") or ""), int(anfrage.get("speicher_folge") or 0),
+                ))
                 return
             if cmd == "load":
                 _json(self, 200, lade_und_merke(anfrage.get("path") or ""))
