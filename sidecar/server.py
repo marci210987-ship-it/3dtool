@@ -30,12 +30,11 @@ JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 ABBRUECHE: dict[str, threading.Event] = {}
 ERLAUBTE_DATEIEN: set[Path] = set()
+TAURI_URSPRUNGE = {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}
 ERLAUBTE_URSPRUNGE = {
     "http://localhost:1420",
     "http://127.0.0.1:1420",
-    "tauri://localhost",
-    "http://tauri.localhost",
-    "https://tauri.localhost",
+    *TAURI_URSPRUNGE,
     *(
         u.strip()
         for u in os.environ.get("CADSTUDIO_ALLOWED_ORIGINS", "").split(",")
@@ -87,6 +86,11 @@ def _cors(handler: BaseHTTPRequestHandler) -> None:
 
 
 def _json(handler: BaseHTTPRequestHandler, code: int, payload: dict):
+    # POST /api erreicht eine erfolgreiche Antwort erst nach Origin- und Tokenprüfung.
+    if (os.environ.get("CADSTUDIO_LOG_WEBVIEW_AUTH") == "1" and code == 200
+            and payload.get("ok") is True and handler.command == "POST"
+            and urlparse(handler.path).path == "/api" and handler.headers.get("Origin") in TAURI_URSPRUNGE):
+        print("CADSTUDIO_WEBVIEW_AUTH %d" % handler.server.server_address[1], flush=True)
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     try:
         handler.send_response(code)

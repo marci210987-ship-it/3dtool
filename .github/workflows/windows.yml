@@ -59,6 +59,8 @@ jobs:
           npm test
           npm run build
       - name: Python-Tests mit FreeCAD
+        env:
+          PYTHONUTF8: "1"
         run: python scripts/windows-freecad-tests.py
       - name: Browser für Playwright
         run: npx playwright install chromium
@@ -190,14 +192,17 @@ jobs:
         run: |
           $exe = Get-ChildItem @("$env:LOCALAPPDATA\CAD Studio", "$env:ProgramFiles\CAD Studio") -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "Installierte App fehlt" }
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=47821"
+          $env:CADSTUDIO_LOG_WEBVIEW_AUTH = "1"
           $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 47321)
           $listener.ExclusiveAddressUse = $true
           $listener.Start()
           try {
             foreach ($lauf in 1..2) {
-              $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cadstudio-port-smoke-$lauf"
-              $app = Start-Process -FilePath $exe.FullName -PassThru -WindowStyle Hidden
+              $env:APPDATA = Join-Path $env:RUNNER_TEMP "cadstudio-port-smoke-$lauf"
+              $env:CADSTUDIO_HOME = Join-Path $env:APPDATA "CADStudio"
+              $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:APPDATA "WebView2"
+              $log = Join-Path $env:CADSTUDIO_HOME "dienst.log"
+              $app = Start-Process -FilePath $exe.FullName -PassThru
               try {
                 $dienst = $null
                 $port = $null
@@ -215,8 +220,21 @@ jobs:
                 }
                 if ($port -ne 47322 -or $app.MainWindowHandle -eq 0) { throw "Ausweichport 47322 oder Fenster fehlt (Port: $port)" }
                 if ($dienst.ExecutablePath -ne (Join-Path $exe.DirectoryName "python\python.exe")) { throw "Eingebettetes Python fehlt" }
-                node scripts/windows-port-smoke.cjs $port
-                if ($LASTEXITCODE) { throw "WebView konnte Ausweichport nicht verwenden" }
+                $authentifiziert = $false
+                for ($i = 0; $i -lt 60; $i++) {
+                  if ((Test-Path $log) -and (Select-String -Path $log -SimpleMatch "CADSTUDIO_WEBVIEW_AUTH $port" -Quiet)) {
+                    $authentifiziert = $true
+                    break
+                  }
+                  Start-Sleep -Milliseconds 500
+                }
+                if (-not $authentifiziert) {
+                  if (Test-Path $log) { Get-Content $log -Tail 20 | Out-Host }
+                  throw "Kein erfolgreicher authentifizierter WebView-Aufruf auf Port $port"
+                }
+                $ohneToken = Invoke-WebRequest "http://127.0.0.1:$port/api" -Method Post -ContentType "application/json" -Body '{"cmd":"settings_get"}' -SkipHttpErrorCheck -TimeoutSec 5
+                if ($ohneToken.StatusCode -ne 403) { throw "Sidecar akzeptiert unautorisierte Anfrage" }
+                Write-Host "WebView und authentifizierter Sidecar verwenden Ausweichport $port (Start $lauf)"
                 if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000)) { throw "App schließt nicht über WM_CLOSE" }
                 if (Get-Process -Id $dienst.ProcessId -ErrorAction SilentlyContinue) { throw "Python-Sidecar läuft nach WM_CLOSE weiter" }
               } finally {

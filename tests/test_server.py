@@ -136,6 +136,20 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(Path(inhalt["pfad"]).name.startswith("Neue_Schublade"))
         self.assertEqual(Path(inhalt["pfad"]).parent, (Path(self.tmp.name) / "projekte").resolve())
 
+    def test_webview_diagnose_nur_fuer_authentifizierte_tauri_anfragen(self):
+        befehl = {"cmd": "settings_get"}
+        webview = "http://tauri.localhost"
+        token = "a" * 32
+        with patch("builtins.print") as protokoll:
+            with patch.dict(os.environ, {"CADSTUDIO_LOG_WEBVIEW_AUTH": "0"}):
+                self.assertEqual(self._rufen("POST", "/api", befehl, webview, token)[0], 200)
+            with patch.dict(os.environ, {"CADSTUDIO_LOG_WEBVIEW_AUTH": "1"}):
+                self.assertEqual(self._rufen("POST", "/api", befehl, webview)[0], 403)
+                self.assertEqual(self._rufen("POST", "/api", befehl, "http://localhost:1420", token)[0], 200)
+                protokoll.assert_not_called()
+                self.assertEqual(self._rufen("POST", "/api", befehl, webview, token)[0], 200)
+                protokoll.assert_called_once_with(f"CADSTUDIO_WEBVIEW_AUTH {self.port}", flush=True)
+
     def _speichern(self, breite, pfad="", identitaet="", folge=0):
         projekt = {
             "format": "cadstudio.projekt", "version": 2, "name": "Parallel",
