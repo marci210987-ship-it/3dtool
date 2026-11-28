@@ -544,15 +544,16 @@ export function Zeichnen({
     const pos: Punkt = p ?? (box ? [bereinigen((box[0] + box[2] - b) / 2), bereinigen((box[1] + box[3] - t) / 2)] : [10, 10]);
     const trag = obersteTragForm(teil);
     const oben = p ? traghoehe(teil, p) : (trag ? trag.topZ : gesamthoehe(teil));
-    const bezugOpt = trag
-      ? { bezug_fid: trag.fid, ...(textArt === "vertieft" ? { bezug_tiefe_mm: textTiefe } : {}) }
+    const nutzTrag = trag && Math.abs(trag.topZ - oben) < 1e-6 ? trag : null;
+    const bezugOpt = nutzTrag
+      ? { bezug_fid: nutzTrag.fid, ...(textArt === "vertieft" ? { bezug_tiefe_mm: textTiefe } : {}) }
       : {};
     const basis = { typ: "text" as const, fid: crypto.randomUUID(), x: pos[0], y: pos[1], text: textEingabe, schrift_mm: schriftHoehe };
     const form: Form =
       textArt === "erhaben"
         ? { ...basis, ...bezugOpt, loch: false, operation: "vereinigen", z_mm: bereinigen(oben), h_mm: Math.max(0.2, textTiefe) }
         : { ...basis, ...bezugOpt, loch: true, operation: "abziehen", z_mm: bereinigen(Math.max(0, oben - textTiefe)), h_mm: bereinigen(textTiefe + 1) };
-    formen([...(trag ? trag.formen : teil.formen), form]);
+    formen([...(nutzTrag ? nutzTrag.formen : teil.formen), form]);
     setAuswahl(teil.formen.length);
   }
 
