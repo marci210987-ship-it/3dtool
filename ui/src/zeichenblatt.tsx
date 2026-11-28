@@ -249,6 +249,7 @@ export function Zeichnen({
   const [erweitertOffen, setErweitertOffen] = useState(false);
   const [bohrVorgabe, setBohrVorgabe] = useState<{ flaeche: "oben" | Seite; x: number; y: number; z: number; key: number } | null>(null);
   const [bohrVorschau, setBohrVorschau] = useState<BohrungVorschau | null>(null);
+  const [gkVorschau, setGkVorschau] = useState<{ form: Form; op: "vereinigen" | "abziehen" } | null>(null);
   const [flaecheSkizze, setFlaecheSkizze] = useState<FlaechenSkizze>({
     flaeche: "oben",
     kontur: "rechteck",
@@ -1810,6 +1811,7 @@ export function Zeichnen({
           <div className="workbench-mitte-wrap">
             <GrundkoerperLeiste
               teil={teil}
+              onVorschauChange={setGkVorschau}
               onAnwenden={(neu, idx) => {
                 onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
                 setWerkzeug("wahl");
@@ -2317,6 +2319,7 @@ export function Zeichnen({
                   stlPraeziseAktiv={werkzeug === "stl_bereich" && stlPraeziseModus}
                   bohrVorschau={(werkzeug === "bohrung" ? bohrVorschau : null) as BohrVorschau3D | null}
                   flaecheSkizzeVorschau={werkzeug === "flaeche_skizze" ? flaecheSkizze : null}
+                  grundkoerperVorschau={gkVorschau}
                   flaecheBlick={flaecheBlick}
                   boolPreview={
                     boolVorschauOp

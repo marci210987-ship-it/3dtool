@@ -533,6 +533,7 @@ export function Ansicht3D({
   bohrVorschau,
   boolPreview,
   flaecheSkizzeVorschau,
+  grundkoerperVorschau,
   flaecheBlick,
   onStatusInfo,
   stlBereich,
@@ -580,6 +581,7 @@ export function Ansicht3D({
   bohrVorschau?: BohrVorschau3D | null;
   boolPreview?: { op: "vereinigen" | "abziehen" | "schnittmenge"; cutterZiele: AuswahlZiel3D[] } | null;
   flaecheSkizzeVorschau?: FlaechenSkizze | null;
+  grundkoerperVorschau?: { form: Form; op: "vereinigen" | "abziehen" } | null;
   flaecheBlick?: { flaeche: "oben" | "vorne" | "hinten" | "links" | "rechts"; key: number } | null;
   onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }) => void;
   stlBereich?: {
@@ -2215,6 +2217,26 @@ export function Ansicht3D({
       s.vorschauGruppe.add(flaecheGruppe);
     }
 
+    if (grundkoerperVorschau) {
+      const aktivTeil = teile?.find((t) => t.id === aktivTeilId) ?? teile?.[0];
+      const f = grundkoerperVorschau.form;
+      const { geo, mitte: lokalMitte } = formGeometrie(f, aktivTeil?.hoehe_mm ?? teilHoehe);
+      const { mitte, rotZ } = aktivTeil ? teilFormWeltPunkt(aktivTeil, f, lokalMitte) : { mitte: lokalMitte, rotZ: 0 };
+      const mesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({
+          color: grundkoerperVorschau.op === "abziehen" ? 0xe11d48 : 0x00ae42,
+          transparent: true,
+          opacity: 0.45,
+          depthTest: false,
+        }),
+      );
+      mesh.position.set(mitte[0], mitte[1], mitte[2]);
+      mesh.rotation.z = rotZ;
+      mesh.renderOrder = 9;
+      s.vorschauGruppe.add(mesh);
+    }
+
     if (gewaehlteKanten && gewaehlteKanten.length > 0) {
       const aktivTeil = teile?.find((t) => t.id === aktivTeilId) ?? teile?.[0];
       if (aktivTeil) {
@@ -2244,7 +2266,7 @@ export function Ansicht3D({
     }
 
     s.zeichnen();
-  }, [bohrVorschau, flaecheSkizzeVorschau, gewaehlteKanten, netze, teile, aktivTeilId, teilHoehe, offen]);
+  }, [bohrVorschau, flaecheSkizzeVorschau, grundkoerperVorschau, gewaehlteKanten, netze, teile, aktivTeilId, teilHoehe, offen]);
 
   useEffect(() => {
     if (!flaecheBlick) return;
