@@ -488,8 +488,13 @@ def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     return shape
 
 
-def _text_gravur_schneiden(plus, wk, titel: str):
-    """Schneidet eine Text-Gravur und stellt sicher, dass der gesamte Schriftzug die Oberfläche trifft."""
+def _text_gravur_schneiden(plus, wk, form: dict):
+    """Schneidet eine Text-Gravur und prüft, dass der gesamte Schriftzug offen auf einer ebenen Oberfläche liegt."""
+    import FreeCAD as App
+    import Part
+    from sidecar.pixelschrift import text_rechtecke
+
+    titel = str(form.get("text") or "")
     vol_vorher = float(plus.Volume)
     schnitt = plus.common(wk)
     neu = plus.cut(wk)
@@ -499,12 +504,73 @@ def _text_gravur_schneiden(plus, wk, titel: str):
     sbb = _genaue_bbox(schnitt)
     if sbb.XLength < lbb.XLength - 0.5 or sbb.YLength < lbb.YLength - 0.5:
         raise ValueError("Text „%s“ (Gravur): Schriftzug ragt über die Bauteilfläche hinaus oder liegt teilweise im Leeren." % titel)
-    return neu
+
+    # 1. Keine eingeschlossene Gravur: direkt oberhalb von sbb.ZMax darf über den Buchstaben kein Material liegen
+    rechtecke = text_rechtecke(titel, float(form["x"]), float(form["y"]), float(form["schrift_mm"]))
+    flaeche_2d = sum(float(b) * float(t) for _x, _y, b, t in rechtecke)
+    z_oberflaeche = float(sbb.ZMax)
+    z0 = float(lbb.ZMin)
+    tiefe_ist = z_oberflaeche - z0
+    if tiefe_ist <= 0.05 or flaeche_2d <= 1e-4:
+        raise ValueError("Text „%s“ (Gravur): Gravurtiefe auf der Oberfläche ist zu gering." % titel)
+
+    probe_boxen = [
+        Part.makeBox(float(b), float(t), 0.2, App.Vector(float(x), float(y), z_oberflaeche + 0.02))
+        for x, y, b, t in rechtecke
+    ]
+    if probe_boxen:
+        probe_oben = probe_boxen[0]
+        for pb in probe_boxen[1:]:
+            probe_oben = probe_oben.fuse(pb)
+        ueberdeckung = plus.common(probe_oben)
+        if not ueberdeckung.isNull() and float(ueberdeckung.Volume) > 1e-3:
+            raise ValueError(
+                "Text „%s“ (Gravur): Gravur liegt vollständig oder teilweise im Bauteilinneren bzw. unter einer Stufe (Start-Z prüfen)."
+                % titel
+            )
+
+    # 2. Jeder Buchstabe muss vollständig im Material schneiden (keine Lücken durch vorherige Aussparungen/Stufen)
+    erwartet_vol = flaeche_2d * tiefe_ist
+    if abs(float(schnitt.Volume) - erwartet_vol) > max(0.06 * erwartet_vol, 0.25):
+        raise ValueError(
+            "Text „%s“ (Gravur): Schriftzug liegt nicht vollständig auf einer geschlossenen Oberfläche (z. B. durch Aussparung oder Stufe unterbrochen)."
+            % titel
+        )
+    return neu, (titel, rechtecke, z0, flaeche_2d)
+
+
+def _text_gravuren_nachpruefen(plus, gravuren: list):
+    """Prüft nach allen Abzügen, ob eine nachfolgende Aussparung Teile einer Gravur weggeschnitten hat."""
+    import FreeCAD as App
+    import Part
+
+    if not gravuren or plus is None or plus.isNull():
+        return
+    for titel, rechtecke, z0, flaeche_2d in gravuren:
+        if z0 < 0.12 or not rechtecke:
+            continue
+        h_boden = 0.1
+        z_boden = z0 - h_boden - 0.01
+        boden_boxen = [
+            Part.makeBox(float(b), float(t), h_boden, App.Vector(float(x), float(y), z_boden))
+            for x, y, b, t in rechtecke
+        ]
+        boden_wk = boden_boxen[0]
+        for bb in boden_boxen[1:]:
+            boden_wk = boden_wk.fuse(bb)
+        rest = plus.common(boden_wk)
+        erwartet_boden = flaeche_2d * h_boden
+        if rest.isNull() or float(rest.Volume) < 0.94 * erwartet_boden:
+            raise ValueError(
+                "Text „%s“ (Gravur): Schriftzug wurde durch eine nachfolgende Aussparung teilweise entfernt."
+                % titel
+            )
 
 
 def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: float, chronologisch: bool, plus_start=None):
     """Wertet eine Formenliste entweder im Altprojekt-Modus (erst Vereinigen, dann Abziehen) oder chronologisch aus."""
     plus = plus_start
+    gravuren_pruefung = []
     if not chronologisch:
         minus = []
         schnitt = []
@@ -519,8 +585,8 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
                 if standard and schraege:
                     schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-                minus.append(("text" if form.get("typ") == "text" else "loch", str(form.get("text") or ""), _form_koerper(form, z0, h0, schraege)))
-                minus.extend(("senk", "", s) for s in _senk_werkzeuge(form, hoehe_gesamt))
+                minus.append(("text" if form.get("typ") == "text" else "loch", form, _form_koerper(form, z0, h0, schraege)))
+                minus.extend(("senk", form, s) for s in _senk_werkzeuge(form, hoehe_gesamt))
             elif op == "schnittmenge":
                 z0 = float(form.get("z_mm") or 0.0)
                 if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -540,11 +606,16 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             return None
         for s in schnitt:
             plus = plus.common(s)
-        for idx_m, titel, loch in minus:
+        for idx_m, form_m, loch in minus:
             if idx_m == "text":
-                plus = _text_gravur_schneiden(plus, loch, titel)
+                plus, g_info = _text_gravur_schneiden(plus, loch, form_m)
+                gravuren_pruefung.append(g_info)
             else:
+                vol_vorher = float(plus.Volume)
                 plus = plus.cut(loch)
+                if idx_m == "loch" and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                    raise ValueError("Ausschnitt/Bohrung entfernt kein Material am Bauteil (Position oder Starthöhe z prüfen).")
+        _text_gravuren_nachpruefen(plus, gravuren_pruefung)
         return plus
 
     nachlauf_minus = []
@@ -560,15 +631,22 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
             if standard and schraege:
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-            werkzeuge = [_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt)
+            haupt_wk = _form_koerper(form, z0, h0, schraege)
+            senk_wks = _senk_werkzeuge(form, hoehe_gesamt)
             if plus is None:
-                nachlauf_minus.extend(("text" if form.get("typ") == "text" else "loch", str(form.get("text") or ""), wk) for wk in werkzeuge)
+                nachlauf_minus.append(("text" if form.get("typ") == "text" else "loch", form, haupt_wk))
+                nachlauf_minus.extend(("senk", form, wk) for wk in senk_wks)
             else:
-                for wk in werkzeuge:
-                    if form.get("typ") == "text":
-                        plus = _text_gravur_schneiden(plus, wk, str(form.get("text") or ""))
-                    else:
+                if form.get("typ") == "text":
+                    plus, g_info = _text_gravur_schneiden(plus, haupt_wk, form)
+                    gravuren_pruefung.append(g_info)
+                else:
+                    vol_vorher = float(plus.Volume)
+                    plus = plus.cut(haupt_wk)
+                    for wk in senk_wks:
                         plus = plus.cut(wk)
+                    if abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                        raise ValueError("Ausschnitt/Bohrung entfernt kein Material am Bauteil (Position oder Starthöhe z prüfen).")
         elif op == "schnittmenge":
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -593,12 +671,17 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                     plus = plus.common(s)
                 nachlauf_schnitt.clear()
             if nachlauf_minus:
-                for kind, titel, loch in nachlauf_minus:
+                for kind, form_m, loch in nachlauf_minus:
                     if kind == "text":
-                        plus = _text_gravur_schneiden(plus, loch, titel)
+                        plus, g_info = _text_gravur_schneiden(plus, loch, form_m)
+                        gravuren_pruefung.append(g_info)
                     else:
+                        vol_vorher = float(plus.Volume)
                         plus = plus.cut(loch)
+                        if kind == "loch" and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                            raise ValueError("Ausschnitt/Bohrung entfernt kein Material am Bauteil (Position oder Starthöhe z prüfen).")
                 nachlauf_minus.clear()
+    _text_gravuren_nachpruefen(plus, gravuren_pruefung)
     return plus
 
 

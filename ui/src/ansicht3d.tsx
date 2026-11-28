@@ -2547,7 +2547,8 @@ export function Ansicht3D({
 
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
-    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
+    const volumenCm3 = status === "fertig" ? Math.round(gesamt / 100) / 10 : 0;
+    onStatusInfo?.({ status, volumenCm3, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
   }, [status, gesamt, fehler, fertigRevision, keinWebGL, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
