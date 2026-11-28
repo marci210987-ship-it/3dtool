@@ -120,12 +120,20 @@ test.describe("Phase 10.1: Codex-Nachbesserungen und realer Organizer-Praxistest
     await expect(buehne).not.toHaveAttribute("data-auswahl-box", /.+/);
 
     // 5. Kante wählen und 2 vs 2,0 Validierung prüfen + Export
-    await expect(page.getByTestId("workbench-statusleiste")).toContainText("Aktuell", { timeout: 30000 });
-    const canvas = page.locator(".ansicht3d canvas").first();
+    await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 30000 });
+    await page.getByTestId("ansichten-wuerfel").locator(".viewcube-front").click();
+    const canvas = page.getByTestId("ansicht3d-buehne").locator("canvas");
+    const anzahl = page.getByTestId("kanten-auswahl-anzahl");
+    await expect(anzahl).toHaveText("0 Kanten gewählt");
     const box = await canvas.boundingBox();
-    expect(box).toBeTruthy();
-    await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.5);
-    await expect(page.getByTestId("kanten-auswahl-anzahl")).toContainText("1 Kante gewählt");
+    if (!box) throw new Error("3D-Canvas ist nicht sichtbar");
+    // In der Vorderansicht entlang der Vorderwand von oben nach innen klicken.
+    // Der Modellmittelpunkt kann zwischen Kanten liegen oder von Maßlabels verdeckt sein.
+    for (const anteil of [0.32, 0.34, 0.36, 0.38, 0.40, 0.42, 0.58, 0.60, 0.62, 0.64, 0.66, 0.68]) {
+      await page.mouse.click(box.x + box.width * 0.44, box.y + box.height * anteil);
+      if ((await anzahl.textContent()) !== "0 Kanten gewählt") break;
+    }
+    await expect(anzahl).toHaveText("1 Kante gewählt");
 
     if (process.env.FREECADCMD) {
       await page.getByTestId("kanten-wert").fill("0.8");
@@ -133,6 +141,7 @@ test.describe("Phase 10.1: Codex-Nachbesserungen und realer Organizer-Praxistest
       await page.getByTestId("kanten-wert").fill("0,80");
       await expect(page.getByTestId("kanten-bestaetigen")).toBeEnabled();
       await page.getByTestId("kanten-bestaetigen").click();
+      await expect(page.getByTestId("historie-kante-0")).toContainText("Verrundung 1 (0.8 mm");
 
       await page.getByTestId("weiter-export").click();
       await page.getByTestId("erzeugen").click();
