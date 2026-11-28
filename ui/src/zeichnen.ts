@@ -21,6 +21,8 @@ export interface FormOptionen {
   gruppe_id?: string;
   z_mm?: number;
   h_mm?: number;
+  /** Wurde Start-Z vom Benutzer explizit manuell gesetzt (nicht bei Tiefenänderung überschreiben)? */
+  z_manuell?: boolean;
   /** Optionale Referenz auf die tragende Vorgänger-Form (für dynamische Flächenbindung) */
   bezug_fid?: string;
   /** Ursprüngliche Bearbeitungstiefe relativ zur Oberkante der bezug_fid-Form */
@@ -1129,7 +1131,7 @@ export function obersteTragForm(teil: Eigenteil): { fid: string; topZ: number; f
   let besterTop = -Infinity;
   for (let i = 0; i < teil.formen.length; i++) {
     const f = teil.formen[i];
-    if (f.aktiv === false || f.loch || f.operation === "abziehen") continue;
+    if (f.aktiv === false || f.loch || f.operation === "abziehen" || f.typ === "text") continue;
     const topZ = formOberkante(f, teil.hoehe_mm);
     if (topZ >= besterTop) {
       besterTop = topZ;
@@ -1137,6 +1139,30 @@ export function obersteTragForm(teil: Eigenteil): { fid: string; topZ: number; f
     }
   }
   if (besterIdx < 0) return null;
+  const formen = [...teil.formen];
+  const ziel = formen[besterIdx];
+  const fid = ziel.fid || crypto.randomUUID();
+  if (!ziel.fid) {
+    formen[besterIdx] = { ...ziel, fid };
+  }
+  return { fid, topZ: bereinigen(besterTop), formen };
+}
+
+/** Ermittelt die oberste aktive additive Trägerform am Punkt p (fällt auf obersteTragForm zurück, wenn p außerhalb liegt). */
+export function lokaleTragForm(teil: Eigenteil, p: Punkt): { fid: string; topZ: number; formen: Form[] } | null {
+  let besterIdx = -1;
+  let besterTop = -Infinity;
+  for (let i = 0; i < teil.formen.length; i++) {
+    const f = teil.formen[i];
+    if (f.aktiv === false || f.loch || f.operation === "abziehen" || f.typ === "text") continue;
+    if (!formEnthaelt(f, p)) continue;
+    const topZ = formOberkante(f, teil.hoehe_mm);
+    if (topZ >= besterTop) {
+      besterTop = topZ;
+      besterIdx = i;
+    }
+  }
+  if (besterIdx < 0) return obersteTragForm(teil);
   const formen = [...teil.formen];
   const ziel = formen[besterIdx];
   const fid = ziel.fid || crypto.randomUUID();

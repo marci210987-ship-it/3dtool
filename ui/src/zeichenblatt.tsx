@@ -60,6 +60,7 @@ import {
   formAbhaengigkeitenAktualisieren,
   formAnzeigename,
   obersteTragForm,
+  lokaleTragForm,
   verloreneFormBezuege,
   formDrehen,
   formHatDrehachse,
@@ -544,8 +545,9 @@ export function Zeichnen({
     const { b, t } = textMasse(textEingabe, schriftHoehe);
     const box = aussenBox(teil);
     const pos: Punkt = p ?? (box ? [bereinigen((box[0] + box[2] - b) / 2), bereinigen((box[1] + box[3] - t) / 2)] : [10, 10]);
-    const trag = obersteTragForm(teil);
-    const oben = p ? traghoehe(teil, p) : (trag ? trag.topZ : gesamthoehe(teil));
+    const pruefPunkt: Punkt = p ?? [bereinigen(pos[0] + b / 2), bereinigen(pos[1] + t / 2)];
+    const trag = lokaleTragForm(teil, pruefPunkt);
+    const oben = trag ? trag.topZ : traghoehe(teil, pruefPunkt);
     const nutzTrag = trag && Math.abs(trag.topZ - oben) < 1e-6 ? trag : null;
     const bezugOpt = nutzTrag
       ? { bezug_fid: nutzTrag.fid, ...(textArt === "vertieft" ? { bezug_tiefe_mm: textTiefe } : {}) }
