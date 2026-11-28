@@ -2075,7 +2075,6 @@ export function Ansicht3D({
         } else {
           setFehler(r?.fehler?.length ? r.fehler : [antwort.fehler || "Die Vorschau ist fehlgeschlagen."]);
           setHinweise([]);
-          setNetze([]);
           setFertigRevision(revBeiStart);
           setStatus("fehler");
         }
@@ -2083,7 +2082,6 @@ export function Ansicht3D({
         if (nr !== zaehler.current) return;
         const meldung = err instanceof TypeError ? "Der Dienst antwortet nicht." : err instanceof Error ? err.message : "Die Vorschau ist fehlgeschlagen.";
         setFehler([meldung]);
-        setNetze([]);
         setFertigRevision(revBeiStart);
         setStatus("fehler");
       }
