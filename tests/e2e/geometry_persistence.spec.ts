@@ -84,6 +84,18 @@ test.describe("Geometrie-Persistenz nach Hinzufügen eines Quaders", () => {
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
       const boxExport = JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}");
       expect(boxExport.max[2]).toBeCloseTo(22, 1);
+
+      // Zurück zur Bearbeitung: Undo/Redo-Verlauf muss nach dem Schrittwechsel erhalten sein
+      await page.getByRole("button", { name: /Zurück|Bearbeiten|Eigene Teile/i }).first().click();
+      await expect(page.getByTestId("rueckgaengig")).toBeEnabled();
+      await page.getByTestId("rueckgaengig").click();
+      await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+      const boxNachUndo = JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}");
+      expect(boxNachUndo.max[2]).toBeCloseTo(12, 1);
+      await page.getByTestId("wiederholen").click();
+      await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
+      const boxNachRedo = JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}");
+      expect(boxNachRedo.max[2]).toBeCloseTo(22, 1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

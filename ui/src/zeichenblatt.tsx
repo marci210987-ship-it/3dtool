@@ -167,6 +167,7 @@ export function Zeichnen({
   projektName = "Projekt",
   onSpeichern,
   onWeiter,
+  historieRef,
 }: {
   teile: Eigenteil[];
   freecadPfad?: string;
@@ -180,6 +181,7 @@ export function Zeichnen({
   onVorlageLoeschen?: (id: string) => void;
   onSpeichern?: () => void;
   onWeiter?: (auswahlInfo?: { aktivTeilId: string; teilIds: string[] }) => void;
+  historieRef?: React.MutableRefObject<{ vergangen: Eigenteil[][]; zukunft: Eigenteil[][] }>;
 }) {
   const maskenId = useId().replace(/[^a-zA-Z0-9]/g, "");
   const svgRef = useRef<SVGSVGElement>(null);
@@ -364,16 +366,16 @@ export function Zeichnen({
   }, [werkzeug, teil?.mesh_stl]);
 
   // Verlauf für Rückgängig/Wiederholen: ganze Teilelisten als Schnappschüsse.
-  const vergangen = useRef<Eigenteil[][]>([]);
-  const zukunft = useRef<Eigenteil[][]>([]);
+  const lokalHistorie = useRef<{ vergangen: Eigenteil[][]; zukunft: Eigenteil[][] }>({ vergangen: [], zukunft: [] });
+  const historie = historieRef ?? lokalHistorie;
   const formMassZugStart = useRef<Eigenteil[] | null>(null);
   const [, setVerlaufVersion] = useState(0);
   const letzteEingabe = useRef(0);
 
   function merke(stand = teile) {
-    vergangen.current.push(stand);
-    if (vergangen.current.length > 100) vergangen.current.shift();
-    zukunft.current = [];
+    historie.current.vergangen.push(stand);
+    if (historie.current.vergangen.length > 100) historie.current.vergangen.shift();
+    historie.current.zukunft = [];
   }
 
   function onChange(neu: Eigenteil[], art: "einmal" | "zug" | "tippen" = "einmal") {
@@ -389,18 +391,18 @@ export function Zeichnen({
   }
 
   function rueckgaengig() {
-    const vor = vergangen.current.pop();
+    const vor = historie.current.vergangen.pop();
     if (!vor) return;
-    zukunft.current.push(teile);
+    historie.current.zukunft.push(teile);
     onChangeProp(vor);
     setAuswahl(null);
     abbrechen();
   }
 
   function wiederholen() {
-    const nach = zukunft.current.pop();
+    const nach = historie.current.zukunft.pop();
     if (!nach) return;
-    vergangen.current.push(teile);
+    historie.current.vergangen.push(teile);
     onChangeProp(nach);
     setAuswahl(null);
     abbrechen();
@@ -1223,10 +1225,10 @@ export function Zeichnen({
         <button type="button" className="toolbar-icon-btn" data-testid="ansicht-einpassen" onClick={() => einpassen()} title="Gesamtes Bauteil einpassen (F)">
           <IconEinpassen size={15} /><span>Einpassen</span>
         </button>
-        <button type="button" className="toolbar-icon-btn" data-testid="rueckgaengig" disabled={vergangen.current.length === 0} onClick={rueckgaengig} title="Rückgängig (Strg+Z)">
+        <button type="button" className="toolbar-icon-btn" data-testid="rueckgaengig" disabled={historie.current.vergangen.length === 0} onClick={rueckgaengig} title="Rückgängig (Strg+Z)">
           <IconUndo size={15} /><span>Rückgängig</span>
         </button>
-        <button type="button" className="toolbar-icon-btn" data-testid="wiederholen" disabled={zukunft.current.length === 0} onClick={wiederholen} title="Wiederholen (Strg+Y)">
+        <button type="button" className="toolbar-icon-btn" data-testid="wiederholen" disabled={historie.current.zukunft.length === 0} onClick={wiederholen} title="Wiederholen (Strg+Y)">
           <IconRedo size={15} /><span>Wiederholen</span>
         </button>
         {!toolbarKompakt && (

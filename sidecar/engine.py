@@ -14,6 +14,7 @@ from collections import OrderedDict
 import os
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -35,7 +36,29 @@ def _settings_path() -> Path:
     return app_home() / "settings.json"
 
 
-def settings_laden() -> dict:
+_DATEI_SPERRE = threading.Lock()
+
+
+def _schreibe_json_atomar(pfad: Path, daten: object) -> None:
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    inhalt = json.dumps(daten, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=pfad.parent, prefix=".tmp_", suffix=".json")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(inhalt)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, pfad)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _settings_laden_ohne_sperre() -> dict:
     pfad = _settings_path()
     daten = {
         "freecad_pfad": "",
@@ -48,28 +71,39 @@ def settings_laden() -> dict:
         "nutzhoehe_mm": 80,
     }
     if pfad.is_file():
-        daten.update(json.loads(pfad.read_text(encoding="utf-8")))
+        try:
+            geladen = json.loads(pfad.read_text(encoding="utf-8"))
+            if isinstance(geladen, dict):
+                daten.update(geladen)
+        except (json.JSONDecodeError, OSError):
+            pass
     return daten
 
 
+def settings_laden() -> dict:
+    with _DATEI_SPERRE:
+        return _settings_laden_ohne_sperre()
+
+
 def settings_speichern(daten: dict) -> dict:
-    aktuell = settings_laden()
-    aktuell.update(daten or {})
-    _settings_path().write_text(json.dumps(aktuell, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return aktuell
+    with _DATEI_SPERRE:
+        aktuell = _settings_laden_ohne_sperre()
+        aktuell.update(daten or {})
+        _schreibe_json_atomar(_settings_path(), aktuell)
+        return aktuell
 
 
 def _recent_path() -> Path:
     return app_home() / "recent.json"
 
 
-def recent_liste() -> list[dict]:
+def _recent_liste_ohne_sperre() -> list[dict]:
     pfad = _recent_path()
     if not pfad.is_file():
         return []
     try:
         daten = json.loads(pfad.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, OSError):
         return []
     vorhanden = []
     for eintrag in daten:
@@ -78,12 +112,18 @@ def recent_liste() -> list[dict]:
     return vorhanden
 
 
+def recent_liste() -> list[dict]:
+    with _DATEI_SPERRE:
+        return _recent_liste_ohne_sperre()
+
+
 def recent_merken(pfad: Path, name: str) -> list[dict]:
     eintrag = {"pfad": str(Path(pfad).resolve()), "name": name, "geaendert": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    alt = [e for e in recent_liste() if e.get("pfad") != eintrag["pfad"]]
-    neu = [eintrag, *alt][:8]
-    _recent_path().write_text(json.dumps(neu, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return neu
+    with _DATEI_SPERRE:
+        alt = [e for e in _recent_liste_ohne_sperre() if e.get("pfad") != eintrag["pfad"]]
+        neu = [eintrag, *alt][:8]
+        _schreibe_json_atomar(_recent_path(), neu)
+        return neu
 
 
 class FreeCADSession:
@@ -516,16 +556,24 @@ def plane(projekt_dict: dict) -> dict:
 
 def projekt_ziel(pfad: str, name: str) -> Path:
     """Leere und relative Pfade liegen im Benutzerordner, nicht im Programmordner."""
-    ordner = app_home() / "projekte"
+    ordner = (app_home() / "projekte").resolve()
     ordner.mkdir(parents=True, exist_ok=True)
     text = (pfad or "").strip()
     if not text:
         basis = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in (name or ""))
         basis = basis.strip("_") or "schublade"
-        return ordner / ("%s.cadstudio.json" % basis)
+        kandidat = ordner / ("%s.cadstudio.json" % basis)
+        nr = 2
+        while kandidat.exists():
+            kandidat = ordner / ("%s_%d.cadstudio.json" % (basis, nr))
+            nr += 1
+        return kandidat
     ziel = Path(text)
     if not ziel.is_absolute():
-        ziel = ordner / ziel
+        aufgeloest = (ordner / ziel).resolve()
+        if not aufgeloest.is_relative_to(ordner):
+            raise ValueError("Ungültiger relativer Projektpfad.")
+        return aufgeloest
     return ziel
 
 
@@ -596,8 +644,23 @@ def vorschau_bauen(projekt_dict: dict, teil_ids: list[str] | None = None, freeca
     if not teile:
         return {"ok": False, "fehler": ["Es gibt nichts zu zeigen."], "netze": [], "hinweise": []}
     freecad_pfad = freecad_pfad or settings_laden().get("freecad_pfad") or None
+
+    def _vorschau_ueberholt(k: str, f: int) -> bool:
+        if not k:
+            return False
+        with _VORSCHAU_ANFRAGEN_SPERRE:
+            return f < _VORSCHAU_ANFRAGEN.get(k, 0)
+
+    def _vorschau_timer_neu_setzen() -> None:
+        if _VORSCHAU.get("timer"):
+            _VORSCHAU["timer"].cancel()
+        zeitgeber = threading.Timer(_VORSCHAU_LEERLAUF_S, _vorschau_schliessen)
+        zeitgeber.daemon = True
+        zeitgeber.start()
+        _VORSCHAU["timer"] = zeitgeber
+
     with _VORSCHAU_SPERRE:
-        if kanal and folge < _VORSCHAU_ANFRAGEN.get(kanal, 0):
+        if _vorschau_ueberholt(kanal, folge):
             return {"ok": False, "fehler": ["Durch eine neuere Vorschau ersetzt."], "netze": [], "hinweise": []}
         sitzung = _VORSCHAU.get("sitzung")
         if sitzung is not None and (sitzung.proc is None or sitzung.proc.poll() is not None or _VORSCHAU.get("pfad") != (freecad_pfad or "")):
@@ -617,7 +680,8 @@ def vorschau_bauen(projekt_dict: dict, teil_ids: list[str] | None = None, freeca
         try:
             netze, hinweise = [], []
             for teil in teile:
-                if kanal and folge < _VORSCHAU_ANFRAGEN.get(kanal, 0):
+                if _vorschau_ueberholt(kanal, folge):
+                    _vorschau_timer_neu_setzen()
                     return {"ok": False, "fehler": ["Durch eine neuere Vorschau ersetzt."], "netze": [], "hinweise": []}
                 key = hashlib.sha256(json.dumps([freecad_pfad, teil], sort_keys=True).encode()).hexdigest()
                 if key in _VORSCHAU_CACHE:
@@ -626,6 +690,7 @@ def vorschau_bauen(projekt_dict: dict, teil_ids: list[str] | None = None, freeca
                 else:
                     antwort = sitzung.request({"cmd": "vorschau", "teile": [teil]}, timeout=300)
                     if not antwort.get("ok"):
+                        _vorschau_timer_neu_setzen()
                         return {"ok": False, "fehler": [str(antwort.get("fehler") or "Geometriefehler.").splitlines()[0]], "netze": [], "hinweise": []}
                     result = antwort["result"]
                     _VORSCHAU_CACHE[key] = copy.deepcopy(result)
@@ -637,12 +702,7 @@ def vorschau_bauen(projekt_dict: dict, teil_ids: list[str] | None = None, freeca
         except Exception as exc:
             _vorschau_schliessen_ohne_sperre()
             return {"ok": False, "fehler": ["Vorschau abgebrochen: %s" % exc], "netze": [], "hinweise": []}
-        if _VORSCHAU.get("timer"):
-            _VORSCHAU["timer"].cancel()
-        zeitgeber = threading.Timer(_VORSCHAU_LEERLAUF_S, _vorschau_schliessen)
-        zeitgeber.daemon = True
-        zeitgeber.start()
-        _VORSCHAU["timer"] = zeitgeber
+        _vorschau_timer_neu_setzen()
     if not antwort.get("ok"):
         text = str(antwort.get("fehler") or "Die Geometrie lässt sich nicht berechnen.")
         return {"ok": False, "fehler": [text.splitlines()[0]], "netze": [], "hinweise": []}

@@ -203,7 +203,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/datei":
             roh = parse_qs(url.query).get("pfad", [""])[0]
             ziel = Path(roh).resolve() if roh else None
-            if ziel is None or ziel not in ERLAUBTE_DATEIEN or not ziel.is_file():
+            with JOBS_LOCK:
+                erlaubt = ziel is not None and ziel in ERLAUBTE_DATEIEN
+            if not erlaubt or not ziel.is_file():
                 _json(self, 404, {"ok": False, "fehler": "Datei ist nicht freigegeben."})
                 return
             data = ziel.read_bytes()
@@ -370,7 +372,9 @@ class Handler(BaseHTTPRequestHandler):
 
                 roh = str(anfrage.get("path") or "")
                 ziel = Path(roh).resolve() if roh else None
-                if ziel is None or ziel not in ERLAUBTE_DATEIEN or not ziel.is_file():
+                with JOBS_LOCK:
+                    erlaubt = ziel is not None and ziel in ERLAUBTE_DATEIEN
+                if not erlaubt or not ziel.is_file():
                     _json(self, 200, {"ok": False, "fehler": "Exportdatei wurde nicht gefunden."})
                     return
                 kandidaten = [

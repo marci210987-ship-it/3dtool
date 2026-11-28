@@ -1,4 +1,5 @@
 use std::fs::File;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -89,7 +90,17 @@ fn dienst_log() -> Option<File> {
     File::create(ordner.join("dienst.log")).ok()
 }
 
-fn dienst_starten(root: &Path, token: &str) -> Option<Child> {
+fn freien_port_waehlen() -> u16 {
+    if TcpListener::bind(("127.0.0.1", 47321)).is_ok() {
+        return 47321;
+    }
+    TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|l| l.local_addr())
+        .map(|addr| addr.port())
+        .unwrap_or(47321)
+}
+
+fn dienst_starten(root: &Path, token: &str, port: u16) -> Option<Child> {
     let mut cmd = python_befehl(root)?;
     // Das mitgelieferte Python liest seine Suchpfade aus python312._pth (dort steht der Ordner darüber);
     // PYTHONPATH gilt für ein vorhandenes System-Python.
@@ -104,14 +115,36 @@ fn dienst_starten(root: &Path, token: &str) -> Option<Child> {
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONUNBUFFERED", "1")
         .env("CADSTUDIO_HOST", "127.0.0.1")
-        .env("CADSTUDIO_PORT", "47321")
+        .env("CADSTUDIO_PORT", port.to_string())
         .env("CADSTUDIO_TOKEN", token);
     cmd.spawn().ok()
+}
+
+fn prozessbaum_beenden(prozess: &mut Child) {
+    #[cfg(windows)]
+    {
+        let pid = prozess.id();
+        let mut kill_cmd = Command::new("taskkill");
+        kill_cmd
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(KEIN_FENSTER);
+        let _ = kill_cmd.status();
+    }
+    let _ = prozess.kill();
+    let _ = prozess.wait();
 }
 
 #[tauri::command]
 fn sitzungstoken(token: tauri::State<String>) -> String {
     token.inner().clone()
+}
+
+#[tauri::command]
+fn dienst_port(port: tauri::State<u16>) -> u16 {
+    *port.inner()
 }
 
 #[tauri::command]
@@ -137,13 +170,15 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let token = neues_token();
+            let port = freien_port_waehlen();
             let root = wurzel_zur_laufzeit(app.handle());
-            let kind = dienst_starten(&root, &token);
+            let kind = dienst_starten(&root, &token, port);
             app.manage(token);
+            app.manage(port);
             app.manage(Dienst(Mutex::new(kind)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![sitzungstoken, dialog_speichern, dialog_oeffnen])
+        .invoke_handler(tauri::generate_handler![sitzungstoken, dienst_port, dialog_speichern, dialog_oeffnen])
         .build(tauri::generate_context!())
         .expect("CAD Studio konnte nicht starten")
         .run(|app, event| {
@@ -151,8 +186,7 @@ pub fn run() {
                 if let Some(dienst) = app.try_state::<Dienst>() {
                     if let Ok(mut kind) = dienst.0.lock() {
                         if let Some(mut prozess) = kind.take() {
-                            let _ = prozess.kill();
-                            let _ = prozess.wait();
+                            prozessbaum_beenden(&mut prozess);
                         }
                     }
                 }

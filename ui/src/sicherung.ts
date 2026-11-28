@@ -73,12 +73,15 @@ export function useSicherung(projekt: Record<string, unknown>, pfad: string, akt
     try { localStorage.removeItem(KEY); } catch { /* Der alte Entwurf bleibt verfügbar. */ }
     setRettung(null);
   }
+  function basisSetzen(daten: Record<string, unknown>) {
+    setBasis(JSON.stringify(daten));
+  }
   function gespeichert(daten: Record<string, unknown>) {
     setBasis(JSON.stringify(daten));
     // Nur löschen, wenn die gespeicherte Fassung noch die aktuelle ist.
     if (JSON.stringify(daten) === JSON.stringify(live.current.projekt)) verwerfen();
   }
-  return { rettung, hinweis, schmutzig, verwerfen, gespeichert,
+  return { rettung, hinweis, schmutzig, verwerfen, basisSetzen, gespeichert,
     wechseln: () => !schmutzig || window.confirm("Ungespeicherte Änderungen verwerfen und ein anderes Projekt öffnen?"),
   };
 }

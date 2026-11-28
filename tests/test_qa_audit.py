@@ -54,7 +54,7 @@ def _threemf_mesh_bounds(pfad: Path) -> list[tuple[str, list[float]]]:
                 zs.append(float(v.attrib["z"]))
             if xs:
                 out.append((
-                    obj.attrib.get("id", ""),
+                    obj.attrib.get("name", obj.attrib.get("id", "")),
                     [min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)],
                 ))
     return out
@@ -280,6 +280,102 @@ class QAGeometryAndStressAuditTest(unittest.TestCase):
             v1.write_text(json.dumps({"format": FORMAT, "version": 1, "name": "Alt"}), encoding="utf-8")
             with self.assertRaises(ValueError):
                 projekt_laden(v1)
+
+    def test_projekt_ziel_ueberschreibt_kein_anderes_projekt_und_blockiert_traversal(self):
+        """Leerer Pfad beim ersten Speichern überschreibt keine bestehende Datei; .. wird blockiert."""
+        import os
+        from sidecar.engine import projekt_ziel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            alt_home = os.environ.get("CADSTUDIO_HOME")
+            os.environ["CADSTUDIO_HOME"] = tmp
+            try:
+                p1 = projekt_ziel("", "MeinProjekt")
+                p1.write_text("{}", encoding="utf-8")
+                p2 = projekt_ziel("", "MeinProjekt")
+                self.assertNotEqual(p1.resolve(), p2.resolve())
+                self.assertTrue(p2.name.startswith("MeinProjekt_2"))
+                with self.assertRaises(ValueError):
+                    projekt_ziel("../../ausbruch.json", "X")
+            finally:
+                if alt_home is None:
+                    os.environ.pop("CADSTUDIO_HOME", None)
+                else:
+                    os.environ["CADSTUDIO_HOME"] = alt_home
+
+    def test_settings_korrupt_und_concurrent_sicher(self):
+        """Korruptes settings.json crasht nicht und parallele Schreibzugriffe bleiben konsistent."""
+        import os
+        import threading
+        from sidecar.engine import settings_laden, settings_speichern
+
+        with tempfile.TemporaryDirectory() as tmp:
+            alt_home = os.environ.get("CADSTUDIO_HOME")
+            os.environ["CADSTUDIO_HOME"] = tmp
+            try:
+                (Path(tmp) / "settings.json").write_text("{kaputt", encoding="utf-8")
+                geladen = settings_laden()
+                self.assertEqual(geladen["material"], "PLA")
+
+                fehler = []
+
+                def worker(i: int):
+                    try:
+                        settings_speichern({"nutzhoehe_mm": 80 + i})
+                        _ = settings_laden()
+                    except Exception as exc:
+                        fehler.append(exc)
+
+                threads = [threading.Thread(target=worker, args=(i,)) for i in range(10)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+                self.assertEqual(fehler, [])
+            finally:
+                if alt_home is None:
+                    os.environ.pop("CADSTUDIO_HOME", None)
+                else:
+                    os.environ["CADSTUDIO_HOME"] = alt_home
+
+    def test_gesamt_3mf_positioniert_schubladen_teile_ohne_ueberlappung(self):
+        """Grundplatte und Boxen werden in projekt.3mf gemäß teil['lage'] positioniert."""
+        daten = {
+            "format": FORMAT,
+            "version": FORMAT_VERSION,
+            "name": "Schublade_3MF",
+            "nur_eigene": False,
+            "schublade": {
+                "innenbreite_mm": 126,
+                "innentiefe_mm": 126,
+                "nutzhoehe_mm": 60,
+                "spiel_mm": 0,
+                "rand_links_mm": 0,
+                "rand_rechts_mm": 0,
+                "rand_vorne_mm": 0,
+                "rand_hinten_mm": 0,
+                "verbinder_spiel_mm": 0.2,
+                "wandstaerke_mm": 1.2,
+                "boden_platte_mm": 0.8,
+                "material": "PLA",
+                "bauraum_mm": [250, 250, 250],
+            },
+            "boxen": [
+                {"id": "B1", "name": "Box1", "x": 0, "y": 0, "ex": 1, "ey": 1, "ez": 4},
+                {"id": "B2", "name": "Box2", "x": 2, "y": 2, "ex": 1, "ey": 1, "ez": 4},
+            ],
+            "eigene": [],
+        }
+        auftrag = auftrag_bauen(Projekt.from_dict(daten))
+        self.assertTrue(auftrag["ok"], auftrag.get("fehler"))
+        with tempfile.TemporaryDirectory() as tmp:
+            res = baue_alles({"teile": auftrag["teile"], "out_dir": str(tmp)})
+            self.assertTrue(res["ok"], res)
+            bounds = _threemf_mesh_bounds(Path(res["gesamt_3mf"]))
+            # B1 und B2 dürfen nicht denselben Mittelpunkt haben
+            box_bounds = [b for name, b in bounds if name in ("Box1", "Box2")]
+            self.assertEqual(len(box_bounds), 2)
+            self.assertGreater(abs(box_bounds[0][0] - box_bounds[1][0]), 40.0)
 
 
 if __name__ == "__main__":

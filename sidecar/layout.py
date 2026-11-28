@@ -1018,10 +1018,26 @@ def auftrag_bauen(projekt: Projekt) -> dict:
 
 def projekt_speichern(projekt: Projekt, pfad: Path) -> None:
     import json
+    import os
+    import tempfile
 
     pfad = Path(pfad)
     pfad.parent.mkdir(parents=True, exist_ok=True)
-    pfad.write_text(json.dumps(projekt.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    inhalt = json.dumps(projekt.to_dict(), ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=pfad.parent, prefix=".tmp_", suffix=".cadstudio.json")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(inhalt)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, pfad)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def projekt_laden(pfad: Path) -> Projekt:

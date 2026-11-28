@@ -1071,6 +1071,11 @@ def _mesh_stl_zu_solid(mesh_stl: dict, App, Part, Mesh):
     return solid.removeSplitter()
 
 
+def _sicherer_dateiname(wert: str) -> str:
+    sauber = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(wert or "teil"))
+    return sauber.strip("_") or "teil"
+
+
 def baue_teil(teil: dict, out_dir: Path) -> dict:
     import FreeCAD as App
     import Mesh
@@ -1079,7 +1084,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
     from sidecar.paths import HAUSRASTER_SRC
 
     if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict) and not _mesh_stl_hat_zusatz(teil["params"]):
-        datei_id = teil["id"]
+        datei_id = _sicherer_dateiname(teil["id"])
         stl = out_dir / ("%s.stl" % datei_id)
         threemf = out_dir / ("%s.3mf" % datei_id)
         fcstd = out_dir / ("%s.FCStd" % datei_id)
@@ -1142,7 +1147,8 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
     haupt = True
     for name, shape in shapes.items():
         info = _solid_info(shape)
-        datei_id = teil["id"] if len(shapes) == 1 else "%s_%s" % (teil["id"], name)
+        sicher_id = _sicherer_dateiname(teil["id"])
+        datei_id = sicher_id if len(shapes) == 1 else "%s_%s" % (sicher_id, _sicherer_dateiname(name))
         stl = out_dir / ("%s.stl" % datei_id)
         threemf = out_dir / ("%s.3mf" % datei_id)
         step = out_dir / ("%s.step" % datei_id)
@@ -1298,9 +1304,16 @@ def baue_alles(payload: dict) -> dict:
                     objekte_3mf.append((teil.get("name") or teil.get("id") or "STL", [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
                     continue
                 shapes, _meta = _shapes_fuer(teil)
+                lage = teil.get("lage") or {}
                 for s_name, shape in shapes.items():
                     obj_name = teil.get("name") or teil.get("id") or s_name
-                    punkte_3mf, dreiecke_3mf = shape.tessellate(0.08)
+                    s_export = shape
+                    if teil.get("rolle") != "eigen" and isinstance(lage, dict) and "mitte_x_mm" in lage and "mitte_y_mm" in lage:
+                        import FreeCAD as App
+
+                        s_export = shape.copy()
+                        s_export.translate(App.Vector(float(lage["mitte_x_mm"]), float(lage["mitte_y_mm"]), 0.0))
+                    punkte_3mf, dreiecke_3mf = s_export.tessellate(0.08)
                     objekte_3mf.append((obj_name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
             if objekte_3mf:
                 ziel_3mf = out_dir / "projekt.3mf"

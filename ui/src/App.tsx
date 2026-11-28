@@ -164,17 +164,17 @@ export function App() {
       if (r.result) {
         setEinstellungen(r.result);
         if (projektBegonnen.current) return;
-        setSchublade((alt) =>
-          leereSchublade({
-            ...alt,
-            spiel_mm: Number(r.result?.schubladenspiel_mm ?? alt.spiel_mm),
-            verbinder_spiel_mm: Number(r.result?.verbinder_spiel_mm ?? alt.verbinder_spiel_mm),
-            wandstaerke_mm: Number(r.result?.wandstaerke_mm ?? alt.wandstaerke_mm),
-            material: String(r.result?.material ?? alt.material),
-            nutzhoehe_mm: Number(r.result?.nutzhoehe_mm ?? alt.nutzhoehe_mm),
-            bauraum_mm: (r.result?.bauraum_mm as number[]) ?? alt.bauraum_mm,
-          }),
-        );
+        const neueSchublade = leereSchublade({
+          ...schublade,
+          spiel_mm: Number(r.result?.schubladenspiel_mm ?? schublade.spiel_mm),
+          verbinder_spiel_mm: Number(r.result?.verbinder_spiel_mm ?? schublade.verbinder_spiel_mm),
+          wandstaerke_mm: Number(r.result?.wandstaerke_mm ?? schublade.wandstaerke_mm),
+          material: String(r.result?.material ?? schublade.material),
+          nutzhoehe_mm: Number(r.result?.nutzhoehe_mm ?? schublade.nutzhoehe_mm),
+          bauraum_mm: (r.result?.bauraum_mm as number[]) ?? schublade.bauraum_mm,
+        });
+        setSchublade(neueSchublade);
+        sicherung.basisSetzen(anProjekt(name, neueSchublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse));
       }
     }).catch(() => undefined);
     (async () => {
@@ -266,19 +266,29 @@ export function App() {
     setMeldung(`${antwort.result?.neu ?? 0} Boxen ergänzt. Vorhandene Boxen blieben unverändert. ${hinweise}`.trim());
   }
 
+  const speicherSeq = useRef(0);
+  const exportSeq = useRef(0);
+  const zeichenHistorieRef = useRef<{ vergangen: Eigenteil[][]; zukunft: Eigenteil[][] }>({ vergangen: [], zukunft: [] });
+
   async function speichern() {
+    const seq = ++speicherSeq.current;
+    const zielPfad = speicherpfad;
+    const zuSpeichern = projekt;
     try {
-      const antwort = await api("save", { path: speicherpfad, projekt });
+      const antwort = await api("save", { path: zielPfad, projekt: zuSpeichern });
+      if (seq !== speicherSeq.current) return;
       if (!antwort.ok) {
         setMeldung(antwort.fehler || "Speichern fehlgeschlagen.");
         return;
       }
-      sicherung.gespeichert(projekt);
-      setSpeicherpfad(antwort.pfad || speicherpfad);
+      sicherung.gespeichert(zuSpeichern);
+      setSpeicherpfad(antwort.pfad || zielPfad);
       setMeldung(`Gespeichert: ${antwort.pfad}`);
       const liste = await api<Array<{ pfad: string; name: string }>>("recent").catch(() => null);
-      if (liste) setRecent(liste.result || []);
-    } catch { setMeldung("Speichern fehlgeschlagen. Der lokale Dienst antwortet nicht."); }
+      if (seq === speicherSeq.current && liste) setRecent(liste.result || []);
+    } catch {
+      if (seq === speicherSeq.current) setMeldung("Speichern fehlgeschlagen. Der lokale Dienst antwortet nicht.");
+    }
   }
 
   async function oeffnen(pfad: string) {
@@ -308,6 +318,9 @@ export function App() {
     const geladenNurGehaeuse = Boolean(roh.nur_gehaeuse);
     const normalisiert = anProjekt(geladenName, geladenSchublade, geladenBoxen, geladeneEigene, geladenNurEigene, geladeneErsatz, geladenNurErsatz, geladenesKabel, geladenNurKabel, geladenesGehaeuse, geladenNurGehaeuse);
 
+    speicherSeq.current += 1;
+    exportSeq.current += 1;
+    zeichenHistorieRef.current = { vergangen: [], zukunft: [] };
     projektBegonnen.current = true;
     setName(geladenName);
     setSchublade(geladenSchublade);
@@ -426,6 +439,7 @@ export function App() {
       setMeldung("Zuerst die markierten Konflikte lösen. Ein Export mit Überlappung gilt nicht als erfolgreich.");
       return;
     }
+    const seq = ++exportSeq.current;
     setRechnet(true);
     setAbbruch(false);
     setErgebnis(null);
@@ -435,6 +449,7 @@ export function App() {
         projekt: nurEigene ? exportProjekt : projekt,
         freecad_pfad: String(einstellungen.freecad_pfad || ""),
       });
+      if (seq !== exportSeq.current) return;
       if (!antwort.ok || !antwort.job) {
         setRechnet(false);
         setErgebnis({ ok: false, fehler: [antwort.fehler || "Der Auftrag wurde nicht gestartet."] });
@@ -444,7 +459,9 @@ export function App() {
       setJobId(job);
       for (;;) {
         await new Promise((r) => setTimeout(r, 800));
+        if (seq !== exportSeq.current) return;
         const stand = await jobStatus(job);
+        if (seq !== exportSeq.current) return;
         const fort = (stand.fortschritt || {}) as { teil?: string; schritt?: number; gesamt?: number };
         if (fort.teil) setJobText(`Teil ${fort.schritt} von ${fort.gesamt}: ${fort.teil}`);
         if (stand.status === "fertig" || stand.status === "fehler" || stand.status === "abgebrochen") {
@@ -455,9 +472,11 @@ export function App() {
         }
       }
     } catch {
-      setErgebnis({ ok: false, fehler: ["Die Verbindung zum Exportdienst wurde unterbrochen. Der Auftrag kann im Hintergrund noch laufen."] });
+      if (seq === exportSeq.current) {
+        setErgebnis({ ok: false, fehler: ["Die Verbindung zum Exportdienst wurde unterbrochen. Der Auftrag kann im Hintergrund noch laufen."] });
+      }
     } finally {
-      setRechnet(false);
+      if (seq === exportSeq.current) setRechnet(false);
     }
   }
 
@@ -575,15 +594,19 @@ export function App() {
           recent={recent}
           onNeu={() => {
             if (!sicherung.wechseln()) return;
-            projektBegonnen.current = true;
-            setName("Schublade");
-            setSchublade(leereSchublade({
+            speicherSeq.current += 1;
+    exportSeq.current += 1;
+    zeichenHistorieRef.current = { vergangen: [], zukunft: [] };
+    projektBegonnen.current = true;
+            const neuSchublade = leereSchublade({
               spiel_mm: Number(einstellungen.schubladenspiel_mm ?? 1),
               verbinder_spiel_mm: Number(einstellungen.verbinder_spiel_mm ?? 0.2),
               wandstaerke_mm: Number(einstellungen.wandstaerke_mm ?? 1.2),
               material: String(einstellungen.material ?? "PLA"),
               nutzhoehe_mm: Number(einstellungen.nutzhoehe_mm ?? 80),
-            }));
+            });
+            setName("Schublade");
+            setSchublade(neuSchublade);
             setBoxen([]);
             setEigene([]);
             setNurEigene(false);
@@ -594,20 +617,17 @@ export function App() {
             setErgebnis(null);
             setSchritt(1);
             setSpeicherpfad("");
+            sicherung.basisSetzen(anProjekt("Schublade", neuSchublade, []));
             setAnsicht("arbeit");
           }}
           onOeffnen={oeffnen}
-          onDateiOeffnen={async (file) => {
-            try {
-              const roh = JSON.parse(await file.text()) as Record<string, unknown>;
-              await uebernehmen(roh, file.name);
-            } catch {
-              setMeldung("Die Projektdatei konnte nicht gelesen werden.");
-            }
-          }}
+          onDateiOeffnen={dateiOeffnen}
           onBereich={async (id) => {
             if (!sicherung.wechseln()) return;
-            projektBegonnen.current = true;
+            speicherSeq.current += 1;
+    exportSeq.current += 1;
+    zeichenHistorieRef.current = { vergangen: [], zukunft: [] };
+    projektBegonnen.current = true;
             if (id === "schublade") {
               setNurEigene(false);
               setNurErsatz(false);
@@ -1004,6 +1024,7 @@ export function App() {
                 teile={eigene}
                 projektName={name}
                 onChange={eigeneAktualisieren}
+                historieRef={zeichenHistorieRef}
                 meineVorlagen={meineVorlagen}
                 onVorlageSpeichern={vorlageSpeichern}
                 onVorlageLoeschen={vorlageLoeschen}

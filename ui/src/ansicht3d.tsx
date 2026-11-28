@@ -1107,8 +1107,9 @@ export function Ansicht3D({
           new THREE.LineBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.35, clippingPlanes: [s.ebene] }),
         );
         const bb = geo.boundingBox;
-        const cx = bb ? (bb.min.x + bb.max.x) / 2 : 0;
-        const cy = bb ? (bb.min.y + bb.max.y) / 2 : 0;
+        const ab = aussenBox(t);
+        const cx = ab ? (ab[0] + ab[2]) / 2 : bb ? (bb.min.x + bb.max.x) / 2 : 0;
+        const cy = ab ? (ab[1] + ab[3]) / 2 : bb ? (bb.min.y + bb.max.y) / 2 : 0;
         const drehGruppe = new THREE.Group();
         mesh.position.set(-cx, -cy, 0);
         kanten.position.set(-cx, -cy, 0);
@@ -1191,7 +1192,7 @@ export function Ansicht3D({
           s.formGruppe.add(proxy);
         }
       }
-      if (netze.length === 0 && !modus && !t.mesh_stl) {
+      if (netze.length === 0 && !modus) {
         t.formen.forEach((f, i) => {
           if (f.sichtbar === false || f.aktiv === false || f.loch || f.operation === "abziehen") return;
           const { geo, mitte: lokalMitte } = formGeometrie(f, t.hoehe_mm);
@@ -2040,7 +2041,10 @@ export function Ansicht3D({
 
   // Berechnen nach kurzer Pause
   useEffect(() => {
-    if (!offen) return;
+    if (!offen) {
+      setStatus((alt) => (alt === "rechnet" ? (netzeRef.current.length > 0 ? "fertig" : "leer") : alt));
+      return;
+    }
     const p = projekt as { eigene?: Array<{ formen?: Array<{ loch?: boolean }>; profil?: unknown[]; mesh_stl?: unknown }> };
     if (!modus && Array.isArray(p?.eigene)) {
       const hatInhalt = p.eigene.some((t) => (t.formen ?? []).some((f) => !f.loch) || (t.profil ?? []).length > 0 || Boolean(t.mesh_stl));
