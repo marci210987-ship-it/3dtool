@@ -44,18 +44,35 @@ export function GrundkoerperLeiste({
   };
   const bezug = teil.formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
 
+  useEffect(() => {
+    setH(String(teil.hoehe_mm));
+    setZStart("0");
+    setAufOberseite(false);
+    setOp("vereinigen");
+    setLage("mittig");
+  }, [teil.id]);
+
+  useEffect(() => {
+    if (!bezug) {
+      setOp("vereinigen");
+      setAufOberseite(false);
+    }
+  }, [bezug]);
+
   function bauePlatteOderZylinder(formenBasis: Form[], bedBasis: Bedingung[]) {
     const hoehe = zahl(h, teil.hoehe_mm);
-    const trag = aufOberseite ? obersteTragForm({ ...teil, formen: formenBasis }) : null;
-    const obenZ = trag ? trag.topZ : gesamthoehe({ ...teil, formen: formenBasis });
     const bezugForm = formenBasis.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
-    const istAbzug = op === "abziehen";
-    const z0 = aufOberseite
+    const istAbzug = Boolean(bezugForm) && op === "abziehen";
+    const nutzeOberseite = Boolean(bezugForm) && aufOberseite;
+    const trag = nutzeOberseite ? obersteTragForm({ ...teil, formen: formenBasis }) : null;
+    const obenZ = trag ? trag.topZ : gesamthoehe({ ...teil, formen: formenBasis });
+    const z0 = nutzeOberseite
       ? (istAbzug ? Math.max(0, bereinigen(obenZ - hoehe)) : bereinigen(obenZ))
       : Math.max(0, num(zStart, 0));
-    const hEff = istAbzug && aufOberseite ? bereinigen(hoehe + 1) : hoehe;
+    const koplanarOben = istAbzug && !nutzeOberseite && z0 + hoehe >= obenZ - 1e-6;
+    const hEff = istAbzug && (nutzeOberseite || koplanarOben) ? bereinigen(hoehe + 1) : hoehe;
     const zPatch = z0 > 0 ? { z_mm: z0 } : {};
-    const bezugOpt = trag && aufOberseite
+    const bezugOpt = trag && nutzeOberseite
       ? { bezug_fid: trag.fid, ...(istAbzug ? { bezug_tiefe_mm: hoehe } : {}) }
       : {};
     const opOpt = istAbzug ? { loch: true, operation: "abziehen" as const } : { loch: false, operation: "vereinigen" as const };

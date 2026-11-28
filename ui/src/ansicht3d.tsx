@@ -2075,6 +2075,13 @@ export function Ansicht3D({
           setFertigRevision(revBeiStart);
           setStatus("fertig");
         } else {
+          const aktiveIds = new Set(
+            teilIds && teilIds.length > 0
+              ? teilIds
+              : ((projekt as { eigene?: Array<{ id?: string }> })?.eigene ?? []).map((t) => t.id ?? ""),
+          );
+          const gleichesTeil = netzeRef.current.length > 0 && (aktiveIds.size === 0 || netzeRef.current.every((n) => aktiveIds.has(n.teil)));
+          if (!gleichesTeil) setNetze([]);
           setFehler(r?.fehler?.length ? r.fehler : [antwort.fehler || "Die Vorschau ist fehlgeschlagen."]);
           setHinweise([]);
           setFertigRevision(revBeiStart);
@@ -2082,6 +2089,13 @@ export function Ansicht3D({
         }
       } catch (err) {
         if (nr !== zaehler.current) return;
+        const aktiveIds = new Set(
+          teilIds && teilIds.length > 0
+            ? teilIds
+            : ((projekt as { eigene?: Array<{ id?: string }> })?.eigene ?? []).map((t) => t.id ?? ""),
+        );
+        const gleichesTeil = netzeRef.current.length > 0 && (aktiveIds.size === 0 || netzeRef.current.every((n) => aktiveIds.has(n.teil)));
+        if (!gleichesTeil) setNetze([]);
         const meldung = err instanceof TypeError ? "Der Dienst antwortet nicht." : err instanceof Error ? err.message : "Die Vorschau ist fehlgeschlagen.";
         setFehler([meldung]);
         setFertigRevision(revBeiStart);
