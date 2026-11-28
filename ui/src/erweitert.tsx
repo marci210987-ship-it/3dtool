@@ -99,12 +99,12 @@ export function SenkPanel({ form, onChange }: { form: KreisForm; onChange: (patc
 export function TextPanel({
   form,
   teilBox = null,
-  teilHoehe = 10,
+  traegerHoehe = 10,
   onChange,
 }: {
   form: TextForm;
   teilBox?: [number, number, number, number] | null;
-  teilHoehe?: number;
+  traegerHoehe?: number;
   onChange: (patch: Record<string, number | string | boolean | undefined>) => void;
 }) {
   const { b, t } = textMasse(form.text, form.schrift_mm);
@@ -130,15 +130,15 @@ export function TextPanel({
               onChange({
                 loch: true,
                 operation: "abziehen",
-                z_mm: bereinigen(Math.max(0, teilHoehe - aktuelleTiefe)),
+                z_mm: bereinigen(Math.max(0, traegerHoehe - aktuelleTiefe)),
                 h_mm: bereinigen(aktuelleTiefe + 1),
-                bezug_tiefe_mm: aktuelleTiefe,
+                ...(form.bezug_fid ? { bezug_tiefe_mm: aktuelleTiefe } : {}),
               });
             } else {
               onChange({
                 loch: false,
                 operation: "vereinigen",
-                z_mm: bereinigen(teilHoehe),
+                z_mm: bereinigen(traegerHoehe),
                 h_mm: aktuelleTiefe,
                 bezug_tiefe_mm: undefined,
               });
@@ -158,16 +158,21 @@ export function TextPanel({
           const tiefe = Math.max(0.2, v);
           if (istGravur) {
             onChange({
-              z_mm: bereinigen(Math.max(0, teilHoehe - tiefe)),
+              z_mm: bereinigen(Math.max(0, traegerHoehe - tiefe)),
               h_mm: bereinigen(tiefe + 1),
-              bezug_tiefe_mm: tiefe,
+              ...(form.bezug_fid ? { bezug_tiefe_mm: tiefe } : {}),
             });
           } else {
             onChange({ h_mm: tiefe });
           }
         }}
       />
-      <Zahlfeld label="Start-Z (mm)" wert={form.z_mm ?? teilHoehe} testid="text-z" onChange={(v) => onChange({ z_mm: v })} />
+      <Zahlfeld
+        label="Start-Z (mm)"
+        wert={form.z_mm ?? traegerHoehe}
+        testid="text-z"
+        onChange={(v) => onChange({ z_mm: v, bezug_fid: undefined, bezug_tiefe_mm: undefined })}
+      />
       <Zahlfeld label="Links x" wert={form.x} testid="text-x" onChange={(v) => onChange({ x: v })} />
       <Zahlfeld label="Unten y" wert={form.y} testid="text-y" onChange={(v) => onChange({ y: v })} />
       {teilBox && (
