@@ -707,4 +707,22 @@ describe("Tragende Fläche genau bestimmen", () => {
     expect(nachGrund.formen[1].z_mm).toBe(14);
     expect(nachGrund.formen[2].z_mm).toBe(15);
   });
+
+  it("bewahrt mesh_stl beim Laden über teilVonServer und berücksichtigt zusätzliche Formen in gesamthoehe", () => {
+    const geladen = teilVonServer({
+      id: "E1",
+      name: "STL",
+      hoehe_mm: 10,
+      mesh_stl: {
+        stl_b64: "dGVzdA==",
+        dateiname: "box.stl",
+        bbox_mm: [0, 0, 0, 20, 20, 10],
+        dreiecke: 12,
+      },
+      formen: [{ typ: "rechteck", fid: "q1", x: 0, y: 0, b: 10, t: 10, z_mm: 10, h_mm: 12, loch: false }],
+    });
+    expect(geladen.mesh_stl?.dateiname).toBe("box.stl");
+    expect(geladen.mesh_stl?.bbox_mm).toEqual([0, 0, 0, 20, 20, 10]);
+    expect(gesamthoehe(geladen)).toBe(22);
+  });
 });

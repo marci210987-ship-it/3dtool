@@ -116,12 +116,12 @@ def form_oberkante(form: dict, teil_hoehe: float) -> float:
 
 def eigenteil_hoehe(teil: "Eigenteil") -> float:
     """Gesamthöhe: höchste Oberkante aller Formen, die Material hinzufügen."""
+    hoechste = 0.0
     if isinstance(teil.mesh_stl, dict):
         bb = teil.mesh_stl.get("bbox_mm") or []
         sk = teil.mesh_stl.get("skala") or [1.0, 1.0, 1.0]
         if len(bb) == 6:
-            return round(max(MIN_MASS_MM, (float(bb[5]) - float(bb[2])) * float(sk[2])), 3)
-    hoechste = 0.0
+            hoechste = max(hoechste, round(max(MIN_MASS_MM, (float(bb[5]) - float(bb[2])) * float(sk[2])), 3))
     for form in teil.formen:
         if form.get("loch"):
             continue
@@ -455,7 +455,8 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
             fehler.append("%s: Das skalierte STL-Modell ist zu klein (mindestens %.1f mm)." % (name, MIN_MASS_MM))
         if b > bauraum_mm[0] + 1e-6 or t > bauraum_mm[1] + 1e-6 or h > bauraum_mm[2] + 1e-6:
             fehler.append("%s: %.1f × %.1f × %.1f mm passt nicht in den Druck-Bauraum %.0f × %.0f × %.0f mm." % (name, b, t, h, bauraum_mm[0], bauraum_mm[1], bauraum_mm[2]))
-        return fehler
+        if not teil.formen and not teil.profil and not teil.seitenloecher and not teil.kanten_ops and float(teil.kante_oben_mm) == 0 and float(teil.kante_unten_mm) == 0:
+            return fehler
     if teil.kante_oben_art not in KANTEN_ARTEN:
         fehler.append("%s: Unbekannte Kantenart „%s“." % (name, teil.kante_oben_art))
     try:
@@ -601,16 +602,15 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
 
 def eigenteil_sollgroesse(teil: Eigenteil) -> list[float] | None:
     """Außenmaß (Breite, Tiefe, Höhe) aus den hinzufügenden Formen oder einem importierten STL."""
+    x0 = y0 = math.inf
+    x1 = y1 = -math.inf
     if isinstance(teil.mesh_stl, dict) and len(teil.mesh_stl.get("bbox_mm") or []) == 6:
         bb = teil.mesh_stl["bbox_mm"]
         sk = teil.mesh_stl.get("skala") or [1.0, 1.0, 1.0]
-        return [
-            round((float(bb[3]) - float(bb[0])) * float(sk[0]), 3),
-            round((float(bb[4]) - float(bb[1])) * float(sk[1]), 3),
-            round((float(bb[5]) - float(bb[2])) * float(sk[2]), 3),
-        ]
-    x0 = y0 = math.inf
-    x1 = y1 = -math.inf
+        bx0, bx1 = float(bb[0]) * float(sk[0]), float(bb[3]) * float(sk[0])
+        by0, by1 = float(bb[1]) * float(sk[1]), float(bb[4]) * float(sk[1])
+        x0, y0 = min(x0, min(bx0, bx1)), min(y0, min(by0, by1))
+        x1, y1 = max(x1, max(bx0, bx1)), max(y1, max(by0, by1))
     for form in teil.formen:
         if form.get("loch"):
             continue

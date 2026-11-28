@@ -258,8 +258,7 @@ export function meshStlBox(teil: Pick<Eigenteil, "mesh_stl">): [number, number, 
 /** Höchste Oberkante aller Formen, die Material hinzufügen (sonst die Standardhöhe). */
 export function gesamthoehe(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "mesh_stl">): number {
   const mb = meshStlBox(teil);
-  if (mb) return Math.max(MIN_MM, bereinigen(mb[5] - mb[2]));
-  let hoechste = 0;
+  let hoechste = mb ? Math.max(MIN_MM, bereinigen(mb[5] - mb[2])) : 0;
   for (const f of teil.formen) {
     if (f.loch) continue;
     hoechste = Math.max(hoechste, formOberkante(f, teil.hoehe_mm));
@@ -394,6 +393,7 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     ...(Array.isArray(roh.skizzen) ? { skizzen: roh.skizzen as import("./skizze").SkizzeDaten[] } : {}),
     ...(Array.isArray(roh.kanten_ops) ? { kanten_ops: roh.kanten_ops as KantenOperation[] } : {}),
     ...(roh.auswertung_modus === "chronologisch" || roh.auswertung_modus === "legacy_global_cut" ? { auswertung_modus: roh.auswertung_modus } : {}),
+    ...(roh.mesh_stl && typeof roh.mesh_stl === "object" ? { mesh_stl: structuredClone(roh.mesh_stl) as MeshStlDaten } : {}),
     profil: ((roh.profil as Punkt[]) || []).map((p) => [Number(p[0]), Number(p[1])] as Punkt),
     dreh_x_mm: Number(roh.dreh_x_mm ?? 0),
     dreh_y_mm: Number(roh.dreh_y_mm ?? 0),

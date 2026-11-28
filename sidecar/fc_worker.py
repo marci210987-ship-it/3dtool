@@ -612,8 +612,18 @@ def _eigen_shape(params: dict):
     hoehe = float(params["Hoehe"])
     boden = float(params.get("Boden") or 0.0)
     chronologisch = params.get("AuswertungModus") == "chronologisch"
+    mesh_stl = params.get("MeshStl")
     # Oberkante des Materials wie eigenteil_hoehe: die Standardhöhe zählt nur, wenn nichts anderes Material hinzufügt
     hoehe_gesamt = 0.0
+    if isinstance(mesh_stl, dict):
+        bb = mesh_stl.get("bbox_mm") or []
+        sk = mesh_stl.get("skala") or [1.0, 1.0, 1.0]
+        if len(bb) == 6:
+            hoehe_gesamt = max(
+                hoehe_gesamt,
+                (float(bb[5]) - float(bb[2])) * float(sk[2]),
+                float(bb[5]) * float(sk[2]),
+            )
     for f in params["Formen"]:
         if not f.get("loch"):
             z_f = float(f.get("z_mm") or 0.0)
@@ -629,7 +639,16 @@ def _eigen_shape(params: dict):
         hoehe_gesamt = hoehe
 
     basis_formen = [f for f in params["Formen"] if not f.get("bool_gruppe")]
-    plus = _profil_koerper(params) if params.get("Profil") else None
+    plus = None
+    if isinstance(mesh_stl, dict):
+        import FreeCAD as App
+        import Mesh
+        import Part
+
+        plus = _mesh_stl_zu_solid(mesh_stl, App, Part, Mesh)
+    if params.get("Profil"):
+        prof = _profil_koerper(params)
+        plus = prof if plus is None else plus.fuse(prof)
     plus = _formen_zu_solid(basis_formen, hoehe, boden, hoehe_gesamt, chronologisch, plus_start=plus)
     if plus is None:
         raise ValueError("Keine Form, die Material hinzufügt.")
@@ -1025,6 +1044,33 @@ def _mesh_stl_aus_daten(mesh_stl: dict, lage: dict, App, Mesh):
     return mesh
 
 
+def _mesh_stl_hat_zusatz(params: dict) -> bool:
+    """Prüft, ob ein importiertes STL-Teil zusätzliche Formen oder Operationen enthält."""
+    if any(f.get("aktiv") is not False for f in (params.get("Formen") or [])):
+        return True
+    if params.get("Profil"):
+        return True
+    if any(s.get("aktiv") is not False for s in (params.get("Seitenloecher") or [])):
+        return True
+    if any(k.get("aktiv") is not False for k in (params.get("KantenOps") or [])):
+        return True
+    return float(params.get("KanteObenMm") or 0.0) > 0 or float(params.get("KanteUntenMm") or 0.0) > 0
+
+
+def _mesh_stl_zu_solid(mesh_stl: dict, App, Part, Mesh):
+    """Wandelt ein importiertes STL-Netz in einen geschlossenen FreeCAD-Volumenkörper um."""
+    m = _mesh_stl_aus_daten(mesh_stl, {}, App, Mesh)
+    shape = Part.Shape()
+    shape.makeShapeFromMesh(m.Topology, 0.1)
+    try:
+        solid = Part.makeSolid(shape)
+    except Exception:
+        solid = Part.makeSolid(Part.Shell(shape.Faces))
+    if solid.isNull() or solid.Volume <= 1e-6:
+        raise ValueError("Das importierte STL-Netz ist kein geschlossener Volumenkörper und kann nicht mit neuen Formen kombiniert werden.")
+    return solid.removeSplitter()
+
+
 def baue_teil(teil: dict, out_dir: Path) -> dict:
     import FreeCAD as App
     import Mesh
@@ -1032,7 +1078,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
     from sidecar.cad_kernel.threemf import schreibe_3mf
     from sidecar.paths import HAUSRASTER_SRC
 
-    if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict):
+    if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict) and not _mesh_stl_hat_zusatz(teil["params"]):
         datei_id = teil["id"]
         stl = out_dir / ("%s.stl" % datei_id)
         threemf = out_dir / ("%s.3mf" % datei_id)
@@ -1243,7 +1289,7 @@ def baue_alles(payload: dict) -> dict:
 
             objekte_3mf = []
             for teil in teile:
-                if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict):
+                if teil["rolle"] == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict) and not _mesh_stl_hat_zusatz(teil["params"]):
                     import FreeCAD as App
                     import Mesh
 
@@ -1308,7 +1354,7 @@ def vorschau_netze(anfrage: dict) -> dict:
     netze = []
     hinweise: list[str] = []
     for teil in anfrage.get("teile") or []:
-        if teil.get("rolle") == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict):
+        if teil.get("rolle") == "eigen" and isinstance((teil.get("params") or {}).get("MeshStl"), dict) and not _mesh_stl_hat_zusatz(teil["params"]):
             import FreeCAD as App
             import Mesh
 
