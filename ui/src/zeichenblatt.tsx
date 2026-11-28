@@ -4043,6 +4043,7 @@ export function Zeichnen({
                 aktivesSeitenlochIdx={werkzeug === "flaeche_skizze" ? bearbeiteSeitenlochIdx : null}
                 aktiveSkizzeId={werkzeug === "skizze" ? aktiveSkizze.id : null}
                 aktiveKantenOpId={werkzeug === "kante_bearbeiten" ? bearbeiteKantenOpId : null}
+                kantenFehlerText={status3d.status === "fehler" ? status3d.fehlerText : undefined}
                 onFormWaehlen={(idx) => {
                   setAuswahl(idx);
                   setMehr([]);

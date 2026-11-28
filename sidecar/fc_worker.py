@@ -969,7 +969,7 @@ def _kanten_ops_anwenden(shape, kanten_ops: list):
             neu = shape.makeFillet(mm, treffer) if art == "rund" else shape.makeChamfer(mm, treffer)
         except Exception as exc:
             raise ValueError(
-                "%s (%.2f mm) ist an den gewählten Kanten nicht möglich (Radius/Maß zu groß oder Kanten kollidieren: %s)."
+                "%s (%.2f mm) ist an den gewählten Kanten nicht möglich (%s). Tipp: Radius verkleinern oder Schritt in der Konstruktionshistorie deaktivieren."
                 % (name, mm, exc)
             )
         if neu.isNull() or not neu.isValid() or len(neu.Solids) != 1 or neu.Volume <= 1e-6:

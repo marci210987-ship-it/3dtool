@@ -6,6 +6,7 @@ interface HistoriePanelProps {
   aktivesSeitenlochIdx: number | null;
   aktiveSkizzeId: string | null;
   aktiveKantenOpId: string | null;
+  kantenFehlerText?: string;
   onFormWaehlen: (idx: number) => void;
   onFormToggleAktiv: (idx: number) => void;
   onFormLoeschen: (idx: number) => void;
@@ -26,6 +27,7 @@ export function HistoriePanel({
   aktivesSeitenlochIdx,
   aktiveSkizzeId,
   aktiveKantenOpId,
+  kantenFehlerText,
   onFormWaehlen,
   onFormToggleAktiv,
   onFormLoeschen,
@@ -169,6 +171,7 @@ export function HistoriePanel({
 
         {kantenOps.map((kop, idx) => {
           const titel = kop.name || `${kop.art === "rund" ? "Verrundung" : "Fase"} ${idx + 1}`;
+          const hatFehler = Boolean(kop.aktiv && kantenFehlerText && kantenFehlerText.includes(titel));
           return (
             <li key={kop.id} className={aktiveKantenOpId === kop.id ? "aktiv" : undefined} style={{ opacity: kop.aktiv ? 1 : 0.55 }}>
               <button
@@ -176,10 +179,11 @@ export function HistoriePanel({
                 className="form-waehl"
                 data-testid={`historie-kante-${idx}`}
                 onClick={() => onKantenOpOeffnen(kop.id)}
-                title="Kantenbearbeitung ändern"
+                title={hatFehler ? kantenFehlerText : "Kantenbearbeitung ändern"}
+                style={hatFehler ? { color: "#dc2626", fontWeight: 600 } : undefined}
               >
                 {titel} ({kop.wert_mm} mm, {kop.kanten.length}K)
-                {!kop.aktiv ? " (aus)" : ""}
+                {!kop.aktiv ? " (aus)" : hatFehler ? " !" : ""}
               </button>
               <span className="knopfzeile" style={{ gap: 2 }}>
                 <button
