@@ -506,16 +506,27 @@ export function Zeichnen({
     return kreisAus(e.a, e.b, mitLoch);
   }
 
-  function textSetzen(p: Punkt) {
+  function textAufOberseite(p?: Punkt) {
     if (!teil || !textEingabe.trim()) return;
-    const oben = traghoehe(teil, p);
-    const basis = { typ: "text" as const, x: p[0], y: p[1], text: textEingabe, schrift_mm: schriftHoehe };
+    const { b, t } = textMasse(textEingabe, schriftHoehe);
+    const box = aussenBox(teil);
+    const pos: Punkt = p ?? (box ? [bereinigen((box[0] + box[2] - b) / 2), bereinigen((box[1] + box[3] - t) / 2)] : [10, 10]);
+    const trag = obersteTragForm(teil);
+    const oben = p ? traghoehe(teil, p) : (trag ? trag.topZ : gesamthoehe(teil));
+    const bezugOpt = trag
+      ? { bezug_fid: trag.fid, ...(textArt === "vertieft" ? { bezug_tiefe_mm: textTiefe } : {}) }
+      : {};
+    const basis = { typ: "text" as const, fid: crypto.randomUUID(), x: pos[0], y: pos[1], text: textEingabe, schrift_mm: schriftHoehe };
     const form: Form =
       textArt === "erhaben"
-        ? { ...basis, loch: false, z_mm: bereinigen(oben), h_mm: textTiefe }
-        : { ...basis, loch: true, z_mm: bereinigen(Math.max(0, oben - textTiefe)), h_mm: bereinigen(textTiefe + 1) };
-    formen([...teil.formen, form]);
+        ? { ...basis, ...bezugOpt, loch: false, operation: "vereinigen", z_mm: bereinigen(oben), h_mm: Math.max(0.2, textTiefe) }
+        : { ...basis, ...bezugOpt, loch: true, operation: "abziehen", z_mm: bereinigen(Math.max(0, oben - textTiefe)), h_mm: bereinigen(textTiefe + 1) };
+    formen([...(trag ? trag.formen : teil.formen), form]);
     setAuswahl(teil.formen.length);
+  }
+
+  function textSetzen(p: Punkt) {
+    textAufOberseite(p);
   }
 
   function polygonFertig() {
@@ -1806,7 +1817,22 @@ export function Zeichnen({
                 einpassen(neu);
               }}
             />
-            {((werkzeug === "langloch" || werkzeug === "polygon" || werkzeug === "text") && ansichtModus === "3d") ? (
+            {werkzeug === "text" && (
+              <div className="grundkoerper-leiste" data-testid="text-leiste">
+                <strong>3D-Text:</strong>
+                <label className="kompakt">Text <input data-testid="text-neu" size={14} maxLength={40} value={textEingabe} onChange={(e) => setTextEingabe(e.target.value)} /></label>
+                <label className="kompakt">Höhe (mm) <input data-testid="text-neu-hoehe" inputMode="decimal" size={4} value={String(schriftHoehe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setSchriftHoehe(z); }} /></label>
+                <select data-testid="text-neu-art" value={textArt} onChange={(e) => setTextArt(e.target.value as "erhaben" | "vertieft")}>
+                  <option value="erhaben">erhaben</option>
+                  <option value="vertieft">vertieft (Gravur)</option>
+                </select>
+                <label className="kompakt">Tiefe (mm) <input data-testid="text-neu-tiefe" inputMode="decimal" size={4} value={String(textTiefe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setTextTiefe(z); }} /></label>
+                <button type="button" className="primaer" data-testid="text-hinzu" onClick={() => textAufOberseite()}>
+                  + Auf Oberseite platzieren
+                </button>
+              </div>
+            )}
+            {((werkzeug === "langloch" || werkzeug === "polygon") && ansichtModus === "3d") ? (
               <div className="bedienhinweis" data-testid="werkzeug-bedienhinweis">
                 <span>Dieses Werkzeug benötigt die 2D- oder geteilte Ansicht.</span>
                 <button type="button" className="mini-knopf" data-testid="hinweis-zu-2d" onClick={() => setAnsichtModus("split")}>
@@ -1842,17 +1868,6 @@ export function Zeichnen({
                     Langloch-Breite (mm)
                     <input data-testid="langloch-breite" inputMode="decimal" size={4} value={String(langlochBreite)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setLanglochBreite(z); }} />
                   </label>
-                )}
-                {werkzeug === "text" && (
-                  <div className="knopfzeile">
-                    <label className="check">Text <input data-testid="text-neu" size={14} maxLength={40} value={textEingabe} onChange={(e) => setTextEingabe(e.target.value)} /></label>
-                    <label className="check">Höhe (mm) <input data-testid="text-neu-hoehe" inputMode="decimal" size={4} value={String(schriftHoehe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setSchriftHoehe(z); }} /></label>
-                    <select data-testid="text-neu-art" value={textArt} onChange={(e) => setTextArt(e.target.value as "erhaben" | "vertieft")}>
-                      <option value="erhaben">erhaben</option>
-                      <option value="vertieft">vertieft</option>
-                    </select>
-                    <label className="check">Tiefe (mm) <input data-testid="text-neu-tiefe" inputMode="decimal" size={4} value={String(textTiefe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setTextTiefe(z); }} /></label>
-                  </div>
                 )}
                 <div className="svg-wrap">
                   {masseEdit && (
@@ -3794,7 +3809,14 @@ export function Zeichnen({
                   </label>
                 </div>
 
-                {gewaehlt.typ === "text" && <TextPanel form={gewaehlt} onChange={(patch) => setzeFeld(auswahl, patch)} />}
+                {gewaehlt.typ === "text" && (
+                  <TextPanel
+                    form={gewaehlt}
+                    teilBox={aussenBox(teil)}
+                    teilHoehe={gesamthoehe(teil)}
+                    onChange={(patch) => setzeFeld(auswahl, patch)}
+                  />
+                )}
                 {gewaehlt.typ === "polygon" && auswahl !== null && (
                   <>
                     <p className="leise">{gewaehlt.punkte.length} Punkte</p>

@@ -505,8 +505,8 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
                 if standard and schraege:
                     schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-                minus.append(_form_koerper(form, z0, h0, schraege))
-                minus.extend(_senk_werkzeuge(form, hoehe_gesamt))
+                minus.append(("text" if form.get("typ") == "text" else "loch", _form_koerper(form, z0, h0, schraege)))
+                minus.extend(("senk", s) for s in _senk_werkzeuge(form, hoehe_gesamt))
             elif op == "schnittmenge":
                 z0 = float(form.get("z_mm") or 0.0)
                 if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -526,8 +526,11 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             return None
         for s in schnitt:
             plus = plus.common(s)
-        for loch in minus:
+        for idx_m, loch in minus:
+            vol_vorher = float(plus.Volume)
             plus = plus.cut(loch)
+            if idx_m == "text" and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                raise ValueError("Text-Gravur berührt die Bauteiloberfläche nicht (Position oder Höhe z prüfen).")
         return plus
 
     nachlauf_minus = []
@@ -545,10 +548,13 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
             werkzeuge = [_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt)
             if plus is None:
-                nachlauf_minus.extend(werkzeuge)
+                nachlauf_minus.extend(("text" if form.get("typ") == "text" else "loch", wk) for wk in werkzeuge)
             else:
                 for wk in werkzeuge:
+                    vol_vorher = float(plus.Volume)
                     plus = plus.cut(wk)
+                    if form.get("typ") == "text" and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                        raise ValueError("Text „%s“ (Gravur): Schriftzug berührt die Bauteiloberfläche nicht (Position oder Höhe z prüfen)." % (form.get("text") or ""))
         elif op == "schnittmenge":
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -573,8 +579,11 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                     plus = plus.common(s)
                 nachlauf_schnitt.clear()
             if nachlauf_minus:
-                for loch in nachlauf_minus:
+                for kind, loch in nachlauf_minus:
+                    vol_vorher = float(plus.Volume)
                     plus = plus.cut(loch)
+                    if kind == "text" and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                        raise ValueError("Text-Gravur berührt die Bauteiloberfläche nicht (Position oder Höhe z prüfen).")
                 nachlauf_minus.clear()
     return plus
 
