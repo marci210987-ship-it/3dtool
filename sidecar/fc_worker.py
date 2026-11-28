@@ -572,33 +572,35 @@ def _text_gravur_schneiden(plus, wk, form: dict):
             "Text „%s“ (Gravur): Schriftzug liegt nicht vollständig auf einer geschlossenen Oberfläche (z. B. durch Aussparung oder Stufe unterbrochen)."
             % titel
         )
-    return neu, (titel, rechtecke, z0, flaeche_2d)
+
+    # 3. Referenzvolumen von Gravurboden und Buchstabenwänden für die Nachprüfung nach weiteren Abzügen sichern
+    rand = 0.35
+    z_unten = max(0.0, z0 - 0.12)
+    h_schale = z_oberflaeche - z_unten
+    schale_boxen = [
+        Part.makeBox(float(b) + 2.0 * rand, float(t) + 2.0 * rand, h_schale, App.Vector(float(x) - rand, float(y) - rand, z_unten))
+        for x, y, b, t in rechtecke
+    ]
+    schale_wk = schale_boxen[0].fuse(schale_boxen[1:]) if len(schale_boxen) > 1 else schale_boxen[0]
+    soll_schale_vol = float(neu.common(schale_wk).Volume)
+    return neu, (titel, schale_wk, soll_schale_vol, schnitt)
 
 
 def _text_gravuren_nachpruefen(plus, gravuren: list):
-    """Prüft nach allen Abzügen, ob eine nachfolgende Aussparung Teile einer Gravur weggeschnitten hat."""
-    import FreeCAD as App
-    import Part
-
+    """Prüft nach allen Operationen, ob Boden oder Seitenwände einer Gravur nachträglich beschädigt wurden."""
     if not gravuren or plus is None or plus.isNull():
         return
-    for titel, rechtecke, z0, flaeche_2d in gravuren:
-        if z0 < 0.12 or not rechtecke:
-            continue
-        h_boden = 0.1
-        z_boden = z0 - h_boden - 0.01
-        boden_boxen = [
-            Part.makeBox(float(b), float(t), h_boden, App.Vector(float(x), float(y), z_boden))
-            for x, y, b, t in rechtecke
-        ]
-        boden_wk = boden_boxen[0]
-        for bb in boden_boxen[1:]:
-            boden_wk = boden_wk.fuse(bb)
-        rest = plus.common(boden_wk)
-        erwartet_boden = flaeche_2d * h_boden
-        if rest.isNull() or float(rest.Volume) < 0.94 * erwartet_boden:
+    for titel, schale_wk, soll_schale_vol, schnitt in gravuren:
+        rest = plus.common(schale_wk)
+        if rest.isNull() or float(rest.Volume) < soll_schale_vol - max(0.01 * soll_schale_vol, 0.05):
             raise ValueError(
                 "Text „%s“ (Gravur): Schriftzug wurde durch eine nachfolgende Aussparung teilweise entfernt."
+                % titel
+            )
+        gefuellt = plus.common(schnitt)
+        if not gefuellt.isNull() and float(gefuellt.Volume) > max(0.01 * float(schnitt.Volume), 0.05):
+            raise ValueError(
+                "Text „%s“ (Gravur): Schriftzug wurde durch eine nachfolgende Form teilweise überdeckt."
                 % titel
             )
 

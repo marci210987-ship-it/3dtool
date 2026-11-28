@@ -123,6 +123,35 @@ class GeometrieReview2Test(unittest.TestCase):
         self.assertFalse(exp["ok"])
         self.assertIn("Gravur", self._fehlertext(exp))
 
+    def test_f2_flache_aussparung_nach_der_gravur_beschaedigt_schriftzug(self):
+        """Flache 0,5-mm-Aussparung (Z=9,5..11,0) über einer 0,6-mm-Gravur (Z=9,4..10,0) entfernt Buchstabenwände."""
+        flach = {"typ": "rechteck", "fid": "c_flach", "x": 27, "y": 22, "b": 12, "t": 15, "z_mm": 9.5, "h_mm": 1.5,
+                 "loch": True, "operation": "abziehen"}
+        exp, projekt = self._export([PLATTE, _text(9.4, 1.6), flach])
+        self.assertFalse(exp["ok"], "Flache Aussparung in der Gravur darf beim Export nicht als gültig durchgehen.")
+        self.assertIn("Gravur", self._fehlertext(exp))
+        vorschau = vorschau_bauen(projekt, ["E1"])
+        self.assertFalse(vorschau["ok"], "Auch die 3D-Vorschau muss die beschädigte Gravur als Fehler melden.")
+
+    def test_f2_gravur_mit_danebenliegender_flacher_aussparung_bleibt_gueltig(self):
+        """Gültige Gravur + separate flache Aussparung außerhalb des Schriftzugs funktionieren in Vorschau, STEP und STL."""
+        import Mesh
+        import Part
+
+        flach_daneben = {"typ": "rechteck", "fid": "c_ok", "x": 10, "y": 5, "b": 12, "t": 15, "z_mm": 9.5, "h_mm": 1.5,
+                         "loch": True, "operation": "abziehen"}
+        exp, projekt = self._export([PLATTE, _text(9.4, 1.6), flach_daneben])
+        self.assertTrue(exp["ok"], exp.get("fehler"))
+        vorschau = vorschau_bauen(projekt, ["E1"])
+        self.assertTrue(vorschau["ok"], vorschau.get("fehler"))
+        flaeche = sum(b * t for _x, _y, b, t in text_rechtecke("FrohnLabs", 10, 25, 7))
+        erwartet = 60000.0 - flaeche * 0.6 - (12.0 * 15.0 * 0.5)
+        step = Part.read(exp["dateien"][0]["step"])
+        self.assertAlmostEqual(step.Volume, erwartet, delta=5.0)
+        mesh = Mesh.Mesh(exp["dateien"][0]["stl"])
+        self.assertTrue(mesh.isSolid())
+        self.assertAlmostEqual(mesh.Volume, erwartet, delta=erwartet * 0.0015)
+
     def test_f2_gravur_ueber_stufe_wird_abgelehnt(self):
         """Der Schriftzug läuft teilweise auf einen 5 mm höheren Aufsatz: keine ebene Trägerfläche."""
         stufe = {"typ": "rechteck", "fid": "s", "x": 40, "y": 0, "b": 60, "t": 60, "z_mm": 10, "h_mm": 5, "loch": False}
