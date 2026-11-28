@@ -59,10 +59,7 @@ jobs:
           npm test
           npm run build
       - name: Python-Tests mit FreeCAD
-        shell: pwsh
-        run: |
-          $python = Join-Path (Split-Path $env:FREECADCMD -Parent) "python.exe"
-          & $python -m unittest discover -s tests -v
+        run: python scripts/windows-freecad-tests.py
       - name: Browser für Playwright
         run: npx playwright install chromium
       - name: Bedienung (Playwright, mit FreeCAD-Export)
@@ -199,6 +196,7 @@ jobs:
           $listener.Start()
           try {
             foreach ($lauf in 1..2) {
+              $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cadstudio-port-smoke-$lauf"
               $app = Start-Process -FilePath $exe.FullName -PassThru -WindowStyle Hidden
               try {
                 $dienst = $null
@@ -215,7 +213,7 @@ jobs:
                   if ($port -and $app.MainWindowHandle -ne 0) { break }
                   Start-Sleep -Milliseconds 500
                 }
-                if (-not $port -or $app.MainWindowHandle -eq 0) { throw "Ausweichport oder Fenster fehlt" }
+                if ($port -ne 47322 -or $app.MainWindowHandle -eq 0) { throw "Ausweichport 47322 oder Fenster fehlt (Port: $port)" }
                 if ($dienst.ExecutablePath -ne (Join-Path $exe.DirectoryName "python\python.exe")) { throw "Eingebettetes Python fehlt" }
                 node scripts/windows-port-smoke.cjs $port
                 if ($LASTEXITCODE) { throw "WebView konnte Ausweichport nicht verwenden" }
