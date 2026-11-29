@@ -55,8 +55,10 @@ class Eigenteil:
     skizzen: list = field(default_factory=list)
     kanten_ops: list = field(default_factory=list)
     auswertung_modus: str = ""
-    # 3D-Drehung des ganzen Teils (nach allen Formen, Löchern und Seitenlöchern), siehe sidecar/drehung.py
+    # 3D-Drehung des ganzen Teils (nach allen Formen, Löchern, Seitenlöchern und Flächen-Features)
     dreh3d: dict | None = None
+    # Skizzen auf ebenen Körperflächen (Hinzufügen / Ausschneiden), im Modellraum vor der Teildrehung
+    flaechen_features: list = field(default_factory=list)
 
     @staticmethod
     def from_dict(data: dict) -> "Eigenteil":
@@ -93,6 +95,8 @@ def eigen_params(teil: "Eigenteil") -> dict:
         params["MeshStl"] = teil.mesh_stl
     if dreh.hat_drehung(teil.dreh3d):
         params["Dreh3d"] = teil.dreh3d
+    if teil.flaechen_features:
+        params["FlaechenFeatures"] = teil.flaechen_features
     return params
 
 
@@ -706,6 +710,9 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
             fehler.append("%s, Kantenbearbeitung %d: Radius bzw. Fasenmaß muss größer als 0 mm sein." % (name, k_idx))
         if not kop.get("kanten"):
             fehler.append("%s, Kantenbearbeitung %d: Keine Kante ausgewählt." % (name, k_idx))
+    from sidecar.flaeche import features_pruefen
+
+    fehler.extend(features_pruefen(teil.flaechen_features, name))
     return fehler
 
 

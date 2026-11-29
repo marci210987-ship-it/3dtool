@@ -38,6 +38,8 @@ import {
   IconVollbild,
   IconZylinder,
 } from "./icons";
+import { FlaecheDirektPanel } from "./flaeche_panel";
+import { entwurfFehler, featureAusEntwurf, featureName, konturAusEntwurf, leererEntwurf, type FlaechenEntwurf, type PlanareFlaeche } from "./flaeche";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
 import { leseStlBuffer } from "./stl_import";
 import { stlBereichStrecken, stlBereichVerschieben, type Achse as StlAchse, type StlBereichBox } from "./stl_bereich";
@@ -270,6 +272,12 @@ export function Zeichnen({
     tiefe_mm: 6,
   });
   const [flaecheBlick, setFlaecheBlick] = useState<{ flaeche: "oben" | Seite; key: number } | null>(null);
+  const [planareFlaeche, setPlanareFlaeche] = useState<PlanareFlaeche | null>(null);
+  const [flaecheGebogen, setFlaecheGebogen] = useState("");
+  const [flaecheZeichnet, setFlaecheZeichnet] = useState(false);
+  const [flaecheEntwurf, setFlaecheEntwurf] = useState<FlaechenEntwurf>(() => leererEntwurf());
+  const [flaecheDirektFehler, setFlaecheDirektFehler] = useState("");
+  const [flaecheKamera, setFlaecheKamera] = useState<{ key: number; mitte: [number, number, number]; normal: [number, number, number]; oben: [number, number, number] } | null>(null);
   const [aktiveSkizze, setAktiveSkizze] = useState<SkizzeDaten>(() => neueLeereSkizze(1, "oben"));
   const [skizzeZeichenArt, setSkizzeZeichenArt] = useState<"wahl" | "linie" | "kreis" | "bogen" | "rechteck">("linie");
   const [skizzeStartPunkt, setSkizzeStartPunkt] = useState<Punkt | null>(null);
@@ -2357,6 +2365,29 @@ export function Zeichnen({
                   bohrVorschau={(werkzeug === "bohrung" ? bohrVorschau : null) as BohrVorschau3D | null}
                   flaecheSkizzeVorschau={werkzeug === "flaeche_skizze" ? flaecheSkizze : null}
                   flaecheBlick={flaecheBlick}
+                  flaecheDirekt={
+                    werkzeug === "flaeche_skizze" && planareFlaeche
+                      ? { flaeche: planareFlaeche, zeichnet: flaecheZeichnet, entwurf: flaecheEntwurf, fangAn, raster }
+                      : null
+                  }
+                  onPlanareFlaeche={(ergebnis) => {
+                    if ("gebogen" in ergebnis) {
+                      setPlanareFlaeche(null);
+                      setFlaecheGebogen(ergebnis.meldung);
+                      setFlaecheZeichnet(false);
+                      return;
+                    }
+                    setPlanareFlaeche(ergebnis);
+                    setFlaecheGebogen("");
+                    setFlaecheZeichnet(false);
+                    setFlaecheEntwurf(leererEntwurf());
+                    setFlaecheDirektFehler("");
+                  }}
+                  onFlaecheEntwurf={(neu) => {
+                    setFlaecheEntwurf(neu);
+                    setFlaecheDirektFehler("");
+                  }}
+                  flaecheKamera={flaecheKamera}
                   boolPreview={
                     boolVorschauOp
                       ? {
@@ -2631,8 +2662,64 @@ export function Zeichnen({
                 }
               }
               return (
+                <>
+                <FlaecheDirektPanel
+                  flaeche={planareFlaeche}
+                  gebogen={flaecheGebogen}
+                  zeichnet={flaecheZeichnet}
+                  entwurf={flaecheEntwurf}
+                  fehler={flaecheDirektFehler}
+                  features={teil.flaechen_features ?? []}
+                  fangAn={fangAn}
+                  raster={raster}
+                  onZeichnen={() => {
+                    setFlaecheZeichnet(true);
+                    setFlaecheDirektFehler("");
+                  }}
+                  onKamera={() => {
+                    if (!planareFlaeche) return;
+                    setFlaecheKamera({
+                      key: Date.now(),
+                      mitte: planareFlaeche.netzMitte,
+                      normal: planareFlaeche.netzNormal,
+                      oben: planareFlaeche.netzOben,
+                    });
+                  }}
+                  onEntwurf={(neu) => {
+                    setFlaecheEntwurf(neu);
+                    setFlaecheDirektFehler("");
+                  }}
+                  onBestaetigen={(neu) => {
+                    const meldung = entwurfFehler(neu);
+                    if (meldung || !planareFlaeche) {
+                      setFlaecheDirektFehler(meldung || "Zuerst eine ebene Fläche wählen.");
+                      return;
+                    }
+                    const kontur = konturAusEntwurf(neu);
+                    if (!kontur) return;
+                    const vorhanden = teil.flaechen_features ?? [];
+                    const feature = featureAusEntwurf(planareFlaeche, neu, crypto.randomUUID(), featureName(neu.operation, kontur, vorhanden.length + 1));
+                    if (!feature) {
+                      setFlaecheDirektFehler("Die Kontur lässt sich nicht übernehmen.");
+                      return;
+                    }
+                    aendereTeil((t) => ({ ...t, flaechen_features: [...(t.flaechen_features ?? []), feature] }));
+                    setPlanareFlaeche(null);
+                    setFlaecheZeichnet(false);
+                    setFlaecheEntwurf(leererEntwurf());
+                    setFlaecheDirektFehler("");
+                  }}
+                  onAbbrechen={() => {
+                    setFlaecheZeichnet(false);
+                    setFlaecheEntwurf(leererEntwurf());
+                    setFlaecheDirektFehler("");
+                  }}
+                  onFeatureLoeschen={(index) => {
+                    aendereTeil((t) => ({ ...t, flaechen_features: (t.flaechen_features ?? []).filter((_, i) => i !== index) }));
+                  }}
+                />
                 <div className="werkzeug-panel" data-testid="flaeche-skizze-panel">
-                  <h3>Auf Fläche zeichnen</h3>
+                  <h3>Rechteck oder Kreis auf einer Seite</h3>
                   <div className="formular-kompakt">
                     <label>
                       Fläche
@@ -2769,6 +2856,7 @@ export function Zeichnen({
                     </button>
                   </div>
                 </div>
+                </>
               );
             })()}
             {werkzeug === "skizze" && (

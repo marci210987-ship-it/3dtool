@@ -136,8 +136,10 @@ export interface Eigenteil {
   dreh_y_mm?: number;
   /** Importiertes 3D-STL-Modell (ASCII/Binär normalisiert als Base64-STL) */
   mesh_stl?: MeshStlDaten;
-  /** 3D-Drehung des ganzen Teils (nach allen Formen, Löchern und Seitenlöchern) */
+  /** 3D-Drehung des ganzen Teils (nach allen Formen, Löchern, Seitenlöchern und Flächen-Features) */
   dreh3d?: Dreh3d;
+  /** Skizzen auf ebenen Körperflächen, im Modellraum vor der Teildrehung */
+  flaechen_features?: import("./flaeche").FlaechenFeature[];
 }
 
 export const MIN_MM = 0.4;
@@ -410,6 +412,7 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     dreh_y_mm: Number(roh.dreh_y_mm ?? 0),
     // Fehlt die 3D-Drehung (ältere Dateien) oder hat sie keine Wirkung, bleibt das Feld weg
     ...(roh.dreh3d && typeof roh.dreh3d === "object" && hatDrehung(roh.dreh3d as Dreh3d) ? { dreh3d: drehungKopie(roh.dreh3d as Dreh3d) } : {}),
+    ...(Array.isArray(roh.flaechen_features) ? { flaechen_features: structuredClone(roh.flaechen_features) as import("./flaeche").FlaechenFeature[] } : {}),
   };
 }
 
@@ -1440,6 +1443,24 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
     seitenloecher: (teil.seitenloecher ?? []).map((l) => ({ ...l })),
     profil: (teil.profil ?? []).map((p) => [...p] as Punkt),
     ...(teil.dreh3d ? { dreh3d: drehungKopie(teil.dreh3d) } : {}),
+    ...(teil.flaechen_features?.length
+      ? {
+          flaechen_features: teil.flaechen_features.map((f) => ({
+            ...f,
+            id: crypto.randomUUID(),
+            ebene: {
+              ursprung: [...f.ebene.ursprung] as [number, number, number],
+              normal: [...f.ebene.normal] as [number, number, number],
+              u: [...f.ebene.u] as [number, number, number],
+              v: [...f.ebene.v] as [number, number, number],
+            },
+            kontur:
+              f.kontur.typ === "polygon"
+                ? { typ: "polygon" as const, punkte: f.kontur.punkte.map((p) => [p[0], p[1]] as Punkt) }
+                : { ...f.kontur },
+          })),
+        }
+      : {}),
     mesh_stl: teil.mesh_stl ? { ...teil.mesh_stl, bbox_mm: [...teil.mesh_stl.bbox_mm] as [number, number, number, number, number, number], skala: teil.mesh_stl.skala ? ([...teil.mesh_stl.skala] as [number, number, number]) : undefined } : undefined,
   };
 }

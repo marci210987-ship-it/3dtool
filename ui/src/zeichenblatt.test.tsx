@@ -881,3 +881,34 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("11");
   });
 });
+
+describe("Fläche direkt", () => {
+  it("entfernt ein gespeichertes Flächen-Feature und stellt es per Rückgängig und Wiederholen wieder her", async () => {
+    const benutzer = userEvent.setup();
+    const teil: Eigenteil = {
+      ...neuesTeil([]),
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck", x: 0, y: 0, b: 40, t: 30, h_mm: 10, loch: false }],
+      flaechen_features: [
+        {
+          id: "f1",
+          name: "Bohrung auf Fläche 1",
+          operation: "ausschneiden",
+          tiefe_mm: 5,
+          ebene: { ursprung: [20, 15, 10], normal: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+          kontur: { typ: "kreis", x: 0, y: 0, r: 3 },
+        },
+      ],
+    };
+    render(<Huelle start={[teil]} />);
+    await benutzer.click(screen.getByTestId("werkzeug-flaeche_skizze"));
+    expect(screen.getByTestId("flaeche-direkt-hinweis")).toBeTruthy();
+    expect(screen.getByTestId("flaeche-feature-liste").textContent).toContain("Bohrung auf Fläche 1");
+    await benutzer.click(screen.getByTestId("flaeche-feature-loeschen-0"));
+    expect(screen.queryByTestId("flaeche-feature-liste")).toBeNull();
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect(screen.getByTestId("flaeche-feature-liste").textContent).toContain("Bohrung auf Fläche 1");
+    await benutzer.click(screen.getByTestId("wiederholen"));
+    expect(screen.queryByTestId("flaeche-feature-liste")).toBeNull();
+  });
+});

@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## Unreleased – Direkt auf Körperflächen
+
+- Ebene Körperflächen lassen sich in der 3D-Ansicht anklicken. Die Fläche wird hervorgehoben, das lokale Koordinatensystem entsteht automatisch, auch bei schrägen und gedrehten Flächen. „Auf Fläche zeichnen“ öffnet Rechteck, Kreis und Linienzug mit Maßeingabe und dem bestehenden Einrasten. „Hinzufügen“ und „Ausschneiden“ erzeugen echte FreeCAD-Körper; Richtung, Tiefe und durchgehender Schnitt sind einstellbar, die Vorschau zeigt das Prisma. Rückgängig, Speichern und der Export nutzen dasselbe Modell. Das Projektformat bleibt Version 2; `flaechen_features` ist optional. Gewölbte Flächen werden als nicht unterstützt gemeldet. Nicht gedruckt geprüft.
+
 ## 0.9.3-beta.1 – Integration zur Prüfung
 
 - Branch `integration/0.9.3-beta`, Ausgangspunkt Rotation `2c6ceb5694a2305a8304eaa27d309f68a664c176`. Vollständige Commit-Verläufe von PR #9 (`0997756`) und PR #10 (`72e341a`) übernommen. Gemeinsame Importe und Stile zusammengeführt. Windows Actions ordnet den Build und die Artefakte über die genaue Head-SHA zu.
