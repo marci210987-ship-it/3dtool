@@ -145,3 +145,29 @@ test("Gizmo: Ziehen aktualisiert die Live-Vorschau und bleibt nach Bestätigung 
   await expect(page.getByTestId("rotation-start")).toBeVisible();
   expect(fehler).toEqual([]);
 });
+
+test("Gesamtansicht: eigene Teile behalten Drehungen beim Wechsel ins Zeichenblatt und Duplizieren", async ({ page }) => {
+  test.skip(!MIT_FREECAD, "Echte FreeCAD-Geometrie erforderlich");
+  await page.goto("/");
+  await page.getByTestId("neue-schublade").click();
+  await page.getByTestId("raster-berechnen").click();
+  await page.getByRole("button", { name: "4. Eigene Teile", exact: true }).click();
+  await page.getByTestId("vorlage").selectOption("platte");
+  await page.getByRole("button", { name: "5. Drucken", exact: true }).click();
+  await expect(page.getByTestId("ansicht3d-info")).toContainText("Echte Geometrie", { timeout: 60000 });
+  const panel = page.getByTestId("rotation-panel");
+  await panel.locator("summary").click();
+  const checks = panel.getByRole("group", { name: "Auswahl", exact: true }).getByRole("checkbox");
+  for (let i = 0; i < await checks.count(); i++) await checks.nth(i).uncheck();
+  await panel.getByRole("checkbox", { name: "Platte mit Bohrungen", exact: true }).check();
+  await neu(page);
+  await page.getByTestId("rotation-x").fill("17.5");
+  await page.getByTestId("rotation-bestaetigen").click();
+  await expect(panel).toContainText("17.5 / 0 / 0");
+  await page.getByRole("button", { name: "4. Eigene Teile", exact: true }).click();
+  await panel.locator("summary").click();
+  await expect(panel).toContainText("17.5 / 0 / 0");
+  await page.getByRole("button", { name: "Duplizieren", exact: true }).click();
+  await panel.locator("summary").click();
+  await expect(panel).toContainText("17.5 / 0 / 0");
+});
