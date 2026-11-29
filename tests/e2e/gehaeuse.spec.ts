@@ -11,6 +11,7 @@ test("Elektronikgehäuse: Wand ablehnen und zurück zur Schublade", async ({ pag
   await expect(page.getByTestId("feld-innen_b_mm")).toBeVisible();
   await expect(page.getByTestId("gehaeuse-mass")).toContainText("mm");
   await expect(page.getByTestId("vorschau-art")).toContainText("Vereinfachte Vorschau");
+  await expect(page.getByTestId("feld-innen_b_mm")).not.toHaveValue("");
 
   await page.getByTestId("feld-wand_mm").fill("0.4");
   await expect(page.getByTestId("gehaeuse-fehler")).toContainText("außerhalb");
@@ -42,6 +43,8 @@ test("Elektronikgehäuse: eine verspätete Vorlagenantwort setzt Eingaben nicht 
   await page.goto("/");
   await page.getByRole("button", { name: /Elektronikgehäuse/ }).click();
   await expect(page.getByTestId("feld-wand_mm")).toBeVisible();
+  // Erst die erste Vorlage abwarten. Sonst ersetzt sie die Eingabe, weil der Innenraum noch leer ist.
+  await expect(page.getByTestId("feld-innen_b_mm")).not.toHaveValue("");
   await page.getByTestId("feld-wand_mm").fill("0.4");
   await expect(page.getByTestId("gehaeuse-fehler")).toContainText("außerhalb");
   await page.waitForTimeout(3500);

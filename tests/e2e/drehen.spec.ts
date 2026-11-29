@@ -141,3 +141,44 @@ test("Fold-Handyhalter: Rückenlehne um die untere Kante, Vereinigung, Export (S
     await expect(page.locator(".dateien a", { hasText: art }).first()).toBeVisible();
   }
 });
+
+test("Geneigtes Bauteil aufsetzen, messen und in X/Y/Z positionieren", async ({ page }) => {
+  test.skip(!MIT_FREECAD, "FREECADCMD nicht gesetzt");
+  await oeffnen(page);
+  await quader(page, 160, 90, 6);
+  await page.getByTestId("teil-neu").click();
+  await quader(page, 150, 6, 100);
+  const bauteile = page.locator(".teileliste > ul > li > .baum-zeile button").filter({ hasText: /Eigenes Teil/ });
+  await bauteile.nth(1).click();
+  await page.getByTestId("teil-x").fill("5");
+  await page.getByTestId("teil-y").fill("60");
+  await page.getByTestId("teil-z").fill("12");
+  await dreheWerkzeug(page);
+  await page.getByTestId("dreh-oeffnen-teil").click();
+  await page.getByTestId("dreh-x").fill("-20");
+  await page.getByTestId("dreh-anwenden").click();
+  await page.getByTestId("werkzeug-wahl").click();
+
+  await bauteile.nth(0).click();
+  await bauteile.nth(1).click({ modifiers: ["Control"] });
+  await page.getByTestId("ausrichten-aufsetzen-z").hover();
+  await expect(page.getByTestId("ausrichten-vorschau")).toContainText("Z 6 mm");
+  await page.getByTestId("ausrichten-aufsetzen-z").click();
+  await bauteile.nth(1).click();
+  await expect(page.getByTestId("teil-z")).toHaveValue("6");
+  await page.getByTestId("rueckgaengig").click();
+  await expect(page.getByTestId("teil-z")).toHaveValue("12");
+  await page.getByTestId("wiederholen").click();
+  await expect(page.getByTestId("teil-z")).toHaveValue("6");
+
+  await page.getByTestId("ausrichtung").locator("summary").click();
+  await page.getByTestId("messen-an").click();
+  await page.getByTestId("messen-koerper").click({ modifiers: ["Shift"] });
+  await expect(page.getByTestId("messen-wert-abmessung")).toContainText("Abmessung (Welt) 150 ×");
+  await expect(page.getByTestId("messen-wert-volumen")).toContainText(/90.?000/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("messen-an")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("teil-x")).toHaveValue("5");
+  await expect(page.getByTestId("teil-y")).toHaveValue("60");
+  await expect(page.getByTestId("teil-z")).toHaveValue("6");
+});

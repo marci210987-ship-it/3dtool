@@ -422,6 +422,45 @@ describe("Phase 3 Schritt 2: Zwei Bauteile ausrichten mit Undo/Redo", () => {
     await benutzer.click(screen.getByTestId("wiederholen"));
     expect((screen.getByTestId("teil-z") as HTMLInputElement).value).toBe("10");
   });
+
+  it("zeigt die Zielposition vor dem Ausrichten und macht den Vorschlag in einem Schritt rückgängig", async () => {
+    const benutzer = userEvent.setup();
+    const t1: Eigenteil = {
+      ...neuesTeil([]),
+      name: "Basis",
+      x_mm: 0,
+      y_mm: 0,
+      hoehe_mm: 10,
+      formen: [{ typ: "rechteck", fid: "a1", x: 0, y: 0, b: 80, t: 40, h_mm: 10, loch: false }],
+    };
+    const t2: Eigenteil = {
+      ...neuesTeil([t1]),
+      name: "Deckel",
+      x_mm: 120,
+      y_mm: 50,
+      hoehe_mm: 6,
+      formen: [{ typ: "rechteck", fid: "a2", x: 0, y: 0, b: 40, t: 20, h_mm: 6, loch: false }],
+    };
+    render(<Huelle start={[t1, t2]} />);
+    const teilKnoepfe = Array.from(document.querySelectorAll(".teileliste > ul > li > .baum-zeile .baum-text"));
+    await benutzer.keyboard("{Control>}");
+    await benutzer.click(teilKnoepfe[1].closest("button")!);
+    await benutzer.keyboard("{/Control}");
+
+    expect(screen.getByTestId("ausrichten-vorschau").textContent).toContain("Zielposition X 85");
+    expect(screen.getByTestId("ausrichten-uebernehmen").textContent).toBe("Ausrichten");
+
+    await benutzer.clear(screen.getByTestId("ausrichten-abstand"));
+    expect(screen.getByTestId("ausrichten-vorschau").textContent).toContain("Zielposition X 80");
+    await benutzer.type(screen.getByTestId("ausrichten-abstand"), "5");
+    expect(screen.getByTestId("ausrichten-vorschau").textContent).toContain("Zielposition X 85");
+
+    await benutzer.click(screen.getByTestId("ausrichten-uebernehmen"));
+    await benutzer.click(teilKnoepfe[1].closest("button")!);
+    expect((screen.getByTestId("teil-x") as HTMLInputElement).value).toBe("85");
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    expect((screen.getByTestId("teil-x") as HTMLInputElement).value).toBe("120");
+  });
 });
 
 describe("Phase 4A: Direkte Maßeingabe im 3D-Modell", () => {

@@ -130,6 +130,11 @@ describe("Zeichnen", () => {
     expect(einrasten([29.2, 20.5], punkte, 2).punkt).toEqual([30, 20]);
     expect(einrasten([45, 10], punkte, 1).fangX).toBeUndefined();
     expect(fangpunkte([platte], 0)).toEqual([]);
+    // Genau zwischen zwei Linien: kein Sprung auf eine von beiden.
+    expect(einrasten([5, 0], [[0, 0], [10, 0]], 5).fangX).toBeUndefined();
+    // Gehaltene Linie bleibt, obwohl die andere 0,2 mm näher liegt (Bonus 0,7 mm bei Schwelle 2).
+    expect(einrasten([1.4, 0], [[0, 0], [3, 0]], 2).fangX).toBe(0);
+    expect(einrasten([1.4, 0], [[0, 0], [3, 0]], 2, { x: 3 }).fangX).toBe(3);
   });
 
   it("rastet beim Verschieben mit Kanten und Mitten ein", () => {

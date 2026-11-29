@@ -2,6 +2,8 @@
 
 import { drehungKopie, drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
 
+import { punktBox, quaderWeltEcken } from "./drehung";
+
 export type Punkt = [number, number];
 
 export type KantenArt = "keine" | "fase" | "rund";
@@ -602,6 +604,48 @@ export interface FangErgebnis {
   fangY?: number;
 }
 
+/** Gehaltene Fluchtlinie. Verhindert, dass der Fang zwischen zwei nahen Zielen springt. */
+export interface FangHalt {
+  x?: number;
+  y?: number;
+  /** Wie viel weiter eine gehaltene Linie reicht. Standard 1,35. */
+  faktor?: number;
+}
+
+function fangWerte(punkte: Punkt[], achse: 0 | 1): number[] {
+  const werte: number[] = [];
+  for (const p of punkte) {
+    const wert = p[achse];
+    if (!Number.isFinite(wert)) continue;
+    if (!werte.some((v) => Math.abs(v - wert) < 1e-4)) werte.push(wert);
+  }
+  return werte;
+}
+
+/**
+ * Wählt eine Fluchtlinie. Zwei verschieden weit entfernte Ziele mit gleichem Abstand
+ * gelten als mehrdeutig und werden nicht gefangen. Eine gehaltene Linie bleibt,
+ * bis ein anderes Ziel um den Hysterese-Bonus näher ist.
+ */
+function waehleFlucht(wert: number, ziele: number[], schwelle: number, gehalten?: number, faktor = 1.35): number | undefined {
+  if (!(schwelle >= 0) || !Number.isFinite(wert)) return undefined;
+  const bonus = schwelle * 0.35;
+  const liste: Array<{ z: number; score: number }> = [];
+  for (const z of ziele) {
+    const ist = gehalten !== undefined && Math.abs(z - gehalten) <= 1e-4;
+    const tol = ist ? schwelle * faktor : schwelle;
+    const dist = Math.abs(z - wert);
+    if (dist > tol + 1e-9) continue;
+    liste.push({ z, score: dist - (ist ? bonus : 0) });
+  }
+  if (!liste.length) return undefined;
+  liste.sort((a, b) => a.score - b.score || a.z - b.z);
+  const best = liste[0];
+  const konkurenz = liste.find((k) => Math.abs(k.z - best.z) > 1e-4 && k.score <= best.score + 1e-6);
+  if (konkurenz) return undefined;
+  return best.z;
+}
+
 /** Punkte einer Form, an denen andere einrasten: Ecken, Kantenmitten, Mitte, Vieleck-Ecken. */
 export function fangpunkteVon(form: Form): Punkt[] {
   const [x0, y0, x1, y1] = formBox(form);
@@ -627,13 +671,10 @@ export function fangpunkte(formen: Form[], ausser: number | null = null): Punkt[
 }
 
 /** Rastet einen Punkt je Achse an der nächsten Fluchtlinie der Fangpunkte ein (innerhalb der Schwelle). */
-export function einrasten(p: Punkt, punkte: Punkt[], schwelle: number): FangErgebnis {
-  let bestX: number | undefined;
-  let bestY: number | undefined;
-  for (const [fx, fy] of punkte) {
-    if (Math.abs(fx - p[0]) <= schwelle && (bestX === undefined || Math.abs(fx - p[0]) < Math.abs(bestX - p[0]))) bestX = fx;
-    if (Math.abs(fy - p[1]) <= schwelle && (bestY === undefined || Math.abs(fy - p[1]) < Math.abs(bestY - p[1]))) bestY = fy;
-  }
+export function einrasten(p: Punkt, punkte: Punkt[], schwelle: number, halt?: FangHalt): FangErgebnis {
+  const faktor = halt?.faktor ?? 1.35;
+  const bestX = waehleFlucht(p[0], fangWerte(punkte, 0), schwelle, halt?.x, faktor);
+  const bestY = waehleFlucht(p[1], fangWerte(punkte, 1), schwelle, halt?.y, faktor);
   return { punkt: [bestX ?? p[0], bestY ?? p[1]], fangX: bestX, fangY: bestY };
 }
 
@@ -641,23 +682,49 @@ export function einrasten(p: Punkt, punkte: Punkt[], schwelle: number): FangErge
  * Verschiebt eine Form um (dx, dy) und rastet dabei ihre Kanten und Mitte an Kanten und Mitten
  * der anderen Formen ein. Liefert die korrigierte Verschiebung.
  */
-export function verschiebenMitFang(form: Form, dx: number, dy: number, andere: Form[], schwelle: number): { dx: number; dy: number; fangX?: number; fangY?: number } {
+function waehleKantenpaar(
+  meine: number[],
+  ziele: number[],
+  schwelle: number,
+  gehalten?: number,
+  faktor = 1.35,
+): { delta: number; linie: number } | undefined {
+  const bonus = schwelle * 0.35;
+  const liste: Array<{ delta: number; linie: number; score: number }> = [];
+  for (const ziel of ziele) {
+    if (!Number.isFinite(ziel)) continue;
+    const ist = gehalten !== undefined && Math.abs(ziel - gehalten) <= 1e-4;
+    const tol = ist ? schwelle * faktor : schwelle;
+    for (const mein of meine) {
+      const delta = ziel - mein;
+      const dist = Math.abs(delta);
+      if (dist > tol + 1e-9) continue;
+      liste.push({ delta, linie: ziel, score: dist - (ist ? bonus : 0) });
+    }
+  }
+  if (!liste.length) return undefined;
+  liste.sort((a, b) => a.score - b.score || a.linie - b.linie || a.delta - b.delta);
+  const best = liste[0];
+  const konkurenz = liste.find((k) => Math.abs(k.delta - best.delta) > 1e-4 && k.score <= best.score + 1e-6);
+  if (konkurenz) return undefined;
+  return { delta: best.delta, linie: best.linie };
+}
+
+export function verschiebenMitFang(
+  form: Form,
+  dx: number,
+  dy: number,
+  andere: Form[],
+  schwelle: number,
+  halt?: FangHalt,
+): { dx: number; dy: number; fangX?: number; fangY?: number } {
   const [x0, y0, x1, y1] = formBox(form);
   const meineX = [x0 + dx, (x0 + x1) / 2 + dx, x1 + dx];
   const meineY = [y0 + dy, (y0 + y1) / 2 + dy, y1 + dy];
   const ziele = andere.flatMap(fangpunkteVon);
-  let besteX: { delta: number; linie: number } | undefined;
-  let besteY: { delta: number; linie: number } | undefined;
-  for (const [fx, fy] of ziele) {
-    for (const mx of meineX) {
-      const d = fx - mx;
-      if (Math.abs(d) <= schwelle && (!besteX || Math.abs(d) < Math.abs(besteX.delta))) besteX = { delta: d, linie: fx };
-    }
-    for (const my of meineY) {
-      const d = fy - my;
-      if (Math.abs(d) <= schwelle && (!besteY || Math.abs(d) < Math.abs(besteY.delta))) besteY = { delta: d, linie: fy };
-    }
-  }
+  const faktor = halt?.faktor ?? 1.35;
+  const besteX = waehleKantenpaar(meineX, fangWerte(ziele, 0), schwelle, halt?.x, faktor);
+  const besteY = waehleKantenpaar(meineY, fangWerte(ziele, 1), schwelle, halt?.y, faktor);
   return { dx: bereinigen(dx + (besteX?.delta ?? 0)), dy: bereinigen(dy + (besteY?.delta ?? 0)), fangX: besteX?.linie, fangY: besteY?.linie };
 }
 
@@ -816,7 +883,7 @@ export function teilVerschieben3D(teil: Eigenteil, dx: number, dy: number, dz: n
     ...teil,
     x_mm: bereinigen((teil.x_mm ?? 0) + dx),
     y_mm: bereinigen((teil.y_mm ?? 0) + dy),
-    z_mm: bereinigen(Math.max(0, (teil.z_mm ?? 0) + dz)),
+    z_mm: bereinigen((teil.z_mm ?? 0) + dz),
   };
 }
 
@@ -827,13 +894,91 @@ export type BauteilAusrichtung =
   | "vorne"
   | "hinten"
   | "mitte_y"
+  | "unten_z"
+  | "oben_z"
+  | "mitte_z"
   | "aufsetzen_z"
   | "abstand_x"
   | "abstand_y"
-  | "abstand_z";
+  | "abstand_z"
+  | "buendig";
+
+export type AusrichtAchse = "x" | "y" | "z";
+
+/**
+ * Verschiebung, die zwei Körper an der Achse mit dem größten Abstand bündig setzt.
+ * Positive Lücke: die Körper stehen auseinander und rücken auf `abstandMm` zusammen
+ * bzw. auseinander. Überlappende Achsen haben eine negative Lücke und verlieren
+ * gegen eine echte Lücke. Bei Gleichstand gewinnt die kleinere Verschiebung, dann X, Y, Z.
+ */
+export function buendigVerschiebung(
+  basis: [number, number, number, number, number, number],
+  ziel: [number, number, number, number, number, number],
+  abstandMm = 0,
+): { achse: AusrichtAchse; delta: [number, number, number]; spalt: number; mehrdeutig: boolean } | null {
+  if (![...basis, ...ziel, abstandMm].every(Number.isFinite)) return null;
+  const namen: AusrichtAchse[] = ["x", "y", "z"];
+  const kandidaten: Array<{ i: number; spalt: number; tr: number }> = [];
+  for (let i = 0; i < 3; i++) {
+    const b0 = basis[i];
+    const b1 = basis[i + 3];
+    const z0 = ziel[i];
+    const z1 = ziel[i + 3];
+    const lueckePositiv = z0 - b1;
+    const lueckeNegativ = b0 - z1;
+    const nachPlus = lueckePositiv >= lueckeNegativ;
+    kandidaten.push({
+      i,
+      spalt: nachPlus ? lueckePositiv : lueckeNegativ,
+      tr: nachPlus ? b1 + abstandMm - z0 : b0 - abstandMm - z1,
+    });
+  }
+  kandidaten.sort((a, b) => b.spalt - a.spalt || Math.abs(a.tr) - Math.abs(b.tr) || a.i - b.i);
+  const best = kandidaten[0];
+  const zweit = kandidaten[1];
+  const delta: [number, number, number] = [0, 0, 0];
+  delta[best.i] = best.tr;
+  const mehrdeutig = Math.abs(best.spalt - zweit.spalt) <= 0.05 && Math.abs(best.tr - zweit.tr) > 0.05 && best.i !== zweit.i;
+  return { achse: namen[best.i], delta, spalt: best.spalt, mehrdeutig };
+}
+
+/** Verschiebung von `ziel` relativ zu `basis` für eine Ausrichtung. Die Referenz bleibt unverändert. */
+export function ausrichtDelta(
+  basis: [number, number, number, number, number, number],
+  ziel: [number, number, number, number, number, number],
+  art: BauteilAusrichtung,
+  abstandMm = 0,
+): [number, number, number] {
+  const ab = Number.isFinite(abstandMm) ? abstandMm : 0;
+  let dx = 0;
+  let dy = 0;
+  let dz = 0;
+  if (art === "links") dx = basis[0] - ziel[0];
+  else if (art === "rechts") dx = basis[3] - ziel[3];
+  else if (art === "mitte_x") dx = (basis[0] + basis[3]) / 2 - (ziel[0] + ziel[3]) / 2;
+  else if (art === "vorne") dy = basis[1] - ziel[1];
+  else if (art === "hinten") dy = basis[4] - ziel[4];
+  else if (art === "mitte_y") dy = (basis[1] + basis[4]) / 2 - (ziel[1] + ziel[4]) / 2;
+  else if (art === "unten_z") dz = basis[2] - ziel[2];
+  else if (art === "oben_z") dz = basis[5] - ziel[5];
+  else if (art === "mitte_z") dz = (basis[2] + basis[5]) / 2 - (ziel[2] + ziel[5]) / 2;
+  else if (art === "aufsetzen_z") dz = basis[5] - ziel[2];
+  else if (art === "abstand_x") dx = basis[3] + ab - ziel[0];
+  else if (art === "abstand_y") dy = basis[4] + ab - ziel[1];
+  else if (art === "abstand_z") dz = basis[5] + ab - ziel[2];
+  else if (art === "buendig") {
+    const v = buendigVerschiebung(basis, ziel, ab);
+    if (v) [dx, dy, dz] = v.delta;
+  }
+  return [dx, dy, dz];
+}
 
 /** Berechnet die Welt-Bounding-Box [minX, minY, minZ, maxX, maxY, maxZ] eines Bauteils inklusive Drehung und Position. */
 export function teilWeltBox(teil: Eigenteil): [number, number, number, number, number, number] | null {
+  if (hatDrehung(teil.dreh3d) || teil.formen.some((f) => hatDrehung(f.dreh3d))) {
+    const ecken = quaderWeltEcken(teil);
+    if (ecken) return punktBox(ecken);
+  }
   const mb = meshStlBox(teil);
   let x0: number;
   let y0: number;
@@ -951,26 +1096,8 @@ export function bauteileAusrichten(basis: Eigenteil, ziel: Eigenteil, art: Baute
   const b = teilWeltBox(basis);
   const z = teilWeltBox(ziel);
   if (!b || !z) return ziel;
-  const ab = Number.isFinite(abstandMm) ? abstandMm : 0;
-  let dx = 0;
-  let dy = 0;
-  let dz = 0;
-  if (art === "links") dx = b[0] - z[0];
-  else if (art === "rechts") dx = b[3] - z[3];
-  else if (art === "mitte_x") dx = (b[0] + b[3]) / 2 - (z[0] + z[3]) / 2;
-  else if (art === "vorne") dy = b[1] - z[1];
-  else if (art === "hinten") dy = b[4] - z[4];
-  else if (art === "mitte_y") dy = (b[1] + b[4]) / 2 - (z[1] + z[4]) / 2;
-  else if (art === "aufsetzen_z") dz = b[5] - z[2];
-  else if (art === "abstand_x") dx = b[3] + ab - z[0];
-  else if (art === "abstand_y") dy = b[4] + ab - z[1];
-  else if (art === "abstand_z") dz = b[5] + ab - z[2];
-  return {
-    ...ziel,
-    x_mm: bereinigen((ziel.x_mm ?? 0) + dx),
-    y_mm: bereinigen((ziel.y_mm ?? 0) + dy),
-    z_mm: bereinigen(Math.max(0, (ziel.z_mm ?? 0) + dz)),
-  };
+  const [dx, dy, dz] = ausrichtDelta(b, z, art, abstandMm);
+  return teilVerschieben3D(ziel, dx, dy, dz);
 }
 
 export type BoolKombinierErgebnis =

@@ -8,3 +8,5 @@
 - Erfolgreiche Entwicklungsstände immer auf GitHub sichern (Feature-Branch pushen). Kein Merge in `main`, kein Release ohne Freigabe.
 - Versionsnummer, Branch und Commit bei jedem Build dokumentieren; Installer über GitHub Actions bauen und die Artefakte nennen.
 - Keine ausschließlich lokal verfügbaren Entwicklungsstände als einzige Quelle behalten.
+
+- Integrationskandidat 0.9.3-beta.1 ist `integration/0.9.3-beta`, von Rotation `2c6ceb5`. Vor Feature-Arbeit den verifizierten Head in Draft-PR und CI prüfen. Die Freigabe setzt den manuellen Test und den Abgleich mit dem lokalen `edfea08` voraus.

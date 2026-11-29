@@ -524,6 +524,13 @@ def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     return shape
 
 
+def _form_schneiden(shape, werkzeug, ist_text: bool):
+    ergebnis = shape.cut(werkzeug)
+    if ist_text and shape.Volume - ergebnis.Volume <= 1e-5:
+        raise ValueError("Text-Gravur berührt die Bauteiloberfläche nicht (Position oder Z-Höhe prüfen).")
+    return ergebnis
+
+
 def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: float, chronologisch: bool, plus_start=None):
     """Wertet eine Formenliste entweder im Altprojekt-Modus (erst Vereinigen, dann Abziehen) oder chronologisch aus."""
     plus = plus_start
@@ -541,7 +548,8 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
                 if standard and schraege:
                     schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-                minus.extend(_form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app()))
+                werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
+                minus.extend((wk, form.get("typ") == "text") for wk in werkzeuge)
             elif op == "schnittmenge":
                 z0 = float(form.get("z_mm") or 0.0)
                 if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -561,8 +569,8 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             return None
         for s in schnitt:
             plus = plus.common(s)
-        for loch in minus:
-            plus = plus.cut(loch)
+        for loch, ist_text in minus:
+            plus = _form_schneiden(plus, loch, ist_text)
         return plus
 
     nachlauf_minus = []
@@ -580,10 +588,10 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
             werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
             if plus is None:
-                nachlauf_minus.extend(werkzeuge)
+                nachlauf_minus.extend((wk, form.get("typ") == "text") for wk in werkzeuge)
             else:
                 for wk in werkzeuge:
-                    plus = plus.cut(wk)
+                    plus = _form_schneiden(plus, wk, form.get("typ") == "text")
         elif op == "schnittmenge":
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -608,8 +616,8 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                     plus = plus.common(s)
                 nachlauf_schnitt.clear()
             if nachlauf_minus:
-                for loch in nachlauf_minus:
-                    plus = plus.cut(loch)
+                for loch, ist_text in nachlauf_minus:
+                    plus = _form_schneiden(plus, loch, ist_text)
                 nachlauf_minus.clear()
     return plus
 

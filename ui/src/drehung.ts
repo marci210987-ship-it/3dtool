@@ -216,6 +216,40 @@ export function teilBox(teil: Eigenteil): Box3 | null {
   return vereinigung(boxen);
 }
 
+/** Welt-Ecken eines einfachen Quaders nach den Transformationen des Workers.
+ * Wie in FreeCAD wird der tiefste Punkt vor der globalen Positionierung auf Z=0 gelegt.
+ */
+export function quaderWeltEcken(teil: Eigenteil): Vek[] | null {
+  const [form] = teil.formen;
+  if (teil.formen.length !== 1 || !form || form.typ !== "rechteck" || form.loch || form.aktiv === false ||
+      form.radius || form.keil_mm || form.kante_mm || teil.mesh_stl || teil.profil?.length) return null;
+  const h = formHuelle(form, teil.hoehe_mm);
+  const lokal = h.punkte.map((p) => punktDrehen(form.dreh3d, p, boxMitte(h.box)));
+  const lokalBox = punktBox(lokal);
+  if (!lokalBox) return null;
+  const gedreht = lokal.map((p) => punktDrehen(teil.dreh3d, p, boxMitte(lokalBox)));
+  const box = punktBox(gedreht);
+  if (!box) return null;
+  const gd = teil.drehung ?? 0;
+  const rot = umPunkt(drehungEuler(0, 0, gd), boxMitte(box));
+  return [0, 2, 4, 6, 1, 3, 5, 7].map((i) => gedreht[i]).map((p) => {
+    const q = matrixVek(rot.rot, p);
+    return [q[0] + rot.t[0] + (teil.x_mm ?? 0), q[1] + rot.t[1] + (teil.y_mm ?? 0), q[2] - box[2] + (teil.z_mm ?? 0)];
+  });
+}
+
+export function punktBox(punkte: readonly Vek[]): Box3 | null {
+  if (!punkte.length) return null;
+  const box: Box3 = [...punkte[0], ...punkte[0]];
+  for (const p of punkte) {
+    for (let i = 0; i < 3; i++) {
+      box[i] = Math.min(box[i], p[i]);
+      box[i + 3] = Math.max(box[i + 3], p[i]);
+    }
+  }
+  return box;
+}
+
 /**
  * Außenmaß (Breite, Tiefe, Höhe) des Teils nach allen 3D-Drehungen der Formen und des Teils. Höhe = Abstand vom tiefsten zum
  * höchsten Punkt (die Drucklage legt den tiefsten Punkt auf z = 0). Ohne Drehung null; dann gelten die gezeichneten Maße.
