@@ -6,6 +6,7 @@ export type KantenArt = "keine" | "fase" | "rund";
 
 /** Optionen, die jede Form haben kann. */
 export interface FormOptionen {
+  rotationen3d?: import("./rotation3d").Rotation3D[];
   fid?: string;
   z_mm?: number;
   h_mm?: number;
@@ -50,6 +51,7 @@ export interface Seitenloch {
 }
 
 export interface Eigenteil {
+  rotationen3d?: import("./rotation3d").Rotation3D[];
   bedingungen?: import("./bedingungen").Bedingung[];
   id: string;
   name: string;
@@ -283,6 +285,7 @@ export function polygonAus(punkte: Punkt[], loch: boolean): Form | null {
 export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
   return {
     bedingungen: (roh.bedingungen as import("./bedingungen").Bedingung[]) || [],
+    rotationen3d: structuredClone((roh.rotationen3d as import("./rotation3d").Rotation3D[]) || []),
     id: String(roh.id),
     name: String(roh.name || roh.id),
     hoehe_mm: Number(roh.hoehe_mm ?? 10),
@@ -394,6 +397,19 @@ const bohrung = (x: number, y: number, r: number, extra: Partial<Extract<Form, {
 
 /** Startpunkte zum Weiterbearbeiten; alle Maße in mm. */
 export const VORLAGEN: Vorlage[] = [
+  {
+    id: "handyhalter20",
+    name: "Handyhalter · Rückenlehne 20°",
+    text: "Grundplatte 70 × 60 × 6 mm, Rückenlehne um die untere Kante geneigt und vereinigt",
+    erzeuge: () => ({
+      name: "Handyhalter mit 20°-Rückenlehne",
+      hoehe_mm: 90,
+      formen: [
+        rechteck(0, 0, 70, 60, { h_mm: 6 }),
+        rechteck(0, 45, 70, 6, { z_mm: 4, h_mm: 90, rotationen3d: [{ id: "rueckenlehne-20", winkel: [20, 0, 0], punkt: [35, 45, 4], drehpunkt: "kante", kante: { von: [0, 45, 4], bis: [70, 45, 4] } }] }),
+      ],
+    }),
+  },
   {
     id: "platte",
     name: "Platte mit Bohrungen",

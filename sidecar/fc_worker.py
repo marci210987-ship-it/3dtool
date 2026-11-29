@@ -415,7 +415,10 @@ def _form_koerper(form: dict, z0: float, h0: float, schraege: float):
 
 def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     """Fase oder Rundung am Oberrand einzelner Formen (Material) bzw. am Lochrand (Löcher)."""
+    import FreeCAD as App
     for index, form in enumerate(formen, 1):
+        from sidecar.rotation3d import matrix, invers
+        lokal = App.Matrix(*invers(matrix(form.get("rotationen3d") or []))) if form.get("rotationen3d") else None
         art = {"fase": 1, "rund": 2}.get(form.get("kante_art") or "keine", 0)
         mm = float(form.get("kante_mm") or 0.0)
         if not art or mm <= 1e-9:
@@ -431,10 +434,13 @@ def _form_kanten(shape, formen: list, hoehe: float, boden: float):
             z_min = z_max = z0 + h0
         kandidaten = []
         for e in shape.Edges:
-            bb = e.BoundBox
+            probe = e.copy() if lokal is not None else e
+            if lokal is not None:
+                probe.transformShape(lokal)
+            bb = probe.BoundBox
             if bb.ZLength > 1e-5 or bb.ZMin < z_min - 1e-5 or bb.ZMax > z_max + 1e-5:
                 continue
-            mitte = e.valueAt((e.FirstParameter + e.LastParameter) / 2.0)
+            mitte = probe.valueAt((probe.FirstParameter + probe.LastParameter) / 2.0)
             if _kontur_abstand(form, mitte.x, mitte.y) < 0.02:
                 kandidaten.append((bb.ZMin, e))
         if not kandidaten:
@@ -456,6 +462,7 @@ def _eigen_shape(params: dict):
     import FreeCAD as App
     import Part
 
+    from sidecar.rotation3d import shape_drehen
     hoehe = float(params["Hoehe"])
     boden = float(params.get("Boden") or 0.0)
     # Oberkante des Materials wie eigenteil_hoehe: die Standardhöhe zählt nur, wenn nichts anderes Material hinzufügt
@@ -482,12 +489,12 @@ def _eigen_shape(params: dict):
             if standard and schraege:
                 # Die Aufweitung gilt bis zur Oberkante; das Werkzeug ragt 1 mm darüber hinaus
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-            minus.append(_form_koerper(form, z0, h0, schraege))
-            minus.extend(_senk_werkzeuge(form, hoehe_gesamt))
+            minus.append(shape_drehen(_form_koerper(form, z0, h0, schraege), form.get("rotationen3d") or []))
+            minus.extend(shape_drehen(w, form.get("rotationen3d") or []) for w in _senk_werkzeuge(form, hoehe_gesamt))
         else:
             z0 = float(form.get("z_mm") or 0.0)
             h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
-            koerper = _form_koerper(form, z0, h0, schraege)
+            koerper = shape_drehen(_form_koerper(form, z0, h0, schraege), form.get("rotationen3d") or [])
             plus = koerper if plus is None else plus.fuse(koerper)
     if plus is None:
         raise ValueError("Keine Form, die Material hinzufügt.")
@@ -502,10 +509,10 @@ def _eigen_shape(params: dict):
         plus = plus.cut(_seitenloch_werkzeug(seitenloch, box))
     if params.get("Seitenloecher"):
         plus = plus.removeSplitter()
-    return plus
+    return shape_drehen(plus, params.get("Rotationen3D") or [])
 
 
-def _shapes_fuer(teil: dict):
+def _basis_shapes_fuer(teil: dict):
     import FreeCAD as App
     rolle = teil["rolle"]
     params = teil["params"]
@@ -531,7 +538,8 @@ def _shapes_fuer(teil: dict):
 
         return {"Rastclip": _drucklage(make_rastclip_shape(params), App)}, {"zentriert": False}
     if rolle == "eigen":
-        return {"Eigenteil": _drucklage(_eigen_shape(params), App)}, {"zentriert": False}
+        shape = _eigen_shape(params)
+        return {"Eigenteil": shape if params.get("_Modellkoordinaten") else _drucklage(shape, App)}, {"zentriert": False}
     if rolle == "ersatzteil":
         from sidecar.ersatzteil_geom import baue_ersatzteil
 
@@ -567,6 +575,20 @@ def _shapes_fuer(teil: dict):
             )
         return ausgabe, meta
     raise ValueError("Unbekannte Rolle %s" % rolle)
+
+
+def _shapes_fuer(teil: dict):
+    import FreeCAD as App
+    from sidecar.rotation3d import shape_drehen
+    shapes, meta = _basis_shapes_fuer(teil)
+    alle = teil["params"].get("_KoerperRotationen3D") or []
+    einzelne = teil["params"].get("_EinzelKoerperRotationen3D") or {}
+    for name, shape in list(shapes.items()):
+        r = alle + (einzelne.get(name) or [])
+        if r:
+            shape = shape_drehen(shape, r)
+            shapes[name] = shape if teil["params"].get("_Modellkoordinaten") else _drucklage(shape, App)
+    return shapes, meta
 
 
 def _passt_soll(ist, soll, tol=0.6) -> str:
@@ -628,10 +650,12 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
             hinweise.extend("%s: %s" % (teil.get("name") or datei_id, h) for h in druckhinweise(shape))
         params = dict(teil["params"])
         formen_text = ""
+        for key in [k for k in params if k.startswith("_")]:
+            formen_text += "\n%s: %s" % (key, json.dumps(params.pop(key), ensure_ascii=False))
         if teil["rolle"] == "eigen":
             # Das Tabellenblatt kennt nur Zahlen; die Formen stehen im Lesen-Text.
-            formen_text = "\nFormen (mm, Draufsicht): " + json.dumps(params.pop("Formen", []), ensure_ascii=False)
-            for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("Profil", "Drehprofil (Radius, Höhe)")):
+            formen_text += "\nFormen (mm, Draufsicht): " + json.dumps(params.pop("Formen", []), ensure_ascii=False)
+            for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("Profil", "Drehprofil (Radius, Höhe)"), ("Rotationen3D", "3D-Rotationen (X/Y/Z in Grad, Modellkoordinaten)")):
                 eintrag = params.pop(schluessel, None)
                 if eintrag:
                     formen_text += "\n%s: %s" % (titel, json.dumps(eintrag, ensure_ascii=False))
@@ -639,7 +663,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
             texte = {k: v for k, v in params.items() if not isinstance(v, (int, float))}
             for key in texte:
                 params.pop(key)
-            formen_text = "\n" + "\n".join("%s: %s" % (k, v) for k, v in texte.items())
+            formen_text += "\n" + "\n".join("%s: %s" % (k, v) for k, v in texte.items())
         bemerkung = (
             "Hausraster 0.2-qs1, erzeugt von CAD Studio.\n"
             "Teil %s – %s.\n"
@@ -769,6 +793,33 @@ def pruefe_dateien(payload: dict) -> dict:
     return {"ok": ok, "dateien": bericht}
 
 
+def _vorschau_formen(teil):
+    from sidecar.rotation3d import shape_drehen
+    params = teil["params"]
+    hoehe, boden = float(params["Hoehe"]), float(params.get("Boden") or 0)
+    shapes = {}
+    for index, f in enumerate(params["Formen"]):
+        z = float(f.get("z_mm") if f.get("z_mm") is not None else (boden if f.get("loch") else 0))
+        h = float(f.get("h_mm") if f.get("h_mm") is not None else hoehe - z + (1 if f.get("loch") else 0))
+        shape = _form_koerper(f, z, h, float(f.get("schraege_mm") or 0))
+        if not f.get("loch"):
+            shape = _form_kanten(shape, [dict(f, rotationen3d=[])], hoehe, boden)
+        shape = shape_drehen(shape, f.get("rotationen3d") or [])
+        shapes[str(index)] = shape
+    return shapes
+
+
+def _vorschau_kanten(shape):
+    kanten = []
+    for index, edge in enumerate(shape.Edges):
+        start, ende = edge.FirstParameter, edge.LastParameter
+        samples = [edge.valueAt(start + (ende - start) * i / 12) for i in range(13)]
+        mitte = edge.valueAt((start + ende) / 2)
+        def xyz(v): return [round(v.x, 6), round(v.y, 6), round(v.z, 6)]
+        kanten.append({"id": index, "von": xyz(samples[0]), "bis": xyz(samples[-1]), "mitte": xyz(mitte), "punkte": [xyz(v) for v in samples]})
+    return kanten
+
+
 def vorschau_netze(anfrage: dict) -> dict:
     """Dreiecksnetze der Körper für die 3D-Ansicht (Koordinaten wie gezeichnet, z nach oben)."""
     from sidecar.druckpruefung_geom import druckhinweise
@@ -777,13 +828,18 @@ def vorschau_netze(anfrage: dict) -> dict:
     netze = []
     hinweise: list[str] = []
     for teil in anfrage.get("teile") or []:
-        shapes, _meta = _shapes_fuer(teil)
+        einzel = bool(teil["params"].get("_Einzelformen")) and teil["rolle"] == "eigen"
+        shapes = _vorschau_formen(teil) if einzel else _shapes_fuer(teil)[0]
         for name, shape in shapes.items():
             punkte, dreiecke = shape.tessellate(toleranz)
             bb = _genaue_bbox(shape)
             netze.append(
                 {
                     "teil": teil.get("id"),
+                    "schluessel": "%s:form:%s" % (teil["id"], name) if einzel else ("%s::%s" % (teil["id"], name) if len(shapes) > 1 else teil["id"]),
+                    "form_index": int(name) if einzel else None,
+                    "loch": bool(teil["params"]["Formen"][int(name)].get("loch")) if einzel else False,
+                    "kanten": _vorschau_kanten(shape),
                     "name": "%s%s" % (teil.get("name") or teil.get("id"), "" if len(shapes) == 1 else " (%s)" % name),
                     "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
                     "dreiecke": [i for d in dreiecke for i in d],

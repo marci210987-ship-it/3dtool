@@ -107,6 +107,12 @@ Der Workflow `.github/workflows/windows.yml` führt in GitHub Actions auf `windo
 
 Der Prüfbericht steht in [TESTBERICHT.md](TESTBERICHT.md).
 
+## 3D-Rotation ab 0.7.0
+
+Körper und Mehrfachauswahlen lassen sich mit exakten Gradwinkeln oder dem 3D-Gizmo um X/Y/Z drehen. Drehschritte sind bearbeitbar, rückgängig machbar und Teil der gespeicherten Geometrie. Die Vorlage „Handyhalter – Rückenlehne 20°“ zeigt die Drehung um die untere Kante mit anschließender Vereinigung. [Bedienung und Architektur](docs/ROTATION.md).
+
+Für den noch nicht integrierten Stand 0.7.0 erstellt der Windows-Workflow Setup und MSI als Actions-Artefakte. Die folgenden Release-Links bezeichnen weiterhin die zuletzt veröffentlichte Version 0.6.0.
+
 ## Installer herunterladen
 
 Die Installer liegen auf der [Releases-Seite](https://github.com/marci210987-ship-it/3dtool/releases) und laufen nicht ab.

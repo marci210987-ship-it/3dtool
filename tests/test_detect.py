@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +43,10 @@ class DetectTest(unittest.TestCase):
                 pfade = candidate_paths(user_path=str(exe), extra_roots=[basis])
                 self.assertEqual(pfade[0], exe)
                 self.assertIn(exe, pfade)
-                info = detect(user_path=str(basis / "fehlt.exe"), extra_roots=[basis], probe=False)
+                # Der Test prüft den nachgebauten Installationsordner, nicht eine
+                # zufällig auf dem Testrechner im PATH vorhandene FreeCAD-Version.
+                with patch("sidecar.detect_freecad.shutil.which", return_value=None), patch.dict(os.environ, {"FREECAD_ROOT": ""}):
+                    info = detect(user_path=str(basis / "fehlt.exe"), extra_roots=[basis], probe=False)
             finally:
                 if alt:
                     os.environ["FREECADCMD"] = alt

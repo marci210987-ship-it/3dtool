@@ -1,3 +1,5 @@
+Aktuelle Erweiterung 0.7.0: [Testbericht 3D-Rotation](docs/TESTBERICHT_ROTATION.md) (29.11.2026). Der folgende Bericht dokumentiert die frühere Phase B.
+
 # Testbericht CAD Studio, Phase B
 
 **Datum:** 13. November 2026, Europe/Berlin  

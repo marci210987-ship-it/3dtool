@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BedingungenPanel, bedingungenAnwenden, bedingungenBereinigen } from "./bedingungen";
-import { Ansicht3D } from "./ansicht3d";
+import { RotationEditor } from "./rotation-editor";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
@@ -568,7 +568,7 @@ export function Zeichnen({
             <button
               type="button"
               onClick={() => {
-                const kopie = { ...neuesTeil(teile), name: `${teil.name} (Kopie)`, hoehe_mm: teil.hoehe_mm, boden_mm: teil.boden_mm, anzahl: teil.anzahl, formen: teil.formen.map((f) => ({ ...f })) as Form[], seitenloecher: (teil.seitenloecher ?? []).map((l) => ({ ...l })), profil: (teil.profil ?? []).map((p) => [...p] as Punkt), dreh_x_mm: teil.dreh_x_mm ?? 0, dreh_y_mm: teil.dreh_y_mm ?? 0 };
+                const kopie = { ...structuredClone(teil), id: neuesTeil(teile).id, name: `${teil.name} (Kopie)`, platziert: false };
                 onChange([...teile, kopie]);
                 setAktivId(kopie.id);
               }}
@@ -829,7 +829,7 @@ export function Zeichnen({
               {entwurf?.typ === "langloch" && ` · Länge ${Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm (Mitte zu Mitte), Breite ${langlochBreite} mm`}
               {entwurf?.typ === "kreis" && ` · Ø ${(2 * Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1])).toFixed(1)} mm`}
             </p>
-            <Ansicht3D projekt={{ eigene: [teil] }} teilIds={[teil.id]} freecadPfad={freecadPfad} titel="3D-Ansicht dieses Teils" />
+            <RotationEditor key={teil.id} teile={teile} aktiv={teil.id} formAuswahl={auswahl !== null ? [auswahl] : gruppe} onChange={onChange} freecadPfad={freecadPfad} onUndo={rueckgaengig} onRedo={wiederholen} kannUndo={vergangen.current.length > 0} kannRedo={zukunft.current.length > 0} />
           </div>
 
           <div className="eigenschaften">

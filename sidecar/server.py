@@ -344,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
             if cmd == "vorschau":
                 from sidecar.engine import vorschau_bauen
 
-                antwort = vorschau_bauen(anfrage.get("projekt") or {}, anfrage.get("teil_ids") or None, anfrage.get("freecad_pfad") or None, anfrage.get("modus") or None, str(anfrage.get("kanal") or "")[:80], int(anfrage.get("folge") or 0))
+                antwort = vorschau_bauen(anfrage.get("projekt") or {}, anfrage.get("teil_ids") or None, anfrage.get("freecad_pfad") or None, anfrage.get("modus") or None, str(anfrage.get("kanal") or "")[:80], int(anfrage.get("folge") or 0), bool(anfrage.get("einzelformen")), bool(anfrage.get("modellkoordinaten")))
                 _json(self, 200, {"ok": antwort["ok"], "fehler": "; ".join(antwort.get("fehler") or []), "result": antwort})
                 return
             if cmd == "save":

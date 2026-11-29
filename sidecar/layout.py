@@ -117,6 +117,7 @@ class Projekt:
     nur_kabel: bool = False  # nur Kabelmanagement, ohne Schublade
     gehaeuse: dict = field(default_factory=dict)
     nur_gehaeuse: bool = False  # nur das Elektronikgehäuse, ohne Schublade
+    koerperrotationen: dict = field(default_factory=dict)
     notiz: str = ""
 
     def to_dict(self) -> dict:
@@ -134,6 +135,7 @@ class Projekt:
             "nur_kabel": bool(self.nur_kabel),
             "gehaeuse": dict(self.gehaeuse),
             "nur_gehaeuse": bool(self.nur_gehaeuse),
+            "koerperrotationen": self.koerperrotationen,
             "notiz": self.notiz,
         }
 
@@ -155,6 +157,7 @@ class Projekt:
             nur_kabel=bool(data.get("nur_kabel", False)),
             gehaeuse=dict(data.get("gehaeuse") or {}),
             nur_gehaeuse=bool(data.get("nur_gehaeuse", False)),
+            koerperrotationen=dict(data.get("koerperrotationen") or {}),
             notiz=data.get("notiz") or "",
         )
 
@@ -718,7 +721,7 @@ def _eigen_lage(eigen: Eigenteil, projekt: Projekt) -> dict | None:
     }
 
 
-def auftrag_bauen(projekt: Projekt) -> dict:
+def _auftrag_bauen(projekt: Projekt) -> dict:
     """Beschreibt alle Körper, ohne sie zu erzeugen."""
     if projekt.nur_gehaeuse:
         ansicht = _gehaeuse_ansicht(projekt.gehaeuse)
@@ -1004,6 +1007,23 @@ def auftrag_bauen(projekt: Projekt) -> dict:
         if soll and (soll[0] > BAURAUM_X + 1e-6 or soll[1] > BAURAUM_Y + 1e-6 or soll[2] > BAURAUM_Z + 1e-6):
             teil["passt_in_bauraum"] = False
     return {"ok": True, "fehler": [], "ansicht": ansicht, "teile": teile}
+
+
+def auftrag_bauen(projekt: Projekt) -> dict:
+    from sidecar.rotation3d import pruefe
+    auftrag = _auftrag_bauen(projekt)
+    for key, rotationen in projekt.koerperrotationen.items():
+        fehler = pruefe(rotationen)
+        if fehler:
+            return {"ok": False, "fehler": ["%s: %s" % (key, f) for f in fehler], "ansicht": auftrag.get("ansicht") or {}, "teile": []}
+    for teil in auftrag.get("teile") or []:
+        direkt = projekt.koerperrotationen.get(teil["id"]) or []
+        formen = {key.split("::", 1)[1]: r for key, r in projekt.koerperrotationen.items() if key.startswith(teil["id"] + "::") and r}
+        if direkt or formen:
+            teil["params"]["_KoerperRotationen3D"] = direkt
+            teil["params"]["_EinzelKoerperRotationen3D"] = formen
+            teil["soll_mm"] = None
+    return auftrag
 
 
 def projekt_speichern(projekt: Projekt, pfad: Path) -> None:
