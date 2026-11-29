@@ -28,8 +28,7 @@ export function GrundkoerperLeiste({
   const [yPos, setYPos] = useState("0");
   const [zStart, setZStart] = useState("0");
   const [aufOberseite, setAufOberseite] = useState(false);
-  // Vorgabe: Quader und Zylinder entstehen wie bisher frei bei (X/Y) = 0; Bohrungen mittig. Die Platzierung bleibt wählbar.
-  const [lage, setLage] = useState<"mittig" | "rand" | "ursprung">("ursprung");
+  const [lage, setLage] = useState<"mittig" | "rand" | "ursprung">("mittig");
   const [seiteX, setSeiteX] = useState<RandSeiteX>("links");
   const [abstandX, setAbstandX] = useState("10");
   const [seiteY, setSeiteY] = useState<RandSeiteY>("unten");
@@ -52,15 +51,8 @@ export function GrundkoerperLeiste({
     setZStart("0");
     setAufOberseite(false);
     setOp("vereinigen");
-    setLage(art === "bohrung" ? "mittig" : "ursprung");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setLage("mittig");
   }, [teil.id]);
-
-  // Beim Wechsel der Art die passende Vorgabe setzen (Bohrung mittig, Körper frei bei 0/0)
-  useEffect(() => {
-    if (art === "bohrung") setLage("mittig");
-    else if (art === "platte" || art === "zylinder") setLage("ursprung");
-  }, [art]);
 
   useEffect(() => {
     if (!bezug) {
