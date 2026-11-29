@@ -17,7 +17,7 @@ Anlass: Eine Rotationsfunktion wurde auf `main` (0.6.0) entwickelt, obwohl die E
 ## Aktuelle Basis
 
 - Freigegebene Linie: 0.9.x. Basis für 0.9.2-beta.1: Branch `fix/0.9-beta-release-blockers` (Commit `8689491`, Version 0.9.0).
-- Aktueller Entwicklungsbranch: `feature/rotation-0.9.2-beta` (Version 0.9.2-beta.1, enthält die 3D-Drehung und zwei gezielt übernommene Fehlerkorrekturen aus `fix/usb-organizer-ux-and-stability`; deren Quader-Ausschnitt-Feature samt Folgecommits ist nicht übernommen, siehe CHANGELOG).
+- Aktueller Entwicklungsbranch: `feature/rotation-0.9.2-beta` (Version 0.9.2-beta.1, enthält die 3D-Drehung und eine gezielt übernommene Fehlerkorrektur (Verrundung) aus `fix/usb-organizer-ux-and-stability`; deren Text-/Quader-Änderungen samt Folgecommits sind nicht übernommen, siehe CHANGELOG).
 - Bekannt fehlend: lokaler Stand 0.9.1 (Commit `edfea08`) des Nutzers, nicht auf GitHub; wird separat integriert.
 - `main` steht noch bei 0.6.0 und ist nicht die Entwicklungsbasis.
 
