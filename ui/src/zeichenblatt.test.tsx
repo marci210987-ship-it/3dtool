@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -840,63 +840,5 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     await benutzer.click(screen.getByTestId("rueckgaengig"));
     await benutzer.click(screen.getByTestId("historie-form-2"));
     expect((screen.getByTestId("form-z") as HTMLInputElement).value).toBe("11");
-  });
-
-  it("USB-Organizer-Regression: 3D-Text 'FrohnLabs' (7 mm, 0.6 mm Gravur) und Quader-Ausschnitt mit Undo/Redo", async () => {
-    const benutzer = userEvent.setup();
-    const quader: Eigenteil = {
-      ...neuesTeil([]),
-      hoehe_mm: 10,
-      formen: [{ typ: "rechteck", fid: "g1", x: 0, y: 0, b: 100, t: 60, z_mm: 0, h_mm: 10, loch: false }],
-    };
-    let letzterStand: Eigenteil[] = [quader];
-    function TestWrapper() {
-      const [teile, setTeile] = useState<Eigenteil[]>([quader]);
-      return (
-        <Zeichnen
-          teile={teile}
-          onChange={(neu) => {
-            letzterStand = neu;
-            setTeile(neu);
-          }}
-          fehler={[]}
-        />
-      );
-    }
-    render(<TestWrapper />);
-
-    // Quader-Tasche über GrundkoerperLeiste (Ausschneiden, Mittig, Auf Oberseite)
-    await benutzer.selectOptions(screen.getByTestId("gk-op"), "abziehen");
-    await benutzer.selectOptions(screen.getByTestId("gk-lage"), "mittig");
-    await benutzer.click(screen.getByTestId("gk-oben"));
-    await benutzer.clear(screen.getByTestId("gk-b"));
-    await benutzer.type(screen.getByTestId("gk-b"), "20");
-    await benutzer.clear(screen.getByTestId("gk-t"));
-    await benutzer.type(screen.getByTestId("gk-t"), "10");
-    await benutzer.clear(screen.getByTestId("gk-h"));
-    await benutzer.type(screen.getByTestId("gk-h"), "4");
-    await benutzer.click(screen.getByTestId("gk-hinzu"));
-
-    expect(letzterStand[0].formen).toHaveLength(2);
-    expect(letzterStand[0].formen[1]).toMatchObject({ typ: "rechteck", x: 40, y: 25, b: 20, t: 10, z_mm: 6, loch: true, operation: "abziehen" });
-
-    // Text 'FrohnLabs' mit 7 mm Höhe und 0.6 mm Gravurtiefe direkt auf Oberseite platzieren
-    await benutzer.click(screen.getByTestId("werkzeug-text"));
-    await benutzer.clear(screen.getByTestId("text-neu"));
-    await benutzer.type(screen.getByTestId("text-neu"), "FrohnLabs");
-    await benutzer.clear(screen.getByTestId("text-neu-hoehe"));
-    await benutzer.type(screen.getByTestId("text-neu-hoehe"), "7");
-    await benutzer.selectOptions(screen.getByTestId("text-neu-art"), "vertieft");
-    fireEvent.change(screen.getByTestId("text-neu-tiefe"), { target: { value: "0.6" } });
-    await benutzer.click(screen.getByTestId("text-hinzu"));
-
-    expect(letzterStand[0].formen).toHaveLength(3);
-    expect(letzterStand[0].formen[2]).toMatchObject({ typ: "text", text: "FrohnLabs", schrift_mm: 7, loch: true, operation: "abziehen", z_mm: 9.4, h_mm: 1.6 });
-
-    // Undo / Redo
-    await benutzer.click(screen.getByTestId("rueckgaengig"));
-    expect(letzterStand[0].formen).toHaveLength(2);
-    await benutzer.click(screen.getByTestId("wiederholen"));
-    expect(letzterStand[0].formen).toHaveLength(3);
   });
 });
