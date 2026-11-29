@@ -96,95 +96,17 @@ export function SenkPanel({ form, onChange }: { form: KreisForm; onChange: (patc
 }
 
 /** Text: Inhalt und Schrifthöhe. Die Schrift ist eine 5×7-Pixelschrift (ein Pixel = Schrifthöhe / 7). */
-export function TextPanel({
-  form,
-  teilBox = null,
-  teilHoehe = 10,
-  onChange,
-}: {
-  form: TextForm;
-  teilBox?: [number, number, number, number] | null;
-  teilHoehe?: number;
-  onChange: (patch: Record<string, number | string | boolean | undefined>) => void;
-}) {
+export function TextPanel({ form, onChange }: { form: TextForm; onChange: (patch: Record<string, number | string | undefined>) => void }) {
   const { b, t } = textMasse(form.text, form.schrift_mm);
-  const istGravur = Boolean(form.loch || form.operation === "abziehen");
-  const aktuelleTiefe = istGravur
-    ? bereinigen(Math.max(0.2, (form.h_mm ?? 1.6) - 1))
-    : bereinigen(form.h_mm ?? 0.6);
-
   return (
     <div data-testid="text-panel">
       <label>
         Text
         <input data-testid="text-inhalt" value={form.text} maxLength={40} onChange={(e) => onChange({ text: e.target.value })} />
       </label>
-      <label>
-        Ausführung
-        <select
-          data-testid="text-art"
-          value={istGravur ? "vertieft" : "erhaben"}
-          onChange={(e) => {
-            const neuGravur = e.target.value === "vertieft";
-            if (neuGravur) {
-              onChange({
-                loch: true,
-                operation: "abziehen",
-                z_mm: bereinigen(Math.max(0, teilHoehe - aktuelleTiefe)),
-                h_mm: bereinigen(aktuelleTiefe + 1),
-                bezug_tiefe_mm: aktuelleTiefe,
-              });
-            } else {
-              onChange({
-                loch: false,
-                operation: "vereinigen",
-                z_mm: bereinigen(teilHoehe),
-                h_mm: aktuelleTiefe,
-                bezug_tiefe_mm: undefined,
-              });
-            }
-          }}
-        >
-          <option value="erhaben">Erhaben (aufgesetzt)</option>
-          <option value="vertieft">Vertieft (Gravur)</option>
-        </select>
-      </label>
       <Zahlfeld label="Schrifthöhe (mm, mindestens 2,8)" wert={form.schrift_mm} testid="text-schrift" onChange={(v) => onChange({ schrift_mm: v })} />
-      <Zahlfeld
-        label={istGravur ? "Gravurtiefe (mm)" : "Texthöhe Z (mm)"}
-        wert={aktuelleTiefe}
-        testid="text-tiefe"
-        onChange={(v) => {
-          const tiefe = Math.max(0.2, v);
-          if (istGravur) {
-            onChange({
-              z_mm: bereinigen(Math.max(0, teilHoehe - tiefe)),
-              h_mm: bereinigen(tiefe + 1),
-              bezug_tiefe_mm: tiefe,
-            });
-          } else {
-            onChange({ h_mm: tiefe });
-          }
-        }}
-      />
-      <Zahlfeld label="Start-Z (mm)" wert={form.z_mm ?? teilHoehe} testid="text-z" onChange={(v) => onChange({ z_mm: v })} />
-      <Zahlfeld label="Links x" wert={form.x} testid="text-x" onChange={(v) => onChange({ x: v })} />
-      <Zahlfeld label="Unten y" wert={form.y} testid="text-y" onChange={(v) => onChange({ y: v })} />
-      {teilBox && (
-        <button
-          type="button"
-          className="mini-knopf"
-          data-testid="text-mittig"
-          onClick={() =>
-            onChange({
-              x: bereinigen((teilBox[0] + teilBox[2] - b) / 2),
-              y: bereinigen((teilBox[1] + teilBox[3] - t) / 2),
-            })
-          }
-        >
-          Mittig auf Bauteil
-        </button>
-      )}
+      <Zahlfeld label="Links x" wert={form.x} onChange={(v) => onChange({ x: v })} />
+      <Zahlfeld label="Unten y" wert={form.y} onChange={(v) => onChange({ y: v })} />
       <p className="leise">
         {b} × {t} mm. Großbuchstaben, Ziffern und . , : / + = ( ) ! ? % -; Ä Ö Ü ß werden zu AE OE UE SS. Pixel unter 0,4 mm druckt kein Drucker sauber.
       </p>
