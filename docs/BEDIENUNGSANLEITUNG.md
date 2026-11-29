@@ -114,6 +114,25 @@ Jedes Teil besteht aus Formen in der Draufsicht (Ursprung links unten, Millimete
 - **Drehteil:** Profil aus Punkten (Radius, Höhe), das um eine senkrechte Achse gedreht wird (Vorlagen Knopf, Hülse, Rolle, Kegelstumpf). Formen und Löcher lassen sich zusätzlich zeichnen.
 - **Druckhinweise:** Beim Export meldet das Programm Überhänge (waagerechte Decken ab 10 mm Spannweite, Flächen steiler als 45°) und dünne Stellen unter 0,8 mm. Das sind Faustregeln für eine 0,4-mm-Düse, keine Slicer-Simulation, und sie verhindern den Export nicht.
 
+### Drehen in 3D (Version 0.9.2-beta.1, nicht gedruckt geprüft)
+
+Das Werkzeug **Drehen** (Taste R, Werkzeugleiste) dreht Formen und ganze Teile um die x-, y- oder z-Achse, um einen Punkt oder um eine Kante. Es ergänzt die bisherige Z-Drehung (−90°, +15° usw.). Die echte FreeCAD-Geometrie wird gedreht: Vereinigung, Ausschnitte, Löcher, Fasen und alle Exporte (STL, 3MF, STEP, FCStd) sehen die gedrehte Lage. Die Skizze bleibt die ungedrehte Zeichnung des Körpers.
+
+**Ablauf**
+1. Form wählen (Umschalt- oder Strg-Klick für mehrere) oder „Ganzes Teil drehen …“ (auch für importierte STL-Körper).
+2. Im Panel **Drehen (3D)** „Form drehen …“ öffnen. Löcher, die in der Form liegen, drehen auf Wunsch mit.
+3. **Art:** *Relativ* dreht um den eingegebenen Winkel weiter. *Absolut* setzt die Gesamtdrehung neu und ersetzt frühere Drehungen; derselbe Wert zweimal angewendet ändert nichts.
+4. **Drehachse:** X (rot), Y (grün), Z (blau) oder **Kante** (Liste der Kanten der Form; die gewählte Kante erscheint gelb im 3D-Bild).
+5. **Drehpunkt:** Mittelpunkt der Form bzw. Auswahl, Koordinatenursprung oder ein frei gewählter Punkt (x, y, z in mm). Bei einer Kante dreht die Form um deren Gerade. Bei mehreren Formen gilt ein gemeinsamer Drehpunkt.
+6. **Winkel** für X, Y und Z in Grad eintippen (negativ, Dezimalstellen und Komma sind erlaubt) oder am farbigen Ring im 3D-Bild ziehen (1°-Raster, mit Umschalt 15°).
+7. Die 3D-Ansicht zeigt live die gedrehte Geometrie. **Drehen** übernimmt sie, **Abbrechen** verwirft den Entwurf, **Zurücksetzen** entfernt die Drehung. Jede Übernahme ist ein Schritt für Rückgängig/Wiederholen. Eine andere Auswahl oder ein anderes Werkzeug verwirft den offenen Entwurf. Gedrehte Formen sind in der Objektliste mit ↻ markiert.
+
+**Konvention:** x nach rechts, y nach hinten, z nach oben (rechtshändig). Positive Winkel drehen nach der Rechte-Hand-Regel, um Z also gegen den Uhrzeigersinn von oben. Mehrere Winkel wirken in der Reihenfolge X, dann Y, dann Z um die festen Raumachsen. Beispiel: eine stehende Rückenlehne 20° nach hinten (+y) kippen heißt −20° um die x-Achse.
+
+**Verschieben:** Unter „Verschieben (global, nach der Drehung)“ setzt der Versatz x, y, z den gedrehten Körper im Raum. Das Verschieben der Form (Ziehen, Felder, Duplizieren, Muster) wirkt starr: feste Drehpunkte und Drehachsen wandern mit.
+
+**Grenzen:** Gedrehte Formen lassen sich nicht spiegeln oder im Kreis anordnen. Fase/Rundung gilt für die Form selbst (vor der Drehung); an gedrehten Löchern gibt es keine Kante. Teilkante oben/unten und Seitenlöcher sind nicht mit gedrehten Formen kombinierbar (das ganze Teil drehen). Ein gedrehtes Teil lässt sich nicht in der Schublade platzieren. Kantenoperationen (Verrunden/Fase am 3D-Modell) zusammen mit nachträglich gedrehten Formen sind nicht getestet; bei Problemen die Kante nach dem Drehen neu wählen. Die Drehung des ganzen Teils wirkt nach den Kantenoperationen (getestet). Kanten sind per Liste wählbar, nicht per Mausklick im 3D-Bild. Teile aus den Generatoren (Ersatzteile, Kabel, Gehäuse) lassen sich nicht drehen. Das Außenmaß im Panel ist bei gedrehten Formen eine Schätzung; der Dienst misst die echte Geometrie. Formen müssen sich nach dem Drehen noch berühren oder überlappen, sonst meldet der Export getrennte Körper.
+
 ### 3D-Ansicht
 
 Unter dem Zeichenblatt, bei Ersatzteilen, Kabelmanagement und Gehäuse steht eine 3D-Ansicht. Sie zeigt die echte Geometrie, die FreeCAD auch für den Export baut (mit Text, Senkungen, Seitenlöchern und Drehteilen), nicht die vereinfachte Vorschau. Sie rechnet nach jeder Änderung nach kurzer Pause neu (meist unter einer Sekunde, der erste Aufruf etwas länger). Ziehen dreht, das Mausrad zoomt, die rechte Maustaste verschiebt; „Schräg“, „Vorne“, „Oben“ und „Seite“ setzen die Ansicht. Bei ungültigen Eingaben steht die Fehlermeldung statt eines Körpers. FreeCAD muss installiert sein. Darunter erscheinen die Druckhinweise.
