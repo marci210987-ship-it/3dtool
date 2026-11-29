@@ -152,7 +152,9 @@ export function DrehenPanel({ teil, auswahl, entwurf, onEntwurf, onAnwenden }: D
       const k = alleKanten.find((x) => x.id === kantenAuswahl) ?? alleKanten[0];
       if (k) {
         setKantenAuswahl(k.id);
-        setze({ achse, modus: "relativ", drehpunkt: "kante", kante: kanteVon(k), w: e.w });
+        // Um eine Kante gibt es nur relative Drehungen. Absolute Achsenwinkel gelten dann nicht mehr und werden verworfen;
+        // relative Eingaben bleiben stehen (sie wirken nicht, solange die Kante gewählt ist).
+        setze({ achse, modus: "relativ", drehpunkt: "kante", kante: kanteVon(k), w: e.w, ...(e.modus === "absolut" ? { x: 0, y: 0, z: 0 } : {}) });
       }
       return;
     }

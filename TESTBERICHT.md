@@ -222,3 +222,20 @@ FreeCAD 1.1.4 auf Linux, Chromium mit Software-WebGL. Windows-Hardware, Druck un
 Fund aus der Druckausrichtung: Der Schraubdeckel des Gehäuses (7800 mm² Überhang in der exportierten Lage), der Stopfen (72 mm²) und der Drehknopf (28 mm²) waren in Einbaulage exportiert und werden jetzt gedreht. Kabelkanal (2770 mm²), 90°-Ecke (2037 mm²) und Kabelauslass (1068 mm²) haben an der Stufe zwischen Buchse und Kanalboden einen großen Überhang; das ist nicht geändert und braucht eine Entscheidung.
 
 Grenzen: Die Tabellenwerte der Schrauben sind Nennwerte beziehungsweise typische Werte (Einsatz-Außendurchmesser: Datenblatt prüfen), die Zuschläge sind Vorgaben. Die Druckausrichtung ist eine Faustregel auf dem Netz. Nichts davon ist gedruckt geprüft.
+
+## 3D-Drehung (29. November 2026, Version 0.7.0)
+
+FreeCAD 1.1.4 auf Linux (AppImage, Prüfsumme gegen die Veröffentlichung geprüft), Chromium mit Software-WebGL. Windows-Hardware, Installer-Lauf, Druck: nicht ausgeführt.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Python (18 Module) mit FreeCAD | PYTHON_ERGEBNIS |
+| `tests/test_drehung.py` (ohne FreeCAD) | 23 Tests: handgerechnete Vektoren (gleiche Datei `tests/drehung_vektoren.json` prüft auch TypeScript), 0°/90°/180°/360°, ±Winkel, Dezimalwinkel, Reihenfolge X-Y-Z, Drehpunkte, Kante, starre Verschiebung, Hüllen, Prüfregeln, Konflikte, alte Dateien, Speichern und Laden |
+| `tests/test_drehung_geometrie.py` (FreeCAD) | 18 Tests: Netzpunkte, Bounding-Box und Volumen gegen die unabhängige Matrizenrechnung für X/Y/Z mit zehn Winkeln, Kombination, Reihenfolge, alle Drehpunkte, Kante, Mehrfachauswahl gegen Teil-Drehung, Bohrung mit Körper, Rundung und Fase, Senkung, Verschieben, Maßänderung, Ausschnitt, ganzes Teil mit Seitenloch und Kante, Duplikat, Speichern und Laden, Fold-Handyhalter (Volumen aus Überlappungsrechnung), Export mit STL-, FCStd- und Netzprüfung, Vorschau gleich Export, getrennte Körper werden gemeldet |
+| `npm test` | 157 Vitest-Tests (vorher 106): Rechnung, Entwurf (relativ/absolut/Mitte/Auswahl/Kante), Außenmaß, Laden, Kopieren, Rückgängig/Wiederholen, Abbrechen, Zurücksetzen, Panel |
+| `npm run build` | Typprüfung und Produktionsbuild ohne Fehler |
+| Playwright (alle) | PLAYWRIGHT_ERGEBNIS, neu: Winkel eingeben mit Live-Vorschau aus FreeCAD, Abbrechen, Bestätigen, Rückgängig, Zurücksetzen; Gizmo-Ring ziehen; Fold-Handyhalter mit Export |
+
+Fund im Review: Beim Laden einer Projektdatei ging die Drehung des ganzen Teils verloren, weil die Umwandlung der Serverdaten (`teilVonServer`) nur bekannte Felder übernahm; behoben und getestet. Ebenso behoben: Absturz beim Laden einer `dreh3d` ohne Schritte, Außenmaß ohne Drehprofil, Platzierung gedrehter Teile in der Oberfläche.
+
+Grenzen: Die Drehung ist nicht gedruckt geprüft. Kanten werden per Liste gewählt, nicht per Mausklick im 3D-Bild. Das Außenmaß im Zeichenblatt ist bei gedrehten Formen eine Schätzung. STEP-Export gibt es im Programm nicht (nur STL und FCStd). Die Windows-Installer entstehen im GitHub-Windows-Lauf, nicht auf diesem Linux-Rechner.

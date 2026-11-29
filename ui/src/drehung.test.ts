@@ -2,6 +2,7 @@ import vektorenDatei from "../../tests/drehung_vektoren.json";
 import { describe, expect, it } from "vitest";
 import {
   absoluterZustand,
+  aussenmass3d,
   auswahlBox,
   boxKanten,
   drehungKopie,
@@ -24,7 +25,7 @@ import {
   type Entwurf,
   type Vek,
 } from "./drehung";
-import { gruppeKopieren, gruppeSpiegeln, istGedreht3d, kreismuster, neuesTeil, spiegeln, verschieben, type Eigenteil, type Form } from "./zeichnen";
+import { gruppeKopieren, gruppeSpiegeln, istGedreht3d, kreismuster, neuesTeil, rechteckMm, spiegeln, teilVonServer, verschieben, type Eigenteil, type Form } from "./zeichnen";
 
 const vektoren = vektorenDatei.faelle as unknown as Array<{ name: string; d: Dreh3d; mitte: Vek; p: Vek; soll: Vek }>;
 
@@ -229,6 +230,74 @@ describe("Verschieben, Duplizieren, Spiegeln, Muster", () => {
     expect(gruppeSpiegeln([f], [0], "x", 10)[0]).toBe(f);
     const k: Form = { typ: "kreis", x: 10, y: 10, r: 5, loch: false, dreh3d: fest };
     expect(kreismuster(k, [0, 0], 4)).toEqual([]);
+  });
+});
+
+describe("Außenmaß mit Drehung", () => {
+  it("ohne Drehung gibt es keine Schätzung", () => {
+    expect(aussenmass3d(teilMit([rechteck(0, 0, 40, 20)]))).toBeNull();
+  });
+  it("gedrehte Form, gedrehtes Teil und Fold-Handyhalter", () => {
+    const stehend = teilMit([rechteck(0, 0, 40, 20, { dreh3d: { schritte: [{ art: "euler", x: 90, y: 0, z: 0, drehpunkt: "mitte" }] } })]);
+    expect(aussenmass3d(stehend)).toEqual({ breite: 40, tiefe: 10, hoehe: 20 });
+    const teilGedreht = teilMit([rechteck(0, 0, 40, 20)], { dreh3d: { schritte: [{ art: "euler", x: 0, y: 0, z: 90, drehpunkt: "mitte" }] } });
+    expect(aussenmass3d(teilGedreht)).toEqual({ breite: 20, tiefe: 40, hoehe: 10 });
+    const fold = teilMit(
+      [
+        rechteck(0, 0, 160, 90, { z_mm: 0, h_mm: 6 }),
+        rechteck(5, 84, 150, 6, { z_mm: 3, h_mm: 100, dreh3d: { schritte: [{ art: "achse", w: -20, p: [5, 84, 3], r: [1, 0, 0] }] } }),
+        rechteck(0, 0, 160, 6, { z_mm: 0, h_mm: 16 }),
+      ],
+      { hoehe_mm: 6 },
+    );
+    const m = aussenmass3d(fold)!;
+    expect(m.breite).toBe(160);
+    expect(m.tiefe).toBeCloseTo(123.84, 2);
+    expect(m.hoehe).toBeCloseTo(96.97, 2);
+  });
+});
+
+describe("Laden und Speichern", () => {
+  it("teilVonServer behält 3D-Drehungen an Formen und Teil (tiefe Kopie) und initialisiert alte Dateien ohne Drehung", () => {
+    const d: Dreh3d = { schritte: [{ art: "euler", x: 1, y: 2, z: 3, drehpunkt: "punkt", p: [4, 5, 6] }], versatz: [7, 8, 9] };
+    const roh = { id: "E1", name: "x", hoehe_mm: 10, formen: [{ typ: "rechteck", x: 0, y: 0, b: 5, t: 5, loch: false, dreh3d: d }], dreh3d: d };
+    const teil = teilVonServer(roh as unknown as Record<string, unknown>);
+    expect(teil.formen[0].dreh3d).toEqual(d);
+    expect(teil.dreh3d).toEqual(d);
+    expect(teil.formen[0].dreh3d).not.toBe(d);
+    expect(teil.dreh3d).not.toBe(d);
+    // Hin und zurück (JSON) ändert nichts
+    expect(JSON.parse(JSON.stringify(teil))).toEqual(teil);
+    // Unvollständige oder wirkungslose Drehungen (ältere Dateien, von Hand bearbeitet) laden ohne Fehler und ohne Feld
+    for (const leer of [{}, { versatz: [0, 0, 0] }, { schritte: [] }, { schritte: [{ art: "euler", x: 0, y: 0, z: 0, drehpunkt: "mitte" }] }]) {
+      const t = teilVonServer({ id: "E3", formen: [{ typ: "rechteck", x: 0, y: 0, b: 5, t: 5, loch: false, dreh3d: leer }], dreh3d: leer });
+      expect("dreh3d" in t).toBe(false);
+      expect("dreh3d" in t.formen[0]).toBe(false);
+    }
+    // Nur ein Versatz ohne Schritte bleibt erhalten und die Kopie ist ohne Fehler möglich
+    const nurVersatz = teilVonServer({ id: "E4", formen: [{ typ: "rechteck", x: 0, y: 0, b: 5, t: 5, loch: false, dreh3d: { versatz: [1, 2, 3] } }] });
+    expect(nurVersatz.formen[0].dreh3d).toEqual({ schritte: [], versatz: [1, 2, 3] });
+    expect(drehungKopie({ versatz: [1, 2, 3] } as unknown as Dreh3d)).toEqual({ schritte: [], versatz: [1, 2, 3] });
+    expect(drehungVersetzt({ versatz: [1, 2, 3] } as unknown as Dreh3d, 5, 5)).toEqual({ schritte: [], versatz: [1, 2, 3] });
+    const alt = teilVonServer({ id: "E2", name: "alt", formen: [{ typ: "rechteck", x: 0, y: 0, b: 5, t: 5, loch: false }] });
+    expect("dreh3d" in alt).toBe(false);
+    expect("dreh3d" in alt.formen[0]).toBe(false);
+  });
+
+  it("Außenmaß bezieht das Drehprofil ein, ungedrehte Formen zählen mit ihrer Umrissbox", () => {
+    const teil = teilMit([rechteck(0, 0, 10, 10, { dreh3d: { schritte: [{ art: "euler", x: 0, y: 0, z: 90, drehpunkt: "mitte" }] } })], { profil: [[0, 0], [20, 0], [20, 15], [0, 15]], dreh_x_mm: 40, dreh_y_mm: 20 });
+    const m = aussenmass3d(teil)!;
+    expect(m.breite).toBe(60); // von 0 bis x = 60 (Profil: 40 ± 20)
+    expect(m.tiefe).toBe(40);
+    expect(m.hoehe).toBe(15);
+  });
+
+  it("Belegte Fläche in der Schublade folgt den gedrehten Formen", () => {
+    const f = rechteck(0, 0, 40, 20, { dreh3d: { schritte: [{ art: "euler", x: 0, y: 0, z: 90, drehpunkt: "mitte" }] } });
+    const teil = { ...teilMit([f]), platziert: true };
+    const mass = aussenmass3d(teil)!;
+    expect(rechteckMm(teil, mass)).toMatchObject({ b: 20, t: 40 });
+    expect(rechteckMm(teil)).toMatchObject({ b: 40, t: 20 }); // ohne Drehung: gezeichnetes Maß
   });
 });
 

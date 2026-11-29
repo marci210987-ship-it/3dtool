@@ -1,6 +1,6 @@
 /** Datenmodell und Rechenlogik für eigene, gezeichnete Teile. Die Prüfung der Formen bleibt beim Sidecar. */
 
-import { drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
+import { drehungKopie, drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
 
 export type Punkt = [number, number];
 
@@ -296,7 +296,8 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     hoehe_mm: Number(roh.hoehe_mm ?? 10),
     boden_mm: Number(roh.boden_mm ?? 0),
     anzahl: Number(roh.anzahl ?? 1),
-    formen: ((roh.formen as Form[]) || []).map((f) => ({ ...f })),
+    // dreh3d tief kopieren: Formen und Teil teilen mit dem Rohdatensatz keine Referenzen
+    formen: ((roh.formen as Form[]) || []).map((f) => (hatDrehung(f.dreh3d) ? { ...f, dreh3d: drehungKopie(f.dreh3d) } : (({ dreh3d: _leer, ...rest }) => rest)(f)) as Form),
     notiz: String(roh.notiz || ""),
     platziert: Boolean(roh.platziert),
     x_mm: Number(roh.x_mm ?? 0),
@@ -309,12 +310,15 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     profil: ((roh.profil as Punkt[]) || []).map((p) => [Number(p[0]), Number(p[1])] as Punkt),
     dreh_x_mm: Number(roh.dreh_x_mm ?? 0),
     dreh_y_mm: Number(roh.dreh_y_mm ?? 0),
+    // Fehlt die 3D-Drehung (ältere Dateien) oder hat sie keine Wirkung, bleibt das Feld weg
+    ...(roh.dreh3d && typeof roh.dreh3d === "object" && hatDrehung(roh.dreh3d as Dreh3d) ? { dreh3d: drehungKopie(roh.dreh3d as Dreh3d) } : {}),
   };
 }
 
 /** Belegte Fläche in der Schublade nach Drehung, in Millimetern (x, y, Breite, Tiefe). */
-export function rechteckMm(teil: Eigenteil): { x: number; y: number; b: number; t: number } | null {
-  const mass = aussenmass(teil.formen, teil);
+export function rechteckMm(teil: Eigenteil, mass3d?: { breite: number; tiefe: number } | null): { x: number; y: number; b: number; t: number } | null {
+  // Mit 3D-Drehung zählt die Fläche der gedrehten Formen (wie im Sidecar), sonst das gezeichnete Außenmaß
+  const mass = mass3d ?? aussenmass(teil.formen, teil);
   if (!mass) return null;
   const gedreht = teil.drehung % 180 === 90;
   return { x: teil.x_mm, y: teil.y_mm, b: gedreht ? mass.tiefe : mass.breite, t: gedreht ? mass.breite : mass.tiefe };

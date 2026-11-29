@@ -131,7 +131,8 @@ export function Ansicht3D({
   kameraFestRef.current = kameraFest;
   const kameraGesetzt = useRef(false);
   const szeneVersatzZ = useRef(0);
-  // Prüfmarken: Bildschirmposition eines Punkts auf jedem Ring (für automatische Bedientests, siehe data-gizmo-*)
+  // Prüfmarken: Position eines Punkts auf jedem Ring relativ zur Zeichenfläche in CSS-Pixeln (Attribute data-gizmo-x/y/z/kante,
+  // nur für automatische Bedientests)
   const gizmoMarken = useRef<Array<{ achse: GizmoAchse; punkt: THREE.Vector3 }>>([]);
   const gizmoZiehen = useRef<{ achse: GizmoAchse; start: number; letzter: number; summe: number; ausgang: number } | null>(null);
   const zaehler = useRef(0);
@@ -189,10 +190,12 @@ export function Ansicht3D({
       renderer.render(scene, camera);
       // Bildschirmposition der Ring-Marken als Attribute (nur für Bedientests und Hilfen)
       camera.updateMatrixWorld();
-      const rect = renderer.domElement.getBoundingClientRect();
+      // Position relativ zur Zeichenfläche (unabhängig vom Scrollen)
+      const breite = renderer.domElement.clientWidth;
+      const hoehe = renderer.domElement.clientHeight;
       for (const m of gizmoMarken.current) {
         const v = m.punkt.clone().applyMatrix4(hilfGruppe.matrixWorld).project(camera);
-        el.setAttribute(`data-gizmo-${m.achse}`, `${Math.round(rect.left + ((v.x + 1) / 2) * rect.width)},${Math.round(rect.top + ((1 - v.y) / 2) * rect.height)}`);
+        el.setAttribute(`data-gizmo-${m.achse}`, `${Math.round(((v.x + 1) / 2) * breite)},${Math.round(((1 - v.y) / 2) * hoehe)}`);
       }
     };
     controls.addEventListener("change", zeichnen);

@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BedingungenPanel, bedingungenAnwenden, bedingungenBereinigen } from "./bedingungen";
 import { Ansicht3D, type Drehhilfe } from "./ansicht3d";
 import { DrehenPanel } from "./drehen";
-import { entwurfAnwenden, entwurfDrehpunkt, entwurfWirkt, teilBox, type Entwurf as DrehEntwurf } from "./drehung";
+import { hatDrehung } from "./dreh3d";
+import { aussenmass3d, entwurfAnwenden, entwurfDrehpunkt, entwurfWirkt, teilBox, type Entwurf as DrehEntwurf } from "./drehung";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
@@ -481,7 +482,10 @@ export function Zeichnen({
     formen(teil.formen.map((f, i) => (i === index ? ({ ...f, ...patch } as Form) : f)), "tippen");
   }
 
-  const maß = teil ? aussenmass(teil.formen, teil) : null;
+  // Mit 3D-Drehung: Außenmaß aus den gedrehten Umrissen (Schätzung), sonst die gezeichneten Maße
+  const mass3d = teil ? aussenmass3d(teil) : null;
+  const maß = mass3d ? { breite: mass3d.breite, tiefe: mass3d.tiefe } : teil ? aussenmass(teil.formen, teil) : null;
+  const massHoehe = mass3d ? mass3d.hoehe : teil ? gesamthoehe(teil) : 0;
   const gewaehlt = teil && auswahl !== null ? teil.formen[auswahl] : null;
   const material = (teil?.formen ?? []).map((f, i) => ({ f, i })).filter((x) => !x.f.loch);
   const loecher = (teil?.formen ?? []).map((f, i) => ({ f, i })).filter((x) => x.f.loch);
@@ -897,8 +901,8 @@ export function Zeichnen({
             <SeitenlochPanel teil={teil} onChange={(liste) => aendereTeil((t) => ({ ...t, seitenloecher: liste }))} />
             <ProfilPanel teil={teil} onChange={(patch) => aendereTeil((t) => ({ ...t, ...patch }))} />
             <p className="leise" data-testid="teil-mass">
-              {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : "Noch keine Form, die Material hinzufügt."}
-              {maß && (maß.breite > 256 || maß.tiefe > 256 || gesamthoehe(teil) > 256) && " · passt nicht aufs Druckbett (256 mm)"}
+              {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${massHoehe} mm${mass3d ? " (gedreht, geschätzt)" : ""}` : "Noch keine Form, die Material hinzufügt."}
+              {maß && (maß.breite > 256 || maß.tiefe > 256 || massHoehe > 256) && " · passt nicht aufs Druckbett (256 mm)"}
             </p>
 
             {lageplan && maß && (
@@ -922,6 +926,9 @@ export function Zeichnen({
                     </button>
                     <LageplanAnsicht plan={lageplan} teile={teile} aktivId={teil.id} onStart={merke} onMove={(x, y) => aendereTeil((t) => ({ ...t, x_mm: x, y_mm: y }), "zug")} />
                   </>
+                )}
+                {teil.platziert && hatDrehung(teil.dreh3d) && (
+                  <p className="alarm" role="alert" data-testid="platziert-gedreht">Ein in 3D gedrehtes Teil lässt sich nicht in der Schublade platzieren. Die Drehung zurücksetzen oder das Teil nicht platzieren.</p>
                 )}
                 <p className="hinweis">Das Teil steht auf der Platte. Es darf keine Box und kein anderes Teil überlappen.</p>
               </div>
@@ -1257,7 +1264,7 @@ function LageplanAnsicht({
         <rect key={b.id} x={b.links_mm} y={b.vorne_mm} width={b.breite_mm} height={b.tiefe_mm} fill="#D9F5E5" fillOpacity={0.85} stroke="#0F1F3A" strokeWidth={0.5} />
       ))}
       {teile.map((t) => {
-        const r = t.platziert ? rechteckMm(t) : null;
+        const r = t.platziert ? rechteckMm(t, aussenmass3d({ ...t, dreh3d: undefined })) : null;
         if (!r) return null;
         const istAktiv = t.id === aktivId;
         return (

@@ -114,6 +114,25 @@ Jedes Teil besteht aus Formen in der Draufsicht (Ursprung links unten, Millimete
 - **Drehteil:** Profil aus Punkten (Radius, Höhe), das um eine senkrechte Achse gedreht wird (Vorlagen Knopf, Hülse, Rolle, Kegelstumpf). Formen und Löcher lassen sich zusätzlich zeichnen.
 - **Druckhinweise:** Beim Export meldet das Programm Überhänge (waagerechte Decken ab 10 mm Spannweite, Flächen steiler als 45°) und dünne Stellen unter 0,8 mm. Das sind Faustregeln für eine 0,4-mm-Düse, keine Slicer-Simulation, und sie verhindern den Export nicht.
 
+### Drehen in 3D (Stand: Tests mit FreeCAD, nicht gedruckt)
+
+Formen und ganze Teile lassen sich um die x-, y- oder z-Achse, um einen Punkt oder um eine Kante drehen. Die echte Geometrie wird gedreht: Vereinigung, Löcher, Fasen und Export sehen die gedrehte Lage. Die Skizze bleibt die ungedrehte Zeichnung des Körpers; die 3D-Ansicht zeigt das Ergebnis.
+
+**Ablauf**
+1. Form wählen (Umschalt-Klick für mehrere) oder „Ganzes Teil drehen …“.
+2. **Drehen (3D)** öffnen. Löcher, die in der gewählten Form liegen, drehen auf Wunsch mit.
+3. **Art:** *Relativ* dreht um den eingegebenen Winkel weiter. *Absolut* setzt die Gesamtdrehung neu und ersetzt frühere Drehungen; derselbe Wert zweimal angewendet ändert nichts.
+4. **Drehachse:** X (rot), Y (grün), Z (blau) oder eine **Kante** der Form (Liste der Kanten, die gewählte Kante erscheint gelb in der 3D-Ansicht).
+5. **Drehpunkt:** Mittelpunkt der Form bzw. der Auswahl, Koordinatenursprung oder ein frei gewählter Punkt (x, y, z in mm). Bei einer Kante dreht die Form um deren Gerade. Bei mehreren Formen gilt ein gemeinsamer Drehpunkt.
+6. **Winkel** für X, Y und Z in Grad eintippen (negativ, Dezimalstellen und Komma sind erlaubt) oder in der 3D-Ansicht an einem der farbigen Ringe ziehen (1°-Raster, mit Umschalt 15°). Schnellwahl: −90°, −15°, +15°, +90°.
+7. Die 3D-Ansicht zeigt live die gedrehte Geometrie. **Drehen** übernimmt sie, **Abbrechen** verwirft den Entwurf, **Zurücksetzen** entfernt die Drehung des Ziels. Jede Übernahme ist ein Schritt für Rückgängig/Wiederholen. Wer eine andere Form wählt, verwirft den offenen Entwurf.
+
+**Konvention:** x nach rechts, y nach hinten, z nach oben (rechtshändig). Positive Winkel drehen nach der Rechte-Hand-Regel, um Z also gegen den Uhrzeigersinn von oben. Mehrere Winkel wirken in der Reihenfolge X, dann Y, dann Z um die festen Raumachsen. Beispiel: eine stehende Rückenlehne 20° nach hinten (+y) kippen heißt −20° um die x-Achse.
+
+**Verschieben (global, nach der Drehung):** Unter „Drehen (3D)“ setzt der Versatz x, y, z den gedrehten Körper im Raum. Das Verschieben der Skizze (Ziehen, Zahlfelder, Kopieren, Muster) wirkt dagegen starr: feste Drehpunkte und Drehachsen wandern mit.
+
+**Grenzen:** Gedrehte Formen lassen sich nicht spiegeln oder im Kreis anordnen. Eine Fase oder Rundung am Rand gilt für die Form selbst (vor der Drehung); an gedrehten Löchern gibt es keine Kante. Die Teilkante oben/unten und Seitenlöcher sind nicht mit gedrehten Formen kombinierbar (das ganze Teil drehen). Ein gedrehtes Teil lässt sich nicht in der Schublade platzieren. Der Drehpunkt „Mitte“ ist die Mitte der Umrissbox der ungedrehten Form. Die Kanten sind in einer Liste wählbar, nicht per Mausklick im 3D-Bild. Das angezeigte Außenmaß ist bei gedrehten Formen eine Schätzung; der Dienst misst die echte Geometrie. Formen müssen sich nach dem Drehen noch berühren oder überlappen, sonst meldet der Export getrennte Körper.
+
 ### 3D-Ansicht
 
 Unter dem Zeichenblatt, bei Ersatzteilen, Kabelmanagement und Gehäuse steht eine 3D-Ansicht. Sie zeigt die echte Geometrie, die FreeCAD auch für den Export baut (mit Text, Senkungen, Seitenlöchern und Drehteilen), nicht die vereinfachte Vorschau. Sie rechnet nach jeder Änderung nach kurzer Pause neu (meist unter einer Sekunde, der erste Aufruf etwas länger). Ziehen dreht, das Mausrad zoomt, die rechte Maustaste verschiebt; „Schräg“, „Vorne“, „Oben“ und „Seite“ setzen die Ansicht. Bei ungültigen Eingaben steht die Fehlermeldung statt eines Körpers. FreeCAD muss installiert sein. Darunter erscheinen die Druckhinweise.

@@ -39,7 +39,7 @@ export function hatDrehung(d: Dreh3d | undefined | null): boolean {
 /** Starre Verschiebung des gedrehten Körpers um (dx, dy, dz): Drehpunkte und Achsen wandern mit, der Versatz bleibt. */
 export function drehungVersetzt(d: Dreh3d | undefined, dx: number, dy: number, dz = 0): Dreh3d | undefined {
   if (!d) return d;
-  const schritte = d.schritte.map((s): Schritt => {
+  const schritte = (d.schritte ?? []).map((s): Schritt => {
     if (s.art === "achse") return { ...s, p: [r3(s.p[0] + dx), r3(s.p[1] + dy), r3(s.p[2] + dz)] };
     if (s.drehpunkt === "punkt") {
       const p = s.p ?? [0, 0, 0];
@@ -55,7 +55,7 @@ export function drehungVersetzt(d: Dreh3d | undefined, dx: number, dy: number, d
 export function drehungKopie(d: Dreh3d | undefined): Dreh3d | undefined {
   if (!d) return d;
   return {
-    schritte: d.schritte.map((s) => (s.art === "achse" ? { ...s, p: [...s.p] as Vek, r: [...s.r] as Vek } : { ...s, ...(s.p ? { p: [...s.p] as Vek } : {}) })),
+    schritte: (d.schritte ?? []).map((s) => (s.art === "achse" ? { ...s, p: [...s.p] as Vek, r: [...s.r] as Vek } : { ...s, ...(s.p ? { p: [...s.p] as Vek } : {}) })),
     ...(d.versatz ? { versatz: [...d.versatz] as Vek } : {}),
   };
 }

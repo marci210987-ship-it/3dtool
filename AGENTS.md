@@ -13,8 +13,8 @@ python -m sidecar.server        # Dienst starten
 npm ci && npm run dev           # UI auf http://localhost:1420
 npm test                        # Vitest
 npm run build                   # tsc + vite build
-python -m unittest tests.test_layout tests.test_stlcheck tests.test_detect tests.test_projekt tests.test_server tests.test_eigenteil tests.test_ersatzteil tests.test_kabel tests.test_gehaeuse tests.test_erweitert tests.test_autofill_optimierer
-FREECADCMD=/pfad/FreeCADCmd python -m unittest tests.test_abnahme tests.test_sonder tests.test_eigenteil   # braucht FreeCAD 1.1
+python -m unittest tests.test_layout tests.test_stlcheck tests.test_detect tests.test_projekt tests.test_server tests.test_eigenteil tests.test_ersatzteil tests.test_kabel tests.test_gehaeuse tests.test_erweitert tests.test_autofill_optimierer tests.test_drehung
+FREECADCMD=/pfad/FreeCADCmd python -m unittest tests.test_abnahme tests.test_sonder tests.test_eigenteil tests.test_drehung_geometrie   # braucht FreeCAD 1.1
 npx playwright test             # E2E, startet Dienst und UI selbst (Chromium: npx playwright install chromium); FREECADCMD für den Export
 python scripts/python_einbetten.py   # mitgeliefertes Python für den Installer einrichten (vor `tauri build`)
 ```
@@ -51,6 +51,8 @@ Erweiterungen (14.11.2026, Tests mit FreeCAD grün, nicht gedruckt): Langloch (`
 Schnitt, Messen, Ausrichtung, Schrauben (15.11.2026): `ui/src/schnitt.ts` (Schnittebene und Messen, three.js-Clipping in `ansicht3d.tsx`), `ui/src/ausrichtung.ts` (sechs Lagen auf dem Netz bewerten), `ui/src/schrauben.ts` (Tabelle M2 bis M5, `lochDurchmesser`, `kopfFelder`, `schraubdom`), Panels `SchraubenPanel` und `DomPanel` in `erweitert.tsx`. Aus der Ausrichtung folgte: Gehäuse-Schraubdeckel, Stopfen und Knopf werden in `fc_worker._shapes_fuer` gedreht (`DRUCK_UMGEDREHT`, `_umdrehen`). Kabelkanal, Ecke und Auslass haben an der Stufe Buchse/Boden einen großen Überhang (nicht geändert, Entscheidung offen).
 
 Stand 16.11.2026: Wiederherstellungskopie, Schließ-/Wechselschutz, Exportabbruch, vollständige Teilevorschau mit Zwischenspeicher, Druckprofile und Kalibrierprojekt sind umgesetzt. Gerichtete Skizzenbedingungen für Rechtecke/Kreise (mittig, Abstand, gleiche Größe, parallele Rechtecke) werden in Projekten und Vorlagen gespeichert. Windows-CI: 106 Frontend-Tests, 132 Python-Tests (einer übersprungen), alle 24 Bedienungstests sowie Installer und App-Start erfolgreich. Der Messtest verwendet Canvas-Locator-Klicks, damit Scrollen keine Klicks außerhalb des Fensters verursacht.
+
+3D-Drehung (Version 0.7.0): Formen und Teile haben `dreh3d` (`{schritte, versatz}`; Schritt `euler` mit Drehpunkt `mitte|ursprung|punkt` oder `achse` um eine Gerade). Konvention und Rechnung ohne FreeCAD in `sidecar/drehung.py` und `ui/src/drehung.ts` (gemeinsame Handvektoren `tests/drehung_vektoren.json`), Drehung der Körper in `fc_worker._dreh3d_anwenden` (vor Vereinigung und Schnitt, Fase je Form vor der Drehung, Teil-Drehung nach allen Formen). Das Frontend dreht nie Geometrie; die 3D-Ansicht zeigt den Dienst-Bau, auch als Live-Vorschau des Entwurfs (`entwurfAnwenden`, Panel `ui/src/drehen.tsx`, Gizmo in `ansicht3d.tsx`). `verschieben()` zieht Drehpunkte und Achsen mit. Grenzen: kein Spiegeln/Kreismuster gedrehter Formen, keine Kante an gedrehten Löchern, Teilkante/Seitenlöcher nicht mit gedrehten Formen, gedrehte Teile nicht in der Schublade platzierbar, Kanten nur per Liste.
 
 Offen, nach Nutzen sortiert:
 1. Windows-Installer auf einem echten Benutzer-PC starten und FreeCAD-Anbindung prüfen.

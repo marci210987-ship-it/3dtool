@@ -131,8 +131,7 @@ export function boxEcken(b: Box3): Vek[] {
 }
 export const boxMitte = (b: Box3): Vek => [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
 
-function huelleGedreht(d: Dreh3d | undefined, h: Huelle, mitte: Vek): Box3 {
-  const { R, t } = transformation(d, mitte);
+function huelleTransformiert(R: Matrix, t: Vek, h: Huelle): Box3 {
   const lo: Vek = [Infinity, Infinity, Infinity];
   const hi: Vek = [-Infinity, -Infinity, -Infinity];
   for (const p of h.punkte) {
@@ -152,6 +151,11 @@ function huelleGedreht(d: Dreh3d | undefined, h: Huelle, mitte: Vek): Box3 {
     }
   }
   return [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+}
+
+function huelleGedreht(d: Dreh3d | undefined, h: Huelle, mitte: Vek): Box3 {
+  const { R, t } = transformation(d, mitte);
+  return huelleTransformiert(R, t, h);
 }
 
 /** Körpermittelpunkt: Mitte der Umrissbox der ungedrehten Form. */
@@ -182,6 +186,46 @@ export function teilBox(teil: Eigenteil): Box3 | null {
     boxen.push([(teil.dreh_x_mm ?? 0) - rmax, (teil.dreh_y_mm ?? 0) - rmax, 0, (teil.dreh_x_mm ?? 0) + rmax, (teil.dreh_y_mm ?? 0) + rmax, zmax]);
   }
   return vereinigung(boxen);
+}
+
+/**
+ * Außenmaß (Breite, Tiefe, Höhe) des Teils nach allen 3D-Drehungen der Formen und des Teils. Höhe = Abstand vom tiefsten zum
+ * höchsten Punkt (die Drucklage legt den tiefsten Punkt auf z = 0). Ohne Drehung null; dann gelten die gezeichneten Maße.
+ * Eine Schätzung aus den Umrissen (Rechteck, Vieleck, Kreis exakt; abgerundete Ecken konservativ); der Dienst misst die echte Geometrie.
+ */
+export function aussenmass3d(teil: Eigenteil): { breite: number; tiefe: number; hoehe: number } | null {
+  const formenGedreht = teil.formen.some((f) => !f.loch && hatDrehung(f.dreh3d));
+  if (!formenGedreht && !hatDrehung(teil.dreh3d)) return null;
+  const huellen: Array<{ R: Matrix; t: Vek; h: Huelle }> = [];
+  for (const f of teil.formen) {
+    if (f.loch) continue;
+    const h = formHuelle(f, teil.hoehe_mm);
+    // Ohne Drehung zählt die Umrissbox (wie der Sidecar), mit Drehung die Hülle aus Ecken und Kreisscheiben
+    const huelle: Huelle = hatDrehung(f.dreh3d) ? h : { box: h.box, punkte: boxEcken(h.box), scheiben: [] };
+    const { R, t } = transformation(f.dreh3d, boxMitte(h.box));
+    huellen.push({ R, t, h: huelle });
+  }
+  if (teil.profil?.length) {
+    // Drehprofil: Zylinder um die senkrechte Achse bei (dreh_x_mm, dreh_y_mm) mit dem größten Radius
+    const rmax = Math.max(...teil.profil.map((p) => p[0]));
+    const zmax = Math.max(...teil.profil.map((p) => p[1]));
+    const c: Vek = [teil.dreh_x_mm ?? 0, teil.dreh_y_mm ?? 0, 0];
+    const box: Box3 = [c[0] - rmax, c[1] - rmax, 0, c[0] + rmax, c[1] + rmax, zmax];
+    huellen.push({ R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0], h: { box, punkte: [], scheiben: [{ c, r: rmax }, { c: [c[0], c[1], zmax], r: rmax }] } });
+  }
+  if (!huellen.length) return null;
+  let boxen = huellen.map(({ R, t, h }) => huelleTransformiert(R, t, h));
+  if (hatDrehung(teil.dreh3d)) {
+    const mitte = boxMitte(vereinigung(boxen)!);
+    const { R: Rp, t: tp } = transformation(teil.dreh3d, mitte);
+    boxen = huellen.map(({ R, t, h }) => {
+      const gesamtR = matrixMal(Rp, R);
+      const rt = matrixVek(Rp, t);
+      return huelleTransformiert(gesamtR, [rt[0] + tp[0], rt[1] + tp[1], rt[2] + tp[2]], h);
+    });
+  }
+  const b = vereinigung(boxen)!;
+  return { breite: bereinigen(b[3] - b[0]), tiefe: bereinigen(b[4] - b[1]), hoehe: bereinigen(b[5] - b[2]) };
 }
 
 // ---------------------------------------------------------------- Kanten

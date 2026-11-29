@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 0.7.0
+
+- Neues Werkzeug „Drehen (3D)“ im Zeichnen: Formen und ganze Teile um X, Y und Z drehen, relativ oder absolut, mit Dezimalwinkeln, kombiniert (Reihenfolge X, Y, Z um die festen Achsen).
+- Drehpunkt: Mittelpunkt, Koordinatenursprung, freier Punkt oder eine gewählte Bauteilkante (Drehung um deren Gerade); bei Mehrfachauswahl ein gemeinsamer Drehpunkt. Löcher in der Form drehen auf Wunsch mit.
+- 3D-Ansicht mit Dreh-Gizmo (Ringe X rot, Y grün, Z blau, Drehpunkt und Kante sichtbar) und Live-Vorschau der echten FreeCAD-Geometrie; Bestätigen, Abbrechen, Zurücksetzen, Rückgängig/Wiederholen.
+- Die Drehung geschieht im FreeCAD-Worker vor Vereinigung und Schnitt (Datenmodell `dreh3d` an Form und Teil, siehe `sidecar/drehung.py`). Frontend und Export nutzen dieselbe Rechnung. Alte Projektdateien laden unverändert.
+- Fold-Handyhalter (Platte 160 × 90 × 6, Rückenlehne 20° um die untere Kante, Abrutschsicherung) als Integrationstest mit STL-Export und Volumenprüfung.
+- Nicht gedruckt geprüft. Der Windows-Installer entsteht im CI (Windows); auf einem echten Benutzer-PC nicht getestet.
+
 ## 0.6.0
 
 - Lokale Wiederherstellungskopie und Schutz ungespeicherter Änderungen.

@@ -449,9 +449,9 @@ def _form_koerper(form: dict, z0: float, h0: float, schraege: float):
     return koerper
 
 
-def _form_kanten(shape, formen: list, hoehe: float, boden: float):
+def _form_kanten(shape, formen: list, hoehe: float, boden: float, erste_nummer: int = 1):
     """Fase oder Rundung am Oberrand einzelner Formen (Material) bzw. am Lochrand (Löcher)."""
-    for index, form in enumerate(formen, 1):
+    for index, form in enumerate(formen, erste_nummer):
         art = {"fase": 1, "rund": 2}.get(form.get("kante_art") or "keine", 0)
         mm = float(form.get("kante_mm") or 0.0)
         if not art or mm <= 1e-9:
@@ -515,7 +515,7 @@ def _eigen_shape(params: dict):
         hoehe_gesamt = hoehe
     plus = _profil_koerper(params) if params.get("Profil") else None
     minus = []
-    for form in params["Formen"]:
+    for nummer, form in enumerate(params["Formen"], 1):
         schraege = float(form.get("schraege_mm") or 0.0)
         if form.get("loch"):
             # Loch: Standard ab Boden bis über die Oberkante, mit z_mm/h_mm auch als Tasche an beliebiger Höhe
@@ -539,7 +539,7 @@ def _eigen_shape(params: dict):
             d3 = form.get("dreh3d")
             if dreh.hat_drehung(d3):
                 # Fase/Rundung gehört zur Form und entsteht vor der Drehung am eigenen Körper (nicht an der Vereinigung)
-                koerper = _form_kanten(koerper, [form], hoehe, boden)
+                koerper = _form_kanten(koerper, [form], hoehe, boden, nummer)
                 mitte = _box_mitte(form_huelle(form, hoehe)[0])
                 koerper = _dreh3d_anwenden(koerper, d3, mitte, App)
             plus = koerper if plus is None else plus.fuse(koerper)
