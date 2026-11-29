@@ -294,11 +294,11 @@ jobs:
             }
             if ($job.status -ne "fertig" -or -not $job.ergebnis.ok) { throw "Export fehlgeschlagen: $($job.ergebnis.fehler)" }
             $datei = $job.ergebnis.teile[0].dateien[0]
-            foreach ($format in @("stl", "step")) {
+            foreach ($format in @("stl", "step", "threemf")) {
               if (-not $datei.$format -or -not (Test-Path $datei.$format)) { throw "Exportformat fehlt: $format" }
             }
             if (-not $datei.mesh_unabhaengig.wasserdicht -or $datei.solid.solids -ne 1) { throw "Export ist kein geschlossener Körper" }
-            Write-Host "Installiertes Backend: Projekt gespeichert, geöffnet und mit FreeCAD als STL und STEP exportiert"
+            Write-Host "Installiertes Backend: Projekt gespeichert, geöffnet und mit FreeCAD als STL, STEP und 3MF exportiert"
           } finally {
             if (-not $app.HasExited) {
               $null = $app.CloseMainWindow()

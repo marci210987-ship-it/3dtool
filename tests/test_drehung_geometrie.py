@@ -290,7 +290,7 @@ class Geometrie(unittest.TestCase):
             self.assertTrue(Path(datei["stl"]).is_file() and Path(datei["fcstd"]).is_file())
             self.assertTrue(datei["fcstd_erneut_geladen"]["ok"])
             self.assertTrue(Path(datei["step"]).is_file())
-            with zipfile.ZipFile(r["gesamt_3mf"]) as archiv:
+            with zipfile.ZipFile(datei["threemf"]) as archiv:
                 self.assertIsNone(archiv.testzip())
                 self.assertTrue(any(name.endswith(".model") for name in archiv.namelist()))
             mesh = datei["mesh_unabhaengig"]
