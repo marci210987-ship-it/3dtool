@@ -233,10 +233,8 @@ export function Zeichnen({
   const [langlochBreite, setLanglochBreite] = useState(6);
   const [textEingabe, setTextEingabe] = useState("TEXT");
   const [schriftHoehe, setSchriftHoehe] = useState(7);
-  const [schriftHoeheText, setSchriftHoeheText] = useState("7");
   const [textArt, setTextArt] = useState<"erhaben" | "vertieft">("erhaben");
   const [textTiefe, setTextTiefe] = useState(0.6);
-  const [textTiefeText, setTextTiefeText] = useState("0.6");
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
   const [vollbild, setVollbild] = useState(false);
   const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
@@ -1859,12 +1857,12 @@ export function Zeichnen({
               <div className="grundkoerper-leiste" data-testid="text-leiste">
                 <strong>3D-Text:</strong>
                 <label className="kompakt">Text <input data-testid="text-neu" size={14} maxLength={40} value={textEingabe} onChange={(e) => setTextEingabe(e.target.value)} /></label>
-                <label className="kompakt">Höhe (mm) <input data-testid="text-neu-hoehe" inputMode="decimal" size={4} value={schriftHoeheText} onChange={(e) => { setSchriftHoeheText(e.target.value); const z = Number(e.target.value.trim().replace(",", ".")); if (Number.isFinite(z) && z > 0) setSchriftHoehe(z); }} /></label>
+                <label className="kompakt">Höhe (mm) <input data-testid="text-neu-hoehe" inputMode="decimal" size={4} value={String(schriftHoehe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setSchriftHoehe(z); }} /></label>
                 <select data-testid="text-neu-art" value={textArt} onChange={(e) => setTextArt(e.target.value as "erhaben" | "vertieft")}>
                   <option value="erhaben">erhaben</option>
                   <option value="vertieft">vertieft (Gravur)</option>
                 </select>
-                <label className="kompakt">Tiefe (mm) <input data-testid="text-neu-tiefe" inputMode="decimal" size={4} value={textTiefeText} onChange={(e) => { setTextTiefeText(e.target.value); const z = Number(e.target.value.trim().replace(",", ".")); if (Number.isFinite(z) && z > 0) setTextTiefe(z); }} /></label>
+                <label className="kompakt">Tiefe (mm) <input data-testid="text-neu-tiefe" inputMode="decimal" size={4} value={String(textTiefe)} onChange={(e) => { const z = Number(e.target.value.replace(",", ".")); if (Number.isFinite(z)) setTextTiefe(z); }} /></label>
                 <button type="button" className="primaer" data-testid="text-hinzu" onClick={() => textAufOberseite()}>
                   + Auf Oberseite platzieren
                 </button>
@@ -3862,20 +3860,14 @@ export function Zeichnen({
                   </label>
                 </div>
 
-                {gewaehlt.typ === "text" && (() => {
-                  const bezugForm = gewaehlt.bezug_fid ? teil.formen.find((f) => f.fid === gewaehlt.bezug_fid && f.aktiv !== false) : undefined;
-                  const traegerH = bezugForm
-                    ? formOberkante(bezugForm, teil.hoehe_mm)
-                    : traghoehe(teil, [gewaehlt.x, gewaehlt.y]);
-                  return (
-                    <TextPanel
-                      form={gewaehlt}
-                      teilBox={aussenBox(teil)}
-                      traegerHoehe={traegerH}
-                      onChange={(patch) => setzeFeld(auswahl, patch)}
-                    />
-                  );
-                })()}
+                {gewaehlt.typ === "text" && (
+                  <TextPanel
+                    form={gewaehlt}
+                    teilBox={aussenBox(teil)}
+                    teilHoehe={gesamthoehe(teil)}
+                    onChange={(patch) => setzeFeld(auswahl, patch)}
+                  />
+                )}
                 {gewaehlt.typ === "polygon" && auswahl !== null && (
                   <>
                     <p className="leise">{gewaehlt.punkte.length} Punkte</p>

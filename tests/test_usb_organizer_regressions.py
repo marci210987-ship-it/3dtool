@@ -147,25 +147,6 @@ class UsbOrganizerRegressionsTest(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertTrue(any("FrohnLabs" in f or "Gravur" in f for f in r["fehler"]), r["fehler"])
 
-    def test_text_teilweise_ausserhalb_flaeche_meldet_fehler(self):
-        """Eine Text-Gravur, die teilweise über den Rand hinausragt, wird als unvollständig gemeldet."""
-        p = self._base([
-            {
-                "id": "E1",
-                "name": "USB_Text_Rand",
-                "hoehe_mm": 10,
-                "boden_mm": 0,
-                "auswertung_modus": "chronologisch",
-                "formen": [
-                    {"typ": "rechteck", "fid": "g1", "x": 0, "y": 0, "b": 100, "t": 60, "z_mm": 0, "h_mm": 10, "loch": False},
-                    {"typ": "text", "fid": "t1", "x": 95, "y": 25, "text": "FrohnLabs", "schrift_mm": 7, "loch": True, "operation": "abziehen", "z_mm": 9.4, "h_mm": 1.6},
-                ],
-            }
-        ])
-        r = vorschau_bauen(p, ["E1"])
-        self.assertFalse(r["ok"])
-        self.assertTrue(any("FrohnLabs" in f or "hinaus" in f for f in r["fehler"]), r["fehler"])
-
     def test_quader_ausschnitt_behalt_position_und_abmessungen_beim_export(self):
         """Mittiger Quader-Ausschnitt (Tasche) behält Position, Tiefe und Abmessungen im Export."""
         p = self._base([

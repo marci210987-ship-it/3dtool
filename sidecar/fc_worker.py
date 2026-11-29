@@ -524,20 +524,6 @@ def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     return shape
 
 
-def _text_gravur_schneiden(plus, wk, titel: str):
-    """Schneidet eine Text-Gravur und stellt sicher, dass der gesamte Schriftzug die Oberfläche trifft."""
-    vol_vorher = float(plus.Volume)
-    schnitt = plus.common(wk)
-    neu = plus.cut(wk)
-    if abs(vol_vorher - float(neu.Volume)) <= 1e-5 or schnitt.isNull() or schnitt.Volume <= 1e-5:
-        raise ValueError("Text „%s“ (Gravur): Schriftzug berührt die Bauteiloberfläche nicht (Position oder Höhe z prüfen)." % titel)
-    lbb = _genaue_bbox(wk)
-    sbb = _genaue_bbox(schnitt)
-    if sbb.XLength < lbb.XLength - 0.5 or sbb.YLength < lbb.YLength - 0.5:
-        raise ValueError("Text „%s“ (Gravur): Schriftzug ragt über die Bauteilfläche hinaus oder liegt teilweise im Leeren." % titel)
-    return neu
-
-
 def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: float, chronologisch: bool, plus_start=None):
     """Wertet eine Formenliste entweder im Altprojekt-Modus (erst Vereinigen, dann Abziehen) oder chronologisch aus."""
     plus = plus_start
@@ -556,8 +542,8 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 if standard and schraege:
                     schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
                 werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
-                minus.append(("text" if form.get("typ") == "text" else "loch", str(form.get("text") or ""), werkzeuge[0]))
-                minus.extend(("senk", "", w) for w in werkzeuge[1:])
+                minus.append(("text" if form.get("typ") == "text" else "loch", werkzeuge[0]))
+                minus.extend(("senk", w) for w in werkzeuge[1:])
             elif op == "schnittmenge":
                 z0 = float(form.get("z_mm") or 0.0)
                 if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -577,11 +563,11 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             return None
         for s in schnitt:
             plus = plus.common(s)
-        for idx_m, titel, loch in minus:
-            if idx_m == "text":
-                plus = _text_gravur_schneiden(plus, loch, titel)
-            else:
-                plus = plus.cut(loch)
+        for idx_m, loch in minus:
+            vol_vorher = float(plus.Volume)
+            plus = plus.cut(loch)
+            if idx_m == "text" and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                raise ValueError("Text-Gravur berührt die Bauteiloberfläche nicht (Position oder Höhe z prüfen).")
         return plus
 
     nachlauf_minus = []
@@ -599,13 +585,13 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
             werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
             if plus is None:
-                nachlauf_minus.extend(("text" if form.get("typ") == "text" else "loch", str(form.get("text") or ""), wk) for wk in werkzeuge)
+                nachlauf_minus.extend(("text" if form.get("typ") == "text" else "loch", wk) for wk in werkzeuge)
             else:
                 for wk in werkzeuge:
-                    if form.get("typ") == "text":
-                        plus = _text_gravur_schneiden(plus, wk, str(form.get("text") or ""))
-                    else:
-                        plus = plus.cut(wk)
+                    vol_vorher = float(plus.Volume)
+                    plus = plus.cut(wk)
+                    if form.get("typ") == "text" and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                        raise ValueError("Text „%s“ (Gravur): Schriftzug berührt die Bauteiloberfläche nicht (Position oder Höhe z prüfen)." % (form.get("text") or ""))
         elif op == "schnittmenge":
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -630,11 +616,11 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                     plus = plus.common(s)
                 nachlauf_schnitt.clear()
             if nachlauf_minus:
-                for kind, titel, loch in nachlauf_minus:
-                    if kind == "text":
-                        plus = _text_gravur_schneiden(plus, loch, titel)
-                    else:
-                        plus = plus.cut(loch)
+                for kind, loch in nachlauf_minus:
+                    vol_vorher = float(plus.Volume)
+                    plus = plus.cut(loch)
+                    if kind == "text" and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+                        raise ValueError("Text-Gravur berührt die Bauteiloberfläche nicht (Position oder Höhe z prüfen).")
                 nachlauf_minus.clear()
     return plus
 

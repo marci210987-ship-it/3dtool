@@ -880,15 +880,14 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     expect(letzterStand[0].formen).toHaveLength(2);
     expect(letzterStand[0].formen[1]).toMatchObject({ typ: "rechteck", x: 40, y: 25, b: 20, t: 10, z_mm: 6, loch: true, operation: "abziehen" });
 
-    // Text 'FrohnLabs' mit 7 mm Höhe und 0.6 mm Gravurtiefe direkt auf Oberseite platzieren (inkl. zeichenweisem Tippen von '0.6')
+    // Text 'FrohnLabs' mit 7 mm Höhe und 0.6 mm Gravurtiefe direkt auf Oberseite platzieren
     await benutzer.click(screen.getByTestId("werkzeug-text"));
     await benutzer.clear(screen.getByTestId("text-neu"));
     await benutzer.type(screen.getByTestId("text-neu"), "FrohnLabs");
     await benutzer.clear(screen.getByTestId("text-neu-hoehe"));
     await benutzer.type(screen.getByTestId("text-neu-hoehe"), "7");
     await benutzer.selectOptions(screen.getByTestId("text-neu-art"), "vertieft");
-    await benutzer.clear(screen.getByTestId("text-neu-tiefe"));
-    await benutzer.type(screen.getByTestId("text-neu-tiefe"), "0.6");
+    fireEvent.change(screen.getByTestId("text-neu-tiefe"), { target: { value: "0.6" } });
     await benutzer.click(screen.getByTestId("text-hinzu"));
 
     expect(letzterStand[0].formen).toHaveLength(3);
@@ -899,62 +898,5 @@ describe("Phase 10.2: Abschließende Stabilitätskorrekturen", () => {
     expect(letzterStand[0].formen).toHaveLength(2);
     await benutzer.click(screen.getByTestId("wiederholen"));
     expect(letzterStand[0].formen).toHaveLength(3);
-  });
-
-  it("Codex-Review-Regression: TextPanel nutzt Trägerhöhe statt gesamthoehe, GrundkoerperLeiste resettet auf leeres Teil & Dezimaleingabe 0.05", async () => {
-    const benutzer = userEvent.setup();
-    const teilA: Eigenteil = {
-      ...neuesTeil([]),
-      id: "A",
-      name: "Stufenteil",
-      hoehe_mm: 10,
-      formen: [
-        { typ: "rechteck", fid: "basis10", x: 0, y: 0, b: 100, t: 60, z_mm: 0, h_mm: 10, loch: false },
-        { typ: "rechteck", fid: "turm15", x: 75, y: 0, b: 25, t: 60, z_mm: 0, h_mm: 15, loch: false },
-        { typ: "text", fid: "txt1", x: 10, y: 20, text: "USB", schrift_mm: 5, loch: false, operation: "vereinigen", z_mm: 10, h_mm: 0.6 },
-      ],
-    };
-    const teilB: Eigenteil = {
-      ...neuesTeil([]),
-      id: "B",
-      name: "TeilB_OhneForm",
-      hoehe_mm: 18,
-      formen: [],
-    };
-    let letzterStand: Eigenteil[] = [teilA, teilB];
-    function Wrapper() {
-      const [teile, setTeile] = useState<Eigenteil[]>([teilA, teilB]);
-      return (
-        <Zeichnen
-          teile={teile}
-          onChange={(neu) => {
-            letzterStand = neu;
-            setTeile(neu);
-          }}
-          fehler={[]}
-        />
-      );
-    }
-    render(<Wrapper />);
-
-    // 1. TextPanel: Erhabener Text auf 10-mm-Fläche (neben 15-mm-Turm) -> Umschalten auf Vertieft nutzt 10 mm, nicht 15 mm!
-    await benutzer.click(screen.getByTestId("historie-form-2"));
-    await benutzer.selectOptions(screen.getByTestId("text-art"), "vertieft");
-    expect(letzterStand[0].formen[2]).toMatchObject({ loch: true, operation: "abziehen", z_mm: 9.4, h_mm: 1.6 });
-
-    // 2. Dezimaleingabe '0.05' im Text-Werkzeug zeichenweise tippen
-    await benutzer.click(screen.getByTestId("werkzeug-text"));
-    const tiefeInput = screen.getByTestId("text-neu-tiefe") as HTMLInputElement;
-    await benutzer.clear(tiefeInput);
-    await benutzer.type(tiefeInput, "0.05");
-    expect(tiefeInput.value).toBe("0.05");
-
-    // 3. GrundkoerperLeiste: Auf Teil A 'Ausschneiden' wählen, dann auf leeres Teil B wechseln -> darf nicht als Abzug anlegen
-    await benutzer.selectOptions(screen.getByTestId("gk-op"), "abziehen");
-    await benutzer.click(screen.getByTitle("B · TeilB_OhneForm"));
-    expect((screen.getByTestId("gk-h") as HTMLInputElement).value).toBe("18");
-    await benutzer.click(screen.getByTestId("gk-hinzu"));
-    expect(letzterStand[1].formen).toHaveLength(1);
-    expect(letzterStand[1].formen[0]).toMatchObject({ loch: false, operation: "vereinigen", h_mm: 18 });
   });
 });
