@@ -1,5 +1,19 @@
 # Änderungsprotokoll
 
+## 0.9.2-beta.1
+
+Basis: Branch `fix/0.9-beta-release-blockers`, Commit `8689491` (0.9.0). Entwicklungsbranch `feature/rotation-0.9.2-beta`. Der lokale Stand 0.9.1 (Commit `edfea08`) lag nicht auf GitHub vor und ist **nicht** enthalten; er wird separat integriert.
+
+- **3D-Drehung** (neu, Werkzeug „Drehen“, Taste R, neben der bestehenden Z-Drehung): Formen und ganze Teile (auch importierte STL-Körper) um X, Y und Z drehen, relativ oder absolut, mit negativen Winkeln und Dezimalstellen, kombiniert (Reihenfolge X, Y, Z um die festen Achsen, rechtshändig).
+- Drehpunkt: Mittelpunkt der Form/Auswahl, Koordinatenursprung, freier Punkt (x, y, z) oder eine gewählte Bauteilkante (Drehung um deren Gerade). Mehrfachauswahl mit gemeinsamem Drehpunkt; Löcher in der Form drehen auf Wunsch mit.
+- 3D-Dreh-Gizmo (Ringe X rot, Y grün, Z blau, Drehpunkt und Kante sichtbar) und Live-Vorschau der echten FreeCAD-Geometrie; Bestätigen, Abbrechen, Zurücksetzen, Rückgängig/Wiederholen; globaler Versatz nach der Drehung.
+- Die Drehung geschieht im FreeCAD-Worker (`fc_worker._dreh3d_anwenden`) vor Vereinigung, Schnitt und Schnittmenge (Datenmodell `dreh3d` an Form und Teil, `sidecar/drehung.py`, `ui/src/drehung.ts`). Vorschau, STL, 3MF, STEP und FCStd zeigen dieselbe Geometrie. Projektdateien ohne `dreh3d` laden unverändert (Projektformat v2 bleibt).
+- Übernommen aus `ccr-24917351-03e7um` (erste 3D-Rotation, 0.7.0): Datenmodell, Rechenmodul und Geometrietests, Panel und Gizmo, Außenmaß-Schätzung (auf die 0.9-Dateien portiert, kein Merge). Aus `codex/rotation-3d` (PR #8) wurde nur das Konzept „Drehung des ganzen Teils nach allen Features“ berücksichtigt, kein Code.
+- Gezielt übernommen aus `fix/usb-organizer-ux-and-stability` (7 Commits, nicht in der Basis): Verrundungsfehler erhalten die gültige Geometrie, 3D-Text-Platzierung und Gravurprüfung, Quader-Ausschnitt mit Ausrichtung und Live-Vorschau, Prüfung flacher Folgetaschen, Review-Korrekturen. Ein Konflikt im Worker wurde so gelöst, dass auch gedrehte Werkzeuge und Senkungen die Prüfungen durchlaufen.
+- Fold-Handyhalter (Platte 160 × 90 × 6, Rückenlehne 150 × 6 × 100 um 20° nach hinten um die untere Kante, vorderer Anschlag) als Integrationstest mit Export in alle Formate.
+- Grenzen: gedrehte Formen lassen sich nicht spiegeln oder im Kreis anordnen; keine Fase/Rundung am Rand gedrehter Löcher; Teilkante und Seitenlöcher nicht mit gedrehten Formen kombinierbar (das ganze Teil drehen); gedrehte Teile nicht in der Schublade platzierbar; Kanten per Liste wählbar, nicht per Mausklick; Generator-Teile (Ersatzteile, Kabel, Gehäuse) sind nicht drehbar. Nicht gedruckt geprüft.
+- Windows-MSI: Die MSI-Version ist `0.9.2.1` (WiX erlaubt keinen Text wie „beta“), die Setup-EXE trägt `0.9.2-beta.1`.
+
 ## 0.9.0
 
 **CAD Studio 0.9 Beta** (Windows-Release-Vorbereitung, Branch `release/0.9-beta-windows`):
