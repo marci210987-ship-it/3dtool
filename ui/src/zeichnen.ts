@@ -1,5 +1,7 @@
 /** Datenmodell und Rechenlogik für eigene, gezeichnete Teile. Die Prüfung der Formen bleibt beim Sidecar. */
 
+import { drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
+
 export type Punkt = [number, number];
 
 export type KantenArt = "keine" | "fase" | "rund";
@@ -14,6 +16,8 @@ export interface FormOptionen {
   kante_mm?: number;
   /** Material: Verjüngung nach oben; Loch: Aufweitung nach oben (Senkung) */
   schraege_mm?: number;
+  /** 3D-Drehung dieser Form (Schritte und Versatz), siehe drehung.ts. Fehlt bei ungedrehten Formen. */
+  dreh3d?: Dreh3d;
 }
 
 export type Form =
@@ -70,6 +74,8 @@ export interface Eigenteil {
   profil?: Punkt[];
   dreh_x_mm?: number;
   dreh_y_mm?: number;
+  /** 3D-Drehung des ganzen Teils (nach allen Formen, Löchern und Seitenlöchern) */
+  dreh3d?: Dreh3d;
 }
 
 export const MIN_MM = 0.4;
@@ -215,10 +221,12 @@ export function aussenmass(formen: Form[], drehteil?: Pick<Eigenteil, "profil" |
 }
 
 export function verschieben(form: Form, dx: number, dy: number): Form {
+  // Eine gedrehte Form wandert starr: feste Drehpunkte und Drehachsen werden mitverschoben
+  const dreh = form.dreh3d ? { dreh3d: drehungVersetzt(form.dreh3d, dx, dy) } : {};
   if (form.typ === "polygon") {
-    return { ...form, punkte: form.punkte.map(([x, y]) => [bereinigen(x + dx), bereinigen(y + dy)] as Punkt) };
+    return { ...form, ...dreh, punkte: form.punkte.map(([x, y]) => [bereinigen(x + dx), bereinigen(y + dy)] as Punkt) };
   }
-  return { ...form, x: bereinigen(form.x + dx), y: bereinigen(form.y + dy) };
+  return { ...form, ...dreh, x: bereinigen(form.x + dx), y: bereinigen(form.y + dy) };
 }
 
 export function rechteckAus(a: Punkt, b: Punkt, loch: boolean): Form | null {
@@ -611,9 +619,14 @@ function drehePunkt(p: Punkt, mitte: Punkt, grad: number): Punkt {
   return [bereinigen(mitte[0] + dx * Math.cos(w) - dy * Math.sin(w)), bereinigen(mitte[1] + dx * Math.sin(w) + dy * Math.cos(w))];
 }
 
+/** Hat die Form eine wirksame 3D-Drehung? Gedrehte Formen lassen sich nicht spiegeln oder im Kreis anordnen. */
+export function istGedreht3d(form: Form): boolean {
+  return hatDrehung(form.dreh3d);
+}
+
 /** Ob sich die Form drehen lässt: Rechtecke bleiben achsparallel und sind ausgenommen. */
 export function laesstSichDrehen(form: Form): boolean {
-  if (form.typ === "text") return false;
+  if (form.typ === "text" || istGedreht3d(form)) return false;
   return !(form.typ === "rechteck" && form.keil_mm);
 }
 
@@ -648,6 +661,8 @@ export function kreismuster(form: Form, mitte: Punkt, anzahl: number, gesamtWink
  * Ein Keil läuft nach dem Spiegeln an der waagrechten Achse in die Gegenrichtung (vorn und hinten tauschen).
  */
 export function spiegeln(form: Form, achse: "x" | "y", pos: number, teilHoehe: number): Form {
+  // Eine 3D-Drehung spiegelt sich nicht mit der Zeichnung mit; gedrehte Formen bleiben unverändert
+  if (istGedreht3d(form)) return form;
   const sp = (v: number) => bereinigen(2 * pos - v);
   if (form.typ === "kreis") {
     return achse === "x" ? { ...form, x: sp(form.x) } : { ...form, y: sp(form.y) };

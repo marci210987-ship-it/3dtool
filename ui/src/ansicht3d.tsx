@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { api } from "./api";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
+import { winkelDifferenz, winkelUmAchse } from "./drehung";
 import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
 
 export interface Netz {
@@ -12,6 +13,39 @@ export interface Netz {
   dreiecke: number[];
   bbox_mm: number[];
   volumen_mm3: number;
+  /** Verschiebung der Drucklage in z (die Ansicht zeigt das Teil mit dem tiefsten Punkt auf z = 0) */
+  versatz_z_mm?: number;
+}
+
+/** Dreh-Hilfe (Gizmo) für das Werkzeug „Drehen“: Ringe um den Drehpunkt in den Achsenfarben, Ziehen ändert den Winkel. */
+export interface Drehhilfe {
+  /** Drehpunkt in Modellkoordinaten (wie gezeichnet, vor der Drucklage) */
+  pivot: [number, number, number];
+  radius: number;
+  aktiv: "x" | "y" | "z" | "kante";
+  winkel: { x: number; y: number; z: number; w: number };
+  /** Gewählte Kante: Mitte p und Richtung r */
+  kante?: { p: [number, number, number]; r: [number, number, number] };
+  /** Neuer Wert (Grad) für die Achse, die am Ring gezogen wird */
+  onWinkel: (achse: "x" | "y" | "z" | "kante", grad: number) => void;
+}
+
+const GIZMO_FARBE = { x: 0xd93636, y: 0x2a9d4a, z: 0x2f6fe0, kante: 0xe0a100 } as const;
+type GizmoAchse = keyof typeof GIZMO_FARBE;
+const NORMALE: Record<"x" | "y" | "z", [number, number, number]> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+// Nullrichtung des Winkels je Achse (so dreht +Winkel von u nach n × u: x: y→z, y: z→x, z: x→y)
+const NULLRICHTUNG: Record<"x" | "y" | "z", [number, number, number]> = { x: [0, 1, 0], y: [0, 0, 1], z: [1, 0, 0] };
+
+function achsenBasis(a: GizmoAchse, kante?: { r: [number, number, number] }): { n: [number, number, number]; u: [number, number, number] } {
+  if (a !== "kante") return { n: NORMALE[a], u: NULLRICHTUNG[a] };
+  const r = kante?.r ?? [1, 0, 0];
+  const l = Math.hypot(r[0], r[1], r[2]) || 1;
+  const n: [number, number, number] = [r[0] / l, r[1] / l, r[2] / l];
+  // beliebige Senkrechte zur Kante
+  const hilf: [number, number, number] = Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const u: [number, number, number] = [n[1] * hilf[2] - n[2] * hilf[1], n[2] * hilf[0] - n[0] * hilf[2], n[0] * hilf[1] - n[1] * hilf[0]];
+  const lu = Math.hypot(u[0], u[1], u[2]) || 1;
+  return { n, u: [u[0] / lu, u[1] / lu, u[2] / lu] };
 }
 
 interface VorschauAntwort {
@@ -49,7 +83,13 @@ export function Ansicht3D({
   freecadPfad,
   modus,
   titel = "3D-Ansicht",
+  drehhilfe,
+  kameraFest = false,
 }: {
+  /** Dreh-Gizmo anzeigen (Werkzeug „Drehen“) */
+  drehhilfe?: Drehhilfe;
+  /** Die Kamera bei neuen Netzen nicht neu ausrichten (Live-Vorschau beim Drehen) */
+  kameraFest?: boolean;
   projekt: unknown;
   teilIds?: string[];
   /** Bereich, aus dem gebaut wird: ersatz, kabel oder gehaeuse (sonst gezeichnete Teile aus teilIds) */
@@ -65,6 +105,7 @@ export function Ansicht3D({
     controls: OrbitControls;
     gruppe: THREE.Group;
     messGruppe: THREE.Group;
+    hilfGruppe: THREE.Group;
     ebene: THREE.Plane;
     zeichnen: () => void;
   } | null>(null);
@@ -84,6 +125,15 @@ export function Ansicht3D({
   const [messPunkte, setMessPunkte] = useState<Array<{ szene: Vek; modell: Vek; teil: number }>>([]);
   const messModusRef = useRef(false);
   messModusRef.current = messModus;
+  const drehhilfeRef = useRef<Drehhilfe | undefined>(undefined);
+  drehhilfeRef.current = drehhilfe;
+  const kameraFestRef = useRef(false);
+  kameraFestRef.current = kameraFest;
+  const kameraGesetzt = useRef(false);
+  const szeneVersatzZ = useRef(0);
+  // Prüfmarken: Bildschirmposition eines Punkts auf jedem Ring (für automatische Bedientests, siehe data-gizmo-*)
+  const gizmoMarken = useRef<Array<{ achse: GizmoAchse; punkt: THREE.Vector3 }>>([]);
+  const gizmoZiehen = useRef<{ achse: GizmoAchse; start: number; letzter: number; summe: number; ausgang: number } | null>(null);
   const zaehler = useRef(0);
   const kanal = useRef(crypto.randomUUID());
   const [versteckt, setVersteckt] = useState<string[]>([]);
@@ -128,13 +178,25 @@ export function Ansicht3D({
     scene.add(gruppe);
     const messGruppe = new THREE.Group();
     scene.add(messGruppe);
+    const hilfGruppe = new THREE.Group();
+    hilfGruppe.rotation.x = -Math.PI / 2; // wie die Modellgruppe: z nach oben
+    scene.add(hilfGruppe);
     const ebene = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6); // ohne Schnitt: alles bleibt sichtbar
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.target.set(60, 10, -40);
-    const zeichnen = () => renderer.render(scene, camera);
+    const zeichnen = () => {
+      renderer.render(scene, camera);
+      // Bildschirmposition der Ring-Marken als Attribute (nur für Bedientests und Hilfen)
+      camera.updateMatrixWorld();
+      const rect = renderer.domElement.getBoundingClientRect();
+      for (const m of gizmoMarken.current) {
+        const v = m.punkt.clone().applyMatrix4(hilfGruppe.matrixWorld).project(camera);
+        el.setAttribute(`data-gizmo-${m.achse}`, `${Math.round(rect.left + ((v.x + 1) / 2) * rect.width)},${Math.round(rect.top + ((1 - v.y) / 2) * rect.height)}`);
+      }
+    };
     controls.addEventListener("change", zeichnen);
-    szene.current = { renderer, scene, camera, controls, gruppe, messGruppe, ebene, zeichnen };
+    szene.current = { renderer, scene, camera, controls, gruppe, messGruppe, hilfGruppe, ebene, zeichnen };
     const beobachter = new ResizeObserver(() => {
       const breite = el.clientWidth || 600;
       renderer.setSize(breite, hoehe);
@@ -185,7 +247,10 @@ export function Ansicht3D({
       teilGruppe.position.x = dx[i];
       s.gruppe.add(teilGruppe);
     });
-    if (netze.length) {
+    if (netze.length && kameraFestRef.current && kameraGesetzt.current) {
+      // Live-Vorschau beim Drehen: die Ansicht des Benutzers bleibt stehen
+    } else if (netze.length) {
+      kameraGesetzt.current = true;
       const box = new THREE.Box3().setFromObject(s.gruppe);
       const mitte = box.getCenter(new THREE.Vector3());
       const groesse = box.getSize(new THREE.Vector3());
@@ -288,6 +353,169 @@ export function Ansicht3D({
     return () => {
       el.removeEventListener("pointerdown", runter);
       el.removeEventListener("pointerup", hoch);
+    };
+  }, [offen]);
+
+  // Dreh-Gizmo: Ringe in den Achsenfarben um den Drehpunkt (Modellkoordinaten, z nach oben)
+  szeneVersatzZ.current = netze[0]?.versatz_z_mm ?? 0;
+  const gizmoSchluessel = drehhilfe ? JSON.stringify([drehhilfe.pivot, drehhilfe.radius, drehhilfe.aktiv, drehhilfe.winkel, drehhilfe.kante, netze[0]?.versatz_z_mm ?? 0]) : "";
+  useEffect(() => {
+    const s = szene.current;
+    if (!s) return;
+    const alt = [...s.hilfGruppe.children];
+    s.hilfGruppe.clear();
+    for (const o of alt) {
+      o.traverse((m) => {
+        const mesh = m as THREE.Mesh;
+        mesh.geometry?.dispose();
+        (mesh.material as THREE.Material | undefined)?.dispose?.();
+      });
+    }
+    const h = drehhilfeRef.current;
+    const el = host.current;
+    if (el) for (const k of ["x", "y", "z", "kante"]) el.removeAttribute(`data-gizmo-${k}`);
+    gizmoMarken.current = [];
+    if (!h) {
+      s.zeichnen();
+      return;
+    }
+    const dz = netze[0]?.versatz_z_mm ?? 0;
+    const mitte = new THREE.Vector3(h.pivot[0], h.pivot[1], h.pivot[2] + dz);
+    const achsen: GizmoAchse[] = h.aktiv === "kante" ? ["kante"] : ["x", "y", "z"];
+    const grundRad = Math.max(h.radius, 8);
+    const material = (farbe: number, deckkraft: number) => new THREE.MeshBasicMaterial({ color: farbe, transparent: true, opacity: deckkraft, depthTest: false });
+    const kugel = new THREE.Mesh(new THREE.SphereGeometry(grundRad * 0.04, 12, 12), material(0x1b2a3f, 1));
+    kugel.position.copy(mitte);
+    kugel.renderOrder = 20;
+    s.hilfGruppe.add(kugel);
+    if (h.kante) {
+      // Gewählte Kante als gelbe Achse, deutlich über das Teil hinaus
+      const r = new THREE.Vector3(...h.kante.r);
+      const richtung = r.clone().normalize();
+      const halb = Math.max(r.length() / 2, grundRad) * 1.3;
+      const p = new THREE.Vector3(h.kante.p[0], h.kante.p[1], h.kante.p[2] + dz);
+      const geo = new THREE.BufferGeometry().setFromPoints([p.clone().addScaledVector(richtung, -halb), p.clone().addScaledVector(richtung, halb)]);
+      const linie = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: GIZMO_FARBE.kante, depthTest: false }));
+      linie.renderOrder = 20;
+      s.hilfGruppe.add(linie);
+    }
+    for (const a of achsen) {
+      const { n, u } = achsenBasis(a, h.kante);
+      const aktiv = a === h.aktiv || (a !== "kante" && h.aktiv === "kante");
+      const farbe = GIZMO_FARBE[a];
+      const radius = a === "kante" && h.kante ? grundRad : grundRad;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * (aktiv ? 0.025 : 0.015), 8, 72), material(farbe, aktiv ? 1 : 0.55));
+      // Torus liegt in der xy-Ebene (Normale z): auf die Achse n drehen
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...n));
+      ring.position.copy(a === "kante" && h.kante ? new THREE.Vector3(h.kante.p[0], h.kante.p[1], h.kante.p[2] + dz) : mitte);
+      ring.renderOrder = 19;
+      ring.userData.gizmoAchse = a;
+      s.hilfGruppe.add(ring);
+      // Unsichtbarer, dickerer Ring zum Greifen
+      const griff = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.07, 6, 48), new THREE.MeshBasicMaterial({ visible: false }));
+      griff.quaternion.copy(ring.quaternion);
+      griff.position.copy(ring.position);
+      griff.userData.gizmoAchse = a;
+      griff.userData.griff = true;
+      s.hilfGruppe.add(griff);
+      // Zeiger: Punkt auf dem Ring bei aktuellem Winkel
+      const grad = a === "kante" ? h.winkel.w : h.winkel[a];
+      const v = new THREE.Vector3().crossVectors(new THREE.Vector3(...n), new THREE.Vector3(...u));
+      const winkel = (grad * Math.PI) / 180;
+      const punkt = ring.position.clone().addScaledVector(new THREE.Vector3(...u), Math.cos(winkel) * radius).addScaledVector(v, Math.sin(winkel) * radius);
+      const nullpunkt = ring.position.clone().addScaledVector(new THREE.Vector3(...u), radius);
+      const nullLinie = new THREE.Line(new THREE.BufferGeometry().setFromPoints([ring.position, nullpunkt]), new THREE.LineBasicMaterial({ color: farbe, transparent: true, opacity: 0.35, depthTest: false }));
+      nullLinie.renderOrder = 19;
+      s.hilfGruppe.add(nullLinie);
+      if (Math.abs(grad) > 1e-6) {
+        const zeiger = new THREE.Line(new THREE.BufferGeometry().setFromPoints([ring.position, punkt]), new THREE.LineBasicMaterial({ color: farbe, depthTest: false }));
+        zeiger.renderOrder = 21;
+        s.hilfGruppe.add(zeiger);
+      }
+      gizmoMarken.current.push({ achse: a, punkt: ring.position.clone().addScaledVector(new THREE.Vector3(...u), Math.cos(Math.PI / 4) * radius).addScaledVector(v, Math.sin(Math.PI / 4) * radius) });
+      const knopf = new THREE.Mesh(new THREE.SphereGeometry(radius * (aktiv ? 0.05 : 0.035), 10, 10), material(farbe, 1));
+      knopf.position.copy(punkt);
+      knopf.renderOrder = 22;
+      s.hilfGruppe.add(knopf);
+    }
+    s.zeichnen();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gizmoSchluessel, offen]);
+
+  // Ziehen am Ring ändert den Winkel. Der Strahl wird mit der Ringebene geschnitten und der Winkel um die Achse gemessen.
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !offen) return;
+    const strahlImModell = (e: PointerEvent): THREE.Ray | null => {
+      const s = szene.current;
+      if (!s) return null;
+      const rect = s.renderer.domElement.getBoundingClientRect();
+      const maus = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(maus, s.camera);
+      s.hilfGruppe.updateMatrixWorld(true);
+      const zurueck = s.hilfGruppe.matrixWorld.clone().invert();
+      return rc.ray.clone().applyMatrix4(zurueck);
+    };
+    const winkelAm = (e: PointerEvent, achse: GizmoAchse): number | null => {
+      const h = drehhilfeRef.current;
+      const s = szene.current;
+      const ray = strahlImModell(e);
+      if (!h || !s || !ray) return null;
+      const { n, u } = achsenBasis(achse, h.kante);
+      const c = achse === "kante" && h.kante ? new THREE.Vector3(h.kante.p[0], h.kante.p[1], h.kante.p[2]) : new THREE.Vector3(h.pivot[0], h.pivot[1], h.pivot[2]);
+      const versatz = szeneVersatzZ.current;
+      const mittelpunkt = c.clone().add(new THREE.Vector3(0, 0, versatz));
+      const ebene = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...n), mittelpunkt);
+      const treffer = ray.intersectPlane(ebene, new THREE.Vector3());
+      if (!treffer) return null;
+      return winkelUmAchse([treffer.x, treffer.y, treffer.z], [mittelpunkt.x, mittelpunkt.y, mittelpunkt.z], n, u);
+    };
+    const runter = (e: PointerEvent) => {
+      const h = drehhilfeRef.current;
+      const s = szene.current;
+      if (!h || !s || messModusRef.current || e.button !== 0) return;
+      const rect = s.renderer.domElement.getBoundingClientRect();
+      const maus = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(maus, s.camera);
+      const griffe = s.hilfGruppe.children.filter((o) => o.userData.griff);
+      const treffer = rc.intersectObjects(griffe, false)[0];
+      if (!treffer) return;
+      const achse = treffer.object.userData.gizmoAchse as GizmoAchse;
+      const w0 = winkelAm(e, achse);
+      if (w0 === null) return;
+      e.stopPropagation();
+      e.preventDefault();
+      s.controls.enabled = false;
+      const ausgang = achse === "kante" ? h.winkel.w : h.winkel[achse];
+      gizmoZiehen.current = { achse, start: w0, letzter: w0, summe: 0, ausgang };
+    };
+    const bewegt = (e: PointerEvent) => {
+      const z = gizmoZiehen.current;
+      const h = drehhilfeRef.current;
+      if (!z || !h) return;
+      const w = winkelAm(e, z.achse);
+      if (w === null) return;
+      z.summe += winkelDifferenz(w, z.letzter);
+      z.letzter = w;
+      const roh = z.ausgang + z.summe;
+      const schritt = e.shiftKey ? 15 : 1;
+      h.onWinkel(z.achse, Math.round(roh / schritt) * schritt);
+    };
+    const hoch = () => {
+      if (!gizmoZiehen.current) return;
+      gizmoZiehen.current = null;
+      const s = szene.current;
+      if (s) s.controls.enabled = true;
+    };
+    el.addEventListener("pointerdown", runter, true);
+    window.addEventListener("pointermove", bewegt);
+    window.addEventListener("pointerup", hoch);
+    return () => {
+      el.removeEventListener("pointerdown", runter, true);
+      window.removeEventListener("pointermove", bewegt);
+      window.removeEventListener("pointerup", hoch);
     };
   }, [offen]);
 

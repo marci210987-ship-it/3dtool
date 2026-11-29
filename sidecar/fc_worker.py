@@ -590,7 +590,11 @@ def _shapes_fuer(teil: dict):
 
         return {"Rastclip": _drucklage(make_rastclip_shape(params), App)}, {"zentriert": False}
     if rolle == "eigen":
-        return {"Eigenteil": _drucklage(_eigen_shape(params), App)}, {"zentriert": False}
+        roh = _eigen_shape(params)
+        zmin = _genaue_bbox(roh).ZMin
+        # Die Drucklage setzt den tiefsten Punkt auf z = 0. Die Verschiebung wird gemeldet, damit die 3D-Ansicht den Drehpunkt
+        # (in den gezeichneten Koordinaten) an die richtige Höhe legt.
+        return {"Eigenteil": _drucklage(roh, App)}, {"zentriert": False, "versatz_z_mm": round(-zmin, 4) if abs(zmin) > 1e-4 else 0.0}
     if rolle == "ersatzteil":
         from sidecar.ersatzteil_geom import baue_ersatzteil
 
@@ -836,7 +840,7 @@ def vorschau_netze(anfrage: dict) -> dict:
     netze = []
     hinweise: list[str] = []
     for teil in anfrage.get("teile") or []:
-        shapes, _meta = _shapes_fuer(teil)
+        shapes, meta = _shapes_fuer(teil)
         for name, shape in shapes.items():
             punkte, dreiecke = shape.tessellate(toleranz)
             bb = _genaue_bbox(shape)
@@ -848,6 +852,7 @@ def vorschau_netze(anfrage: dict) -> dict:
                     "dreiecke": [i for d in dreiecke for i in d],
                     "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
                     "volumen_mm3": round(shape.Volume, 1),
+                    "versatz_z_mm": float(meta.get("versatz_z_mm") or 0.0),
                 }
             )
             if teil.get("rolle") in ("eigen", "ersatzteil", "kabel", "gehaeuse"):
