@@ -5,6 +5,7 @@ import { Ansicht3D, type BohrVorschau3D, type Drehhilfe, type StlKlickInfo } fro
 import { DrehenPanel } from "./drehen";
 import { hatDrehung } from "./dreh3d";
 import { aussenmass3d, entwurfAnwenden, entwurfDrehpunkt, entwurfWirkt, teilBox, type Entwurf as DrehEntwurf } from "./drehung";
+import { AusrichtenPanel } from "./ausrichten_panel";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
@@ -42,9 +43,8 @@ import { stlBereichStrecken, stlBereichVerschieben, type Achse as StlAchse, type
 import {
   aussenBox,
   aussenmass,
-  bauteileAusrichten,
-  type BauteilAusrichtung,
   bereinigen,
+  type FangHalt,
   booleschKombinieren,
   flaecheSkizzeAnwenden,
   type FlaechenSkizze,
@@ -474,6 +474,7 @@ export function Zeichnen({
   }
 
   const fangSchwelle = Math.max(raster, W / 55);
+  const fangHalt = useRef<FangHalt>({});
 
   function welt(e: { clientX: number; clientY: number }, mitFang = true): Punkt {
     const svg = svgRef.current;
@@ -486,7 +487,8 @@ export function Zeichnen({
     const p = pt.matrixTransform(m.inverse());
     const gerastet: Punkt = [runden(p.x, raster), runden(-p.y, raster)];
     if (!mitFang || !fangAn || !teil) return gerastet;
-    const ziel = einrasten(gerastet, fangpunkte(teil.formen, ziehen ? ziehen.index : null), fangSchwelle);
+    const ziel = einrasten(gerastet, fangpunkte(teil.formen, ziehen ? ziehen.index : null), fangSchwelle, fangHalt.current);
+    fangHalt.current = { x: ziel.fangX, y: ziel.fangY };
     return ziel.punkt;
   }
 
@@ -621,16 +623,19 @@ export function Zeichnen({
     setZeiger(p);
     if (entwurf) {
       setEntwurf({ ...entwurf, b: p });
-      const f = fangAn ? einrasten(p, fangpunkte(teil?.formen ?? []), fangSchwelle) : null;
+      const f = fangAn ? einrasten(p, fangpunkte(teil?.formen ?? []), fangSchwelle, fangHalt.current) : null;
+      if (f) fangHalt.current = { x: f.fangX, y: f.fangY };
       setFangLinien({ x: f?.fangX, y: f?.fangY });
     }
     if (polyPunkte.length > 0 && fangAn) {
-      const f = einrasten(p, fangpunkte(teil?.formen ?? []), fangSchwelle);
+      const f = einrasten(p, fangpunkte(teil?.formen ?? []), fangSchwelle, fangHalt.current);
+      fangHalt.current = { x: f.fangX, y: f.fangY };
       setFangLinien({ x: f.fangX, y: f.fangY });
     }
     if (punktZug !== null && teil && auswahl !== null) {
       const q = welt(e, false);
-      const ziel = fangAn ? einrasten(q, fangpunkte(teil.formen, auswahl), fangSchwelle) : { punkt: q, fangX: undefined, fangY: undefined };
+      const ziel = fangAn ? einrasten(q, fangpunkte(teil.formen, auswahl), fangSchwelle, fangHalt.current) : { punkt: q, fangX: undefined, fangY: undefined };
+      if (fangAn) fangHalt.current = { x: ziel.fangX, y: ziel.fangY };
       setFangLinien({ x: ziel.fangX, y: ziel.fangY });
       formen(teil.formen.map((f, i) => (i === auswahl ? punktVerschieben(f, punktZug, ziel.punkt) : f)), "zug");
     }
@@ -639,9 +644,10 @@ export function Zeichnen({
       let dy = p[1] - ziehen.start[1];
       const ids = new Set(ziehen.gruppe ? ziehen.gruppe.map((g) => g.index) : [ziehen.index]);
       if (fangAn) {
-        const s = verschiebenMitFang(ziehen.original, dx, dy, teil.formen.filter((_, i) => !ids.has(i)), fangSchwelle);
+        const s = verschiebenMitFang(ziehen.original, dx, dy, teil.formen.filter((_, i) => !ids.has(i)), fangSchwelle, fangHalt.current);
         dx = s.dx;
         dy = s.dy;
+        fangHalt.current = { x: s.fangX, y: s.fangY };
         setFangLinien({ x: s.fangX, y: s.fangY });
       }
       if (ziehen.gruppe) {
@@ -660,6 +666,7 @@ export function Zeichnen({
       setPanZug(null);
       return;
     }
+    fangHalt.current = {};
     setFangLinien({});
     if (ziehen) setZiehen(null);
     if (punktZug !== null) setPunktZug(null);
@@ -712,6 +719,7 @@ export function Zeichnen({
       const box = gruppeBox(teil.formen, gruppe)!;
       merke();
       svgRef.current?.setPointerCapture(e.pointerId);
+      fangHalt.current = {};
       setZiehen({
         index,
         start: welt(e, false),
@@ -723,6 +731,7 @@ export function Zeichnen({
     if (index !== auswahl) setPunktAuswahl(null);
     merke();
     svgRef.current?.setPointerCapture(e.pointerId);
+    fangHalt.current = {};
     setAuswahl(index);
     setZiehen({ index, start: welt(e, false), original: teil.formen[index] });
   }
@@ -2044,6 +2053,9 @@ export function Zeichnen({
                   <g stroke="#d4572b" strokeWidth={0.35} strokeDasharray="1.5 1" pointerEvents="none" data-testid="fanglinien">
                     {fangLinien.x !== undefined && <line x1={fangLinien.x} y1={cam.y0} x2={fangLinien.x} y2={cam.y0 + cam.h} />}
                     {fangLinien.y !== undefined && <line x1={cam.x0} y1={fangLinien.y} x2={cam.x0 + cam.w} y2={fangLinien.y} />}
+                    {fangLinien.x !== undefined && fangLinien.y !== undefined && (
+                      <circle data-testid="fangpunkt" cx={fangLinien.x} cy={fangLinien.y} r={Math.max(0.8, W / 90)} fill="none" stroke="#d4572b" strokeWidth={0.7} />
+                    )}
                   </g>
                 )}
                 {entwurf && (
@@ -3564,61 +3576,20 @@ export function Zeichnen({
                     <button type="button" data-testid="gruppe-duplizieren" onClick={dupliziereKontext}>Duplizieren</button>
                   </div>
                 </div>
-                {auswahlTeile.length >= 2 && (() => {
-                  const basisTeil = teile.find((t) => t.id === auswahlTeile[0]);
-                  const zielTeile = auswahlTeile.slice(1).map((id) => teile.find((t) => t.id === id)).filter((t): t is Eigenteil => Boolean(t));
-                  if (!basisTeil || zielTeile.length === 0) return null;
-                  const abMm = Number(ausrichtenAbstand.replace(",", ".")) || 0;
-                  const ausrichtenAnwenden = (art: BauteilAusrichtung) => {
-                    const zielIds = new Set(zielTeile.map((t) => t.id));
-                    onChange(teile.map((t) => (zielIds.has(t.id) ? bauteileAusrichten(basisTeil, t, art, abMm) : t)));
-                    einpassen();
-                  };
-                  return (
-                    <div className="prop-gruppe" data-testid="bauteile-ausrichten-panel">
-                      <p className="prop-titel">Bauteile zueinander ausrichten</p>
-                      <p className="leise" style={{ gridColumn: "1 / -1", margin: 0 }}>
-                        Referenz (fest): <strong data-testid="ausrichten-referenz-name">{basisTeil.name}</strong>
-                        {" · "}Bewegt: <strong>{zielTeile.map((z) => z.name).join(", ")}</strong>
-                      </p>
-                      {auswahlTeile.length === 2 && (
-                        <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
-                          <button
-                            type="button"
-                            className="mini-knopf"
-                            data-testid="ausrichten-referenz-tauschen"
-                            onClick={() => setAuswahlTeile([auswahlTeile[1], auswahlTeile[0]])}
-                          >
-                            Referenz tauschen
-                          </button>
-                        </div>
-                      )}
-                      <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
-                        <button type="button" data-testid="ausrichten-links" onClick={() => ausrichtenAnwenden("links")}>Links bündig</button>
-                        <button type="button" data-testid="ausrichten-mitte-x" onClick={() => ausrichtenAnwenden("mitte_x")}>Mittig X</button>
-                        <button type="button" data-testid="ausrichten-rechts" onClick={() => ausrichtenAnwenden("rechts")}>Rechts bündig</button>
-                        <button type="button" data-testid="ausrichten-vorne" onClick={() => ausrichtenAnwenden("vorne")}>Vorne bündig</button>
-                        <button type="button" data-testid="ausrichten-mitte-y" onClick={() => ausrichtenAnwenden("mitte_y")}>Mittig Y</button>
-                        <button type="button" data-testid="ausrichten-hinten" onClick={() => ausrichtenAnwenden("hinten")}>Hinten bündig</button>
-                        <button type="button" data-testid="ausrichten-aufsetzen-z" onClick={() => ausrichtenAnwenden("aufsetzen_z")}>Aufsetzen (Z)</button>
-                      </div>
-                      <label style={{ gridColumn: "1 / -1" }}>
-                        Abstand (mm)
-                        <input data-testid="ausrichten-abstand" inputMode="decimal" value={ausrichtenAbstand} onChange={(e) => setAusrichtenAbstand(e.target.value)} />
-                      </label>
-                      <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
-                        <button type="button" data-testid="ausrichten-abstand-x" onClick={() => ausrichtenAnwenden("abstand_x")}>Abstand X</button>
-                        <button type="button" data-testid="ausrichten-abstand-y" onClick={() => ausrichtenAnwenden("abstand_y")}>Abstand Y</button>
-                        <button type="button" data-testid="ausrichten-abstand-z" onClick={() => ausrichtenAnwenden("abstand_z")}>Abstand Z</button>
-                      </div>
-                      {(basisTeil.mesh_stl || zielTeile.some((z) => z.mesh_stl)) && (
-                        <p className="leise" style={{ gridColumn: "1 / -1", margin: 0 }}>
-                          Hinweis: Bei importierten STL-Modellen wird ausschließlich die Position angepasst; die Dreiecksgeometrie bleibt unverändert.
-                        </p>
-                      )}
-                    </div>
-                  );
-                })()}
+                {auswahlTeile.length >= 2 && (
+                  <AusrichtenPanel
+                    teile={teile}
+                    referenzId={auswahlTeile[0]}
+                    zielIds={auswahlTeile.slice(1)}
+                    abstandText={ausrichtenAbstand}
+                    onAbstand={setAusrichtenAbstand}
+                    onReferenzTauschen={auswahlTeile.length === 2 ? () => setAuswahlTeile([auswahlTeile[1], auswahlTeile[0]]) : undefined}
+                    onAnwenden={(neu) => {
+                      onChange(neu);
+                      einpassen();
+                    }}
+                  />
+                )}
                 <div className="knopfzeile">
                   {gruppeAktiv && (
                     <>
