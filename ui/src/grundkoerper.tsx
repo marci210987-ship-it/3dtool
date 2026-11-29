@@ -1,33 +1,27 @@
-import { useEffect, useState } from "react";
-import { bedingungenAnwenden, type Bedingung, type RandSeiteX, type RandSeiteY } from "./bedingungen";
-import { bereinigen, gesamthoehe, obersteTragForm, type Eigenteil, type Form } from "./zeichnen";
+import { useState } from "react";
+import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
+import type { Eigenteil, Form } from "./zeichnen";
 
 type Art = "platte" | "zylinder" | "ring" | "kugel" | "kegel" | "ellipse" | "bohrung";
 
 /**
  * Einsteigerfreundliches Panel: Grundkörper und Bohrungen direkt über Maße (mm) erstellen,
- * inklusive automatischer Zentrierung, Randabstand, Ausschneiden und Live-Vorschau.
+ * inklusive automatischer Zentrierung oder Randabstand ohne Koordinatenrechnen.
  */
 export function GrundkoerperLeiste({
   teil,
   onAnwenden,
-  onVorschauChange,
 }: {
   teil: Eigenteil;
   onAnwenden: (neu: Eigenteil, auswahlIndex: number) => void;
-  onVorschauChange?: (vorschau: { form: Form; op: "vereinigen" | "abziehen" } | null) => void;
 }) {
   const [art, setArt] = useState<Art>("platte");
-  const [op, setOp] = useState<"vereinigen" | "abziehen">("vereinigen");
   const [b, setB] = useState("80");
   const [t, setT] = useState("60");
   const [d, setD] = useState("30");
   const [dInnen, setDInnen] = useState("10");
   const [h, setH] = useState(String(teil.hoehe_mm));
-  const [xPos, setXPos] = useState("0");
-  const [yPos, setYPos] = useState("0");
   const [zStart, setZStart] = useState("0");
-  const [aufOberseite, setAufOberseite] = useState(false);
   const [lage, setLage] = useState<"mittig" | "rand" | "ursprung">("mittig");
   const [seiteX, setSeiteX] = useState<RandSeiteX>("links");
   const [abstandX, setAbstandX] = useState("10");
@@ -38,69 +32,7 @@ export function GrundkoerperLeiste({
     const n = Number(s.trim().replace(",", "."));
     return Number.isFinite(n) && n > 0 ? n : fallback;
   };
-  const num = (s: string, fallback = 0) => {
-    const n = Number(s.trim().replace(",", "."));
-    return Number.isFinite(n) ? n : fallback;
-  };
   const bezug = teil.formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
-
-  function bauePlatteOderZylinder(formenBasis: Form[], bedBasis: Bedingung[]) {
-    const hoehe = zahl(h, teil.hoehe_mm);
-    const trag = aufOberseite ? obersteTragForm({ ...teil, formen: formenBasis }) : null;
-    const obenZ = trag ? trag.topZ : gesamthoehe({ ...teil, formen: formenBasis });
-    const bezugForm = formenBasis.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
-    const istAbzug = op === "abziehen";
-    const z0 = aufOberseite
-      ? (istAbzug ? Math.max(0, bereinigen(obenZ - hoehe)) : bereinigen(obenZ))
-      : Math.max(0, num(zStart, 0));
-    const hEff = istAbzug && aufOberseite ? bereinigen(hoehe + 1) : hoehe;
-    const zPatch = z0 > 0 ? { z_mm: z0 } : {};
-    const bezugOpt = trag && aufOberseite
-      ? { bezug_fid: trag.fid, ...(istAbzug ? { bezug_tiefe_mm: hoehe } : {}) }
-      : {};
-    const opOpt = istAbzug ? { loch: true, operation: "abziehen" as const } : { loch: false, operation: "vereinigen" as const };
-
-    const fid = crypto.randomUUID();
-    const x0 = num(xPos, 0);
-    const y0 = num(yPos, 0);
-    let f: Form;
-    if (art === "platte") {
-      f = { typ: "rechteck", fid, x: x0, y: y0, b: zahl(b, 80), t: zahl(t, 60), h_mm: hEff, ...zPatch, ...bezugOpt, ...opOpt };
-    } else {
-      const r = zahl(d, 30) / 2;
-      f = { typ: "kreis", fid, x: lage === "ursprung" ? x0 + r : r, y: lage === "ursprung" ? y0 + r : r, r, h_mm: hEff, ...zPatch, ...bezugOpt, ...opOpt };
-    }
-    if (bezugForm?.fid && lage === "mittig") {
-      bedBasis.push({ art: "mittig", quelle: bezugForm.fid, ziel: fid });
-    } else if (bezugForm?.fid && lage === "rand") {
-      bedBasis.push({
-        art: "randabstand",
-        quelle: bezugForm.fid,
-        ziel: fid,
-        seite_x: seiteX,
-        abstand_x: num(abstandX, 0),
-        seite_y: seiteY,
-        abstand_y: num(abstandY, 0),
-      });
-    }
-    return f;
-  }
-
-  useEffect(() => {
-    if (!onVorschauChange) return;
-    if ((art !== "platte" && art !== "zylinder") || !bezug) {
-      onVorschauChange(null);
-      return;
-    }
-    const formenKopie: Form[] = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
-    const bedKopie: Bedingung[] = [...(teil.bedingungen || [])];
-    const f = bauePlatteOderZylinder(formenKopie, bedKopie);
-    const geloest = bedingungenAnwenden({ ...teil, formen: [...formenKopie, f], bedingungen: bedKopie });
-    const vorschauForm = geloest.formen[geloest.formen.length - 1] ?? f;
-    onVorschauChange({ form: vorschauForm, op });
-    return () => onVorschauChange(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [art, op, b, t, d, h, xPos, yPos, zStart, aufOberseite, lage, seiteX, abstandX, seiteY, abstandY, teil]);
 
   function hinzufuegen() {
     const formen: Form[] = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
@@ -111,8 +43,13 @@ export function GrundkoerperLeiste({
     let neuIndex = formen.length;
     const bezugForm = formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
 
-    if (art === "platte" || art === "zylinder") {
-      const f = bauePlatteOderZylinder(formen, bedingungen);
+    if (art === "platte") {
+      const f: Form = { typ: "rechteck", fid: crypto.randomUUID(), x: 0, y: 0, b: zahl(b, 80), t: zahl(t, 60), h_mm: hoehe, ...zPatch, loch: false };
+      formen.push(f);
+      neuIndex = formen.length - 1;
+    } else if (art === "zylinder") {
+      const r = zahl(d, 30) / 2;
+      const f: Form = { typ: "kreis", fid: crypto.randomUUID(), x: r, y: r, r, h_mm: hoehe, ...zPatch, loch: false };
       formen.push(f);
       neuIndex = formen.length - 1;
     } else if (art === "kugel") {
@@ -206,46 +143,7 @@ export function GrundkoerperLeiste({
           <label className="kompakt">H <input data-testid="gk-h" size={4} value={h} onChange={(e) => setH(e.target.value)} /></label>
         </>
       )}
-      {(art === "platte" || art === "zylinder") && bezug && (
-        <>
-          <select data-testid="gk-op" aria-label="Operation" value={op} onChange={(e) => setOp(e.target.value as "vereinigen" | "abziehen")}>
-            <option value="vereinigen">Aufbauen</option>
-            <option value="abziehen">Ausschneiden</option>
-          </select>
-          <select data-testid="gk-lage" aria-label="Platzierung" value={lage} onChange={(e) => setLage(e.target.value as "mittig" | "rand" | "ursprung")}>
-            <option value="mittig">Mittig auf Grundform</option>
-            <option value="rand">Über Randabstände</option>
-            <option value="ursprung">Frei (X/Y)</option>
-          </select>
-          {lage === "ursprung" && (
-            <>
-              <label className="kompakt">X <input data-testid="gk-x" size={3} value={xPos} onChange={(e) => setXPos(e.target.value)} /></label>
-              <label className="kompakt">Y <input data-testid="gk-y" size={3} value={yPos} onChange={(e) => setYPos(e.target.value)} /></label>
-            </>
-          )}
-          {lage === "rand" && (
-            <>
-              <select data-testid="gk-seite-x" value={seiteX} onChange={(e) => setSeiteX(e.target.value as RandSeiteX)}>
-                <option value="links">von links</option>
-                <option value="rechts">von rechts</option>
-                <option value="mitte">Mitte X</option>
-              </select>
-              {seiteX !== "mitte" && <input data-testid="gk-ax" size={3} value={abstandX} onChange={(e) => setAbstandX(e.target.value)} aria-label="Abstand X mm" />}
-              <select data-testid="gk-seite-y" value={seiteY} onChange={(e) => setSeiteY(e.target.value as RandSeiteY)}>
-                <option value="unten">von unten</option>
-                <option value="oben">von oben</option>
-                <option value="mitte">Mitte Y</option>
-              </select>
-              {seiteY !== "mitte" && <input data-testid="gk-ay" size={3} value={abstandY} onChange={(e) => setAbstandY(e.target.value)} aria-label="Abstand Y mm" />}
-            </>
-          )}
-          <label className="kompakt" title="Automatisch auf der Oberseite der Grundform platzieren bzw. von oben einschneiden">
-            <input type="checkbox" data-testid="gk-oben" checked={aufOberseite} onChange={(e) => setAufOberseite(e.target.checked)} />
-            Auf Oberseite
-          </label>
-        </>
-      )}
-      {art !== "bohrung" && !aufOberseite && (
+      {art !== "bohrung" && (
         <label className="kompakt" title="Starthöhe über dem Druckbett (mm)">Start-Z <input data-testid="gk-z" size={4} value={zStart} onChange={(e) => setZStart(e.target.value)} /></label>
       )}
       {art === "bohrung" && bezug && (
