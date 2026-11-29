@@ -6,7 +6,7 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
-import { drehungEuler, matrixMal, transformation, winkelDifferenz, winkelUmAchse } from "./drehung";
+import { drehungEuler, matrixMal, quaderWeltEcken, transformation, winkelDifferenz, winkelUmAchse } from "./drehung";
 import { bereichModell, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Vek } from "./schnitt";
 import { ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
 import { leereGruppe, messHover, pickAusHit, zeichneMessungen } from "./messen_darstellung";
@@ -263,7 +263,10 @@ function formGeometrie(f: Form, teilHoehe: number): { geo: THREE.BufferGeometry;
 }
 
 function messAchsen(teil?: Eigenteil): [Vek, Vek, Vek] {
-  const R = matrixMal(drehungEuler(0, 0, teil?.drehung ?? 0), transformation(teil?.dreh3d).R);
+  const form = teil?.formen.length === 1 ? teil.formen[0] : undefined;
+  const lokal = matrixMal(transformation(teil?.dreh3d).R, matrixMal(transformation(form?.dreh3d).R,
+    drehungEuler(0, 0, form?.typ === "rechteck" ? form.winkel ?? 0 : 0)));
+  const R = matrixMal(drehungEuler(0, 0, teil?.drehung ?? 0), lokal);
   return [[R[0][0], R[1][0], R[2][0]], [R[0][1], R[1][1], R[2][1]], [R[0][2], R[1][2], R[2][2]]];
 }
 
@@ -777,6 +780,7 @@ export function Ansicht3D({
   // nur für automatische Bedientests)
   const gizmoMarken = useRef<Array<{ achse: GizmoAchse; punkt: THREE.Vector3 }>>([]);
   const transformZiehenRef = useRef(false);
+  const transformAbgebrochenRef = useRef(false);
   const gizmoWarAktivRef = useRef(false);
   const letzteKameraAuto = useRef(0);
   const zaehler = useRef(0);
@@ -924,6 +928,7 @@ export function Ansicht3D({
       controls.enabled = !aktiv;
       if (aktiv) {
         gizmoWarAktivRef.current = true;
+        transformAbgebrochenRef.current = false;
         dragStartQuat.copy(transformAnker.quaternion);
         dragBaseAnker.copy(transformAnker.position);
         vorherSnap = {};
@@ -959,6 +964,10 @@ export function Ansicht3D({
         auswahlGruppe.rotation.set(-Math.PI / 2, 0, 0);
         disposeGroup(snapGruppe);
         setTransformInfo("");
+        if (transformAbgebrochenRef.current) {
+          zeichnen();
+          return;
+        }
         const modusAktuell = interaktionRef.current;
         if (modusAktuell === "verschieben") {
           const { dx, dy, dz } = aktSnapDelta;
@@ -983,7 +992,7 @@ export function Ansicht3D({
       }
     });
     transformControls.addEventListener("objectChange", () => {
-      if (!transformZiehenRef.current) return;
+      if (!transformZiehenRef.current || transformAbgebrochenRef.current) return;
       const rohDx = bereinigen(transformAnker.position.x - dragBaseAnker.x);
       const rohDy = bereinigen(-(transformAnker.position.z - dragBaseAnker.z));
       const rohDz = bereinigen(transformAnker.position.y - dragBaseAnker.y);
@@ -2117,6 +2126,15 @@ export function Ansicht3D({
       const ziel = e.target as HTMLElement | null;
       if (ziel && (ziel.tagName === "INPUT" || ziel.tagName === "TEXTAREA" || ziel.tagName === "SELECT")) return;
       setMessZustand((z) => (z.aktiv ? modusBeenden(z) : z));
+      const s = szene.current;
+      if (s && transformZiehenRef.current) {
+        transformAbgebrochenRef.current = true;
+        s.transformControls.reset();
+        s.auswahlGruppe.position.set(0, 0, 0);
+        disposeGroup(s.snapGruppe);
+        setTransformInfo("");
+        s.zeichnen();
+      }
     };
     const pointerAbbruch = (e: PointerEvent) => {
       if (e.pointerId === formHandleDrag?.pointerId) formMassZugAbbrechen();
@@ -2792,7 +2810,7 @@ export function Ansicht3D({
     const pick = koerperPick(
       { punkte: netz.punkte, dreiecke: netz.dreiecke },
       lokal ? messAchsen(teil) : messAchsen(),
-      teil?.mesh_stl || lokal || !netz.bbox_mm ? "ungefaehr" : "exakt",
+      teil?.mesh_stl || (lokal && !(teil && quaderWeltEcken(teil))) || !netz.bbox_mm ? "ungefaehr" : "exakt",
       netz.volumen_mm3,
       gruppe?.position.x ?? 0,
       { bezug: lokal ? "Lokal" : "Welt", nativeBox: !lokal && !teil?.mesh_stl ? netz.bbox_mm : undefined,

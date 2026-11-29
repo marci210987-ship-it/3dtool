@@ -267,14 +267,20 @@ class Geometrie(unittest.TestCase):
         erwartet = v_platte + v_lippe + v_lehne - v_platte_lippe - v_lehne_platte
         self.assertAlmostEqual(n["volumen_mm3"], erwartet, delta=erwartet * 2e-3)
 
-    def test_fold_handyhalter_export_stl_fcstd(self):
+    def test_fold_handyhalter_roundtrip_und_alle_exporte(self):
         from sidecar.engine import generiere
+        from sidecar.layout import projekt_laden, projekt_speichern
+        import zipfile
 
         platte, lehne, lippe = self._fold_formen()
         t = teil([platte, lehne, lippe], hoehe=6)
         vorschau = netz(t)
         with tempfile.TemporaryDirectory() as tmp:
-            r = generiere(Projekt(nur_eigene=True, eigene=[t]), Path(tmp), freecad_pfad=FC)
+            projekt_pfad = Path(tmp) / "handyhalter.cadstudio.json"
+            projekt_speichern(Projekt(nur_eigene=True, eigene=[t]), projekt_pfad)
+            projekt = projekt_laden(projekt_pfad)
+            self.assertEqual(projekt.eigene[0].formen[1]["dreh3d"], lehne["dreh3d"])
+            r = generiere(projekt, Path(tmp), freecad_pfad=FC)
             self.assertTrue(r["ok"], r["fehler"])
             datei = r["teile"][0]["dateien"][0]
             self.assertTrue(datei["ok"])
@@ -283,6 +289,10 @@ class Geometrie(unittest.TestCase):
             self.assertEqual(solid["solids"], 1)  # zusammenhängender Volumenkörper
             self.assertTrue(Path(datei["stl"]).is_file() and Path(datei["fcstd"]).is_file())
             self.assertTrue(datei["fcstd_erneut_geladen"]["ok"])
+            self.assertTrue(Path(datei["step"]).is_file())
+            with zipfile.ZipFile(r["gesamt_3mf"]) as archiv:
+                self.assertIsNone(archiv.testzip())
+                self.assertTrue(any(name.endswith(".model") for name in archiv.namelist()))
             mesh = datei["mesh_unabhaengig"]
             self.assertTrue(mesh["ok"], mesh["fehler"])
             self.assertTrue(mesh["wasserdicht"] and mesh["mannigfaltig"])

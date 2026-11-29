@@ -73,6 +73,19 @@ describe("Bauteile ausrichten", () => {
     expect(vorschauen.every((v) => v.gueltig)).toBe(true);
   });
 
+  it("setzt parallele schräge Quaderflächen mit numerischem Abstand bündig", () => {
+    const a = quader([], "Schräg A", 0, 0, 0, 20, 8, 10, 45);
+    const n = Math.SQRT1_2;
+    const b = quader([a], "Schräg B", -12 * n, 12 * n, 0, 20, 8, 10, 45);
+    const v = vorschauAusrichten(a, b, "buendig", 1);
+    expect(v.verschiebung[0]).toBeCloseTo(3 * n, 2);
+    expect(v.verschiebung[1]).toBeCloseTo(-3 * n, 2);
+    expect(v.verschiebung[2]).toBe(0);
+    const [unveraendert, verschoben] = teileAusrichten([a, b], a.id, [b.id], "buendig", 1).teile;
+    expect(unveraendert).toBe(a);
+    expect(verschoben.x_mm).toBeCloseTo(-9 * n, 3);
+  });
+
   it("positioniert auf der Z-Achse auch unterhalb des Ursprungs", () => {
     const v = vorschauAusrichten(basis, ziel, "abstand_z", -100);
     expect(v.verschiebung[2]).toBe(-80);

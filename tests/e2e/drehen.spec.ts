@@ -154,7 +154,7 @@ test("Geneigtes Bauteil aufsetzen, messen und in X/Y/Z positionieren", async ({ 
   await page.getByTestId("teil-y").fill("60");
   await page.getByTestId("teil-z").fill("12");
   await dreheWerkzeug(page);
-  await page.getByTestId("dreh-oeffnen").click();
+  await page.getByTestId("dreh-oeffnen-teil").click();
   await page.getByTestId("dreh-x").fill("-20");
   await page.getByTestId("dreh-anwenden").click();
   await page.getByTestId("werkzeug-wahl").click();

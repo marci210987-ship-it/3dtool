@@ -10,11 +10,13 @@ import {
   bereinigen,
   buendigVerschiebung,
   teilWeltBox,
+  teilVerschieben3D,
   type BauteilAusrichtung,
   type Eigenteil,
 } from "./zeichnen";
 import type { Box3D } from "./snap3d";
-import type { V3 } from "./einrasten_kern";
+import { koerperAusTeil, type V3 } from "./einrasten_kern";
+import { cross, dot, mul, norm, sub } from "./messen_kern";
 
 export interface AusrichtVorschau {
   zielId: string;
@@ -83,6 +85,38 @@ function vektor(v: V3): string {
   return teile.map(([name, wert]) => `${name} ${mm(wert as number)} mm`).join(", ");
 }
 
+/** Find two opposing oblique planes whose face projections overlap. */
+function schraegBuendig(basis: Eigenteil, ziel: Eigenteil, abstand: number): V3 | null {
+  const a = koerperAusTeil(basis);
+  const b = koerperAusTeil(ziel);
+  if (a?.genau !== "exakt" || b?.genau !== "exakt") return null;
+  const aEcken = a.merkmale.filter((m) => m.art === "ecke");
+  const bEcken = b.merkmale.filter((m) => m.art === "ecke");
+  if (aEcken.length !== 8 || bEcken.length !== 8) return null;
+  const kandidaten: { verschiebung: V3; distanz: number }[] = [];
+  for (const fa of a.merkmale) {
+    if (fa.art !== "flaeche" || Math.max(...fa.normal.map(Math.abs)) > 0.9999) continue;
+    const n = fa.normal;
+    const u = norm(cross(n, Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
+    const v = cross(n, u);
+    const eckenA = aEcken.filter((e) => Math.abs(dot(sub(e.p, fa.stuetz), n)) < 0.003);
+    for (const fb of b.merkmale) {
+      if (fb.art !== "flaeche" || dot(n, fb.normal) > -0.99999) continue;
+      const spalt = dot(sub(fb.stuetz, fa.stuetz), n);
+      if (spalt < -0.003) continue;
+      const eckenB = bEcken.filter((e) => Math.abs(dot(sub(e.p, fb.stuetz), n)) < 0.003);
+      const ueberlappt = [u, v].every((achse) => {
+        const pa = eckenA.map((e) => dot(e.p, achse));
+        const pb = eckenB.map((e) => dot(e.p, achse));
+        return Math.min(Math.max(...pa), Math.max(...pb)) - Math.max(Math.min(...pa), Math.min(...pb)) > 0.003;
+      });
+      if (ueberlappt) kandidaten.push({ verschiebung: mul(n, abstand - spalt), distanz: Math.abs(abstand - spalt) });
+    }
+  }
+  kandidaten.sort((a, b) => a.distanz - b.distanz);
+  return kandidaten[0]?.verschiebung ?? null;
+}
+
 export function vorschauAusrichten(
   basis: Eigenteil,
   ziel: Eigenteil,
@@ -106,14 +140,15 @@ export function vorschauAusrichten(
       nachher: null,
     };
   }
-  const neu = bauteileAusrichten(basis, ziel, art, abstand);
+  const schraeg = art === "buendig" ? schraegBuendig(basis, ziel, abstand) : null;
+  const neu = schraeg ? teilVerschieben3D(ziel, ...schraeg) : bauteileAusrichten(basis, ziel, art, abstand);
   const nachher = teilWeltBox(neu);
   const verschiebung: V3 = [
     bereinigen((neu.x_mm ?? 0) - (ziel.x_mm ?? 0)),
     bereinigen((neu.y_mm ?? 0) - (ziel.y_mm ?? 0)),
     bereinigen((neu.z_mm ?? 0) - (ziel.z_mm ?? 0)),
   ];
-  const buendig = art === "buendig" ? buendigVerschiebung(basisBox, vorher, abstand) : null;
+  const buendig = art === "buendig" && !schraeg ? buendigVerschiebung(basisBox, vorher, abstand) : null;
   const zielOrt = nachher
     ? `Zielposition X ${mm(nachher[0])} · Y ${mm(nachher[1])} · Z ${mm(nachher[2])} mm`
     : "Zielposition unverändert";
@@ -184,7 +219,7 @@ export function teileAusrichten(
     const vorschau = vorschauAusrichten(basis, teil, art, abstandMm);
     vorschauen.push(vorschau);
     if (!vorschau.gueltig) return teil;
-    return bauteileAusrichten(basis, teil, art, abstandMm);
+    return teilVerschieben3D(teil, ...vorschau.verschiebung);
   });
   return { teile: neu, vorschauen };
 }
