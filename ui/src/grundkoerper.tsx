@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { bedingungenAnwenden, type Bedingung, type RandSeiteX, type RandSeiteY } from "./bedingungen";
-import { bereinigen, gesamthoehe, lokaleTragForm, type Eigenteil, type Form, type Punkt } from "./zeichnen";
+import { bereinigen, gesamthoehe, obersteTragForm, type Eigenteil, type Form } from "./zeichnen";
 
 type Art = "platte" | "zylinder" | "ring" | "kugel" | "kegel" | "ellipse" | "bohrung";
 
@@ -46,8 +46,6 @@ export function GrundkoerperLeiste({
 
   useEffect(() => {
     setH(String(teil.hoehe_mm));
-    setXPos("0");
-    setYPos("0");
     setZStart("0");
     setAufOberseite(false);
     setOp("vereinigen");
@@ -66,15 +64,28 @@ export function GrundkoerperLeiste({
     const bezugForm = formenBasis.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
     const istAbzug = Boolean(bezugForm) && op === "abziehen";
     const nutzeOberseite = Boolean(bezugForm) && aufOberseite;
+    const trag = nutzeOberseite ? obersteTragForm({ ...teil, formen: formenBasis }) : null;
+    const obenZ = trag ? trag.topZ : gesamthoehe({ ...teil, formen: formenBasis });
+    const z0 = nutzeOberseite
+      ? (istAbzug ? Math.max(0, bereinigen(obenZ - hoehe)) : bereinigen(obenZ))
+      : Math.max(0, num(zStart, 0));
+    const koplanarOben = istAbzug && !nutzeOberseite && z0 + hoehe >= obenZ - 1e-6;
+    const hEff = istAbzug && (nutzeOberseite || koplanarOben) ? bereinigen(hoehe + 1) : hoehe;
+    const zPatch = z0 > 0 ? { z_mm: z0 } : {};
+    const bezugOpt = trag && nutzeOberseite
+      ? { bezug_fid: trag.fid, ...(istAbzug ? { bezug_tiefe_mm: hoehe } : {}) }
+      : {};
+    const opOpt = istAbzug ? { loch: true, operation: "abziehen" as const } : { loch: false, operation: "vereinigen" as const };
+
     const fid = crypto.randomUUID();
     const x0 = num(xPos, 0);
     const y0 = num(yPos, 0);
-    let vorab: Form;
+    let f: Form;
     if (art === "platte") {
-      vorab = { typ: "rechteck", fid, x: x0, y: y0, b: zahl(b, 80), t: zahl(t, 60), h_mm: hoehe, loch: istAbzug, operation: istAbzug ? "abziehen" : "vereinigen" };
+      f = { typ: "rechteck", fid, x: x0, y: y0, b: zahl(b, 80), t: zahl(t, 60), h_mm: hEff, ...zPatch, ...bezugOpt, ...opOpt };
     } else {
       const r = zahl(d, 30) / 2;
-      vorab = { typ: "kreis", fid, x: lage === "ursprung" ? x0 + r : r, y: lage === "ursprung" ? y0 + r : r, r, h_mm: hoehe, loch: istAbzug, operation: istAbzug ? "abziehen" : "vereinigen" };
+      f = { typ: "kreis", fid, x: lage === "ursprung" ? x0 + r : r, y: lage === "ursprung" ? y0 + r : r, r, h_mm: hEff, ...zPatch, ...bezugOpt, ...opOpt };
     }
     if (bezugForm?.fid && lage === "mittig") {
       bedBasis.push({ art: "mittig", quelle: bezugForm.fid, ziel: fid });
@@ -89,33 +100,7 @@ export function GrundkoerperLeiste({
         abstand_y: num(abstandY, 0),
       });
     }
-    const xyGeloest = bedingungenAnwenden({ ...teil, formen: [...formenBasis, vorab], bedingungen: bedBasis });
-    const posForm = xyGeloest.formen[xyGeloest.formen.length - 1] ?? vorab;
-    const mittelpunkt: Punkt =
-      posForm.typ === "rechteck"
-        ? [posForm.x + posForm.b / 2, posForm.y + posForm.t / 2]
-        : posForm.typ === "kreis"
-          ? [posForm.x, posForm.y]
-          : [x0, y0];
-
-    const trag = nutzeOberseite ? lokaleTragForm({ ...teil, formen: formenBasis }, mittelpunkt) : null;
-    const lokalTrag = lokaleTragForm({ ...teil, formen: formenBasis }, mittelpunkt);
-    const obenZ = trag ? trag.topZ : lokalTrag ? lokalTrag.topZ : gesamthoehe({ ...teil, formen: formenBasis });
-    const z0 = nutzeOberseite
-      ? (istAbzug ? Math.max(0, bereinigen(obenZ - hoehe)) : bereinigen(obenZ))
-      : Math.max(0, num(zStart, 0));
-    const koplanarOben = istAbzug && !nutzeOberseite && z0 + hoehe >= obenZ - 1e-6;
-    const hEff = istAbzug && (nutzeOberseite || koplanarOben) ? bereinigen(hoehe + 1) : hoehe;
-    const zPatch = z0 > 0 ? { z_mm: z0 } : {};
-    const bezugOpt = trag && nutzeOberseite
-      ? { bezug_fid: trag.fid, ...(istAbzug ? { bezug_tiefe_mm: hoehe } : {}) }
-      : {};
-    const opOpt = istAbzug ? { loch: true, operation: "abziehen" as const } : { loch: false, operation: "vereinigen" as const };
-
-    if (posForm.typ === "rechteck") {
-      return { ...posForm, h_mm: hEff, ...zPatch, ...bezugOpt, ...opOpt };
-    }
-    return { ...posForm, h_mm: hEff, ...zPatch, ...bezugOpt, ...opOpt };
+    return f;
   }
 
   useEffect(() => {

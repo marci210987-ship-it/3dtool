@@ -157,15 +157,11 @@ export function TextPanel({
         onChange={(v) => {
           const tiefe = Math.max(0.2, v);
           if (istGravur) {
-            if (form.z_manuell) {
-              onChange({ h_mm: bereinigen(tiefe + 1) });
-            } else {
-              onChange({
-                z_mm: bereinigen(Math.max(0, traegerHoehe - tiefe)),
-                h_mm: bereinigen(tiefe + 1),
-                ...(form.bezug_fid ? { bezug_tiefe_mm: tiefe } : {}),
-              });
-            }
+            onChange({
+              z_mm: bereinigen(Math.max(0, traegerHoehe - tiefe)),
+              h_mm: bereinigen(tiefe + 1),
+              ...(form.bezug_fid ? { bezug_tiefe_mm: tiefe } : {}),
+            });
           } else {
             onChange({ h_mm: tiefe });
           }
@@ -175,7 +171,7 @@ export function TextPanel({
         label="Start-Z (mm)"
         wert={form.z_mm ?? traegerHoehe}
         testid="text-z"
-        onChange={(v) => onChange({ z_mm: v, z_manuell: true, bezug_fid: undefined, bezug_tiefe_mm: undefined })}
+        onChange={(v) => onChange({ z_mm: v, bezug_fid: undefined, bezug_tiefe_mm: undefined })}
       />
       <Zahlfeld label="Links x" wert={form.x} testid="text-x" onChange={(v) => onChange({ x: v })} />
       <Zahlfeld label="Unten y" wert={form.y} testid="text-y" onChange={(v) => onChange({ y: v })} />
