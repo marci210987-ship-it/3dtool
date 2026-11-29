@@ -229,12 +229,12 @@ FreeCAD 1.1.4 auf Linux (AppImage, Prüfsumme gegen die Veröffentlichung geprü
 
 | Prüfung | Ergebnis |
 |---|---|
-| Python (18 Module) mit FreeCAD | PYTHON_ERGEBNIS |
+| Python (18 Module) mit FreeCAD | 178 Tests bestanden, keiner übersprungen |
 | `tests/test_drehung.py` (ohne FreeCAD) | 23 Tests: handgerechnete Vektoren (gleiche Datei `tests/drehung_vektoren.json` prüft auch TypeScript), 0°/90°/180°/360°, ±Winkel, Dezimalwinkel, Reihenfolge X-Y-Z, Drehpunkte, Kante, starre Verschiebung, Hüllen, Prüfregeln, Konflikte, alte Dateien, Speichern und Laden |
 | `tests/test_drehung_geometrie.py` (FreeCAD) | 18 Tests: Netzpunkte, Bounding-Box und Volumen gegen die unabhängige Matrizenrechnung für X/Y/Z mit zehn Winkeln, Kombination, Reihenfolge, alle Drehpunkte, Kante, Mehrfachauswahl gegen Teil-Drehung, Bohrung mit Körper, Rundung und Fase, Senkung, Verschieben, Maßänderung, Ausschnitt, ganzes Teil mit Seitenloch und Kante, Duplikat, Speichern und Laden, Fold-Handyhalter (Volumen aus Überlappungsrechnung), Export mit STL-, FCStd- und Netzprüfung, Vorschau gleich Export, getrennte Körper werden gemeldet |
 | `npm test` | 157 Vitest-Tests (vorher 106): Rechnung, Entwurf (relativ/absolut/Mitte/Auswahl/Kante), Außenmaß, Laden, Kopieren, Rückgängig/Wiederholen, Abbrechen, Zurücksetzen, Panel |
 | `npm run build` | Typprüfung und Produktionsbuild ohne Fehler |
-| Playwright (alle) | PLAYWRIGHT_ERGEBNIS, neu: Winkel eingeben mit Live-Vorschau aus FreeCAD, Abbrechen, Bestätigen, Rückgängig, Zurücksetzen; Gizmo-Ring ziehen; Fold-Handyhalter mit Export |
+| Playwright (alle) | 27 von 27 bestanden (24 bestehende, 3 neue), neu: Winkel eingeben mit Live-Vorschau aus FreeCAD, Abbrechen, Bestätigen, Rückgängig, Zurücksetzen; Gizmo-Ring ziehen; Fold-Handyhalter mit Export |
 
 Fund im Review: Beim Laden einer Projektdatei ging die Drehung des ganzen Teils verloren, weil die Umwandlung der Serverdaten (`teilVonServer`) nur bekannte Felder übernahm; behoben und getestet. Ebenso behoben: Absturz beim Laden einer `dreh3d` ohne Schritte, Außenmaß ohne Drehprofil, Platzierung gedrehter Teile in der Oberfläche.
 
