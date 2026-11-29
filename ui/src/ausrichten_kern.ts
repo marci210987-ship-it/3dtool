@@ -144,9 +144,9 @@ export function vorschauAusrichten(
   const neu = schraeg ? teilVerschieben3D(ziel, ...schraeg) : bauteileAusrichten(basis, ziel, art, abstand);
   const nachher = teilWeltBox(neu);
   const verschiebung: V3 = [
-    bereinigen((neu.x_mm ?? 0) - (ziel.x_mm ?? 0)),
-    bereinigen((neu.y_mm ?? 0) - (ziel.y_mm ?? 0)),
-    bereinigen((neu.z_mm ?? 0) - (ziel.z_mm ?? 0)),
+    (neu.x_mm ?? 0) - (ziel.x_mm ?? 0),
+    (neu.y_mm ?? 0) - (ziel.y_mm ?? 0),
+    (neu.z_mm ?? 0) - (ziel.z_mm ?? 0),
   ];
   const buendig = art === "buendig" && !schraeg ? buendigVerschiebung(basisBox, vorher, abstand) : null;
   const zielOrt = nachher

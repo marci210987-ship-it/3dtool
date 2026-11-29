@@ -83,7 +83,11 @@ describe("Bauteile ausrichten", () => {
     expect(v.verschiebung[2]).toBe(0);
     const [unveraendert, verschoben] = teileAusrichten([a, b], a.id, [b.id], "buendig", 1).teile;
     expect(unveraendert).toBe(a);
-    expect(verschoben.x_mm).toBeCloseTo(-9 * n, 3);
+    expect(teilWeltBox(verschoben)).toEqual(v.nachher);
+    const spalt = (verschoben.y_mm - verschoben.x_mm) * n - 8;
+    // Das Projekt speichert X und Y auf 0,001 mm. Die Projektion beider
+    // gerundeten Koordinaten darf daher etwas mehr als ein Mikrometer abweichen.
+    expect(Math.abs(spalt - 1)).toBeLessThan(0.002);
   });
 
   it("positioniert auf der Z-Achse auch unterhalb des Ursprungs", () => {
