@@ -4,7 +4,6 @@ import * as THREE from "three";
 import { szeneZuModell } from "./schnitt";
 import {
   abmessungenEntlang,
-  achsenZ,
   add,
   cross,
   merkmalAusTreffer,
@@ -75,7 +74,8 @@ export function pickAusHit(args: {
   netz: NetzRoh | null;
   genau: Genau;
   teilSchluessel: string;
-  drehungGrad: number;
+  achsen: [V3, V3, V3];
+  flaecheDirekt?: boolean;
 }): MessPick {
   const pos = args.mesh.geometry.getAttribute("position");
   const dreieck = [args.face.a, args.face.b, args.face.c].map((k) => {
@@ -87,11 +87,12 @@ export function pickAusHit(args: {
   const nS = args.face.normal.clone().applyMatrix3(nm).normalize();
   const normal = szeneRichtungZuModell([nS.x, nS.y, nS.z]);
   const netz = args.netz ?? netzAusMesh(args.mesh, args.versatzX);
-  const achsen = achsenZ(args.drehungGrad);
+  const achsen = args.achsen;
   const mass = abmessungenEntlang(punkteAusNetz(netz), achsen);
   return merkmalAusTreffer({
     punkt,
     normal,
+    flaecheDirekt: args.flaecheDirekt,
     dreieck,
     netz,
     genau: args.genau,

@@ -74,6 +74,8 @@ export interface KoerperMerkmal extends MerkmalGemeinsam {
   tiefe: number;
   hoehe: number;
   volumen: number;
+  volumenGenau?: Genau;
+  bezug?: "Welt" | "Lokal";
   ecke: V3;
   mitte: V3;
   achsen: [V3, V3, V3];
@@ -135,6 +137,7 @@ export interface TrefferEingabe {
   versatzX?: number;
   teilSchluessel?: string;
   kontext?: MessKontext;
+  flaecheDirekt?: boolean;
   toleranz?: { punkt: number; kante: number };
 }
 
@@ -788,7 +791,7 @@ function flaecheMerkmal(f: FlaecheInfo, kreise: KreisInfo[], prefix: string, gen
     form: "eben",
     stuetz: f.stuetz,
     normal: f.normal,
-    genau: genau === "ungefaehr" || (kreis && kreis.fehler > 0.05) ? "ungefaehr" : genau,
+    genau: kreis ? "ungefaehr" : genau,
     radius: kreis?.radius,
     mitte: kreis?.mitte,
     achse: kreis?.achse,
@@ -845,6 +848,13 @@ export function merkmalAusTreffer(eingabe: TrefferEingabe): MessPick {
     return basisPick({ art: "punkt", p: punkt, genau, versatzX }, { ...leerHervor(), punkte: [punkt] });
   }
 
+  if (eingabe.flaecheDirekt) {
+    const eben = naechsteEbene(analyse, punkt, eingabe.normal);
+    if (eben) {
+      const flaeche = flaecheMerkmal(eben, analyse.kreise, prefix, genau, versatzX);
+      return basisPick(flaeche, { ...leerHervor(), flaechen: flaeche.umriss ? [flaeche.umriss] : [] });
+    }
+  }
   let ecke: V3 | null = null;
   let dEcke = tol.punkt;
   for (const e of analyse.ecken) {
@@ -874,7 +884,7 @@ export function merkmalAusTreffer(eingabe: TrefferEingabe): MessPick {
   if (seg) {
     if (seg.kreis != null) {
       const kreis = analyse.kreise[seg.kreis];
-      const g: Genau = genau === "ungefaehr" || kreis.fehler > 0.05 ? "ungefaehr" : genau;
+      const g: Genau = "ungefaehr";
       return basisPick(
         { art: "kante", a: seg.a, b: seg.b, genau: g, versatzX, kreis: { mitte: kreis.mitte, radius: kreis.radius, achse: kreis.achse, geschlossen: true, umfang: kreis.umfang } },
         { punkte: [], linien: [], flaechen: [], kreise: [{ mitte: kreis.mitte, radius: kreis.radius, achse: kreis.achse }] },
@@ -889,7 +899,7 @@ export function merkmalAusTreffer(eingabe: TrefferEingabe): MessPick {
   }
 
   if (analyse.kugel && Math.abs(dist(punkt, analyse.kugel.mitte) - analyse.kugel.radius) <= Math.max(tol.punkt, analyse.kugel.radius * 0.04)) {
-    const g: Genau = genau === "ungefaehr" || analyse.kugel.fehler > 0.05 ? "ungefaehr" : genau;
+    const g: Genau = "ungefaehr";
     const k = analyse.kugel;
     return basisPick(
       { art: "flaeche", id: `${prefix}:kugel`, form: "kugel", stuetz: punkt, normal: norm(sub(punkt, k.mitte)), mitte: k.mitte, radius: k.radius, genau: g, versatzX },
@@ -906,7 +916,7 @@ export function merkmalAusTreffer(eingabe: TrefferEingabe): MessPick {
     if (aufDeckel) continue;
     if (proj < z.von - tol.kante || proj > z.bis + tol.kante) continue;
     if (Math.abs(radial - z.radius) > Math.max(tol.kante, 0.45)) continue;
-    const g: Genau = genau;
+    const g: Genau = "ungefaehr";
     return basisPick(
       { art: "flaeche", id: `${prefix}:z${z.radius.toFixed(3)}`, form: "zylinder", stuetz: punkt, normal: norm(sub(rel, mul(z.achse, proj))), mitte: z.achsePunkt, achse: z.achse, radius: z.radius, genau: g, versatzX },
       { punkte: [], linien: [], flaechen: [], kreise: [{ mitte: add(z.achsePunkt, mul(z.achse, proj)), radius: z.radius, achse: z.achse }] },
@@ -921,10 +931,15 @@ export function merkmalAusTreffer(eingabe: TrefferEingabe): MessPick {
   );
 }
 
-export function koerperPick(netz: NetzRoh, achsen: [V3, V3, V3], genau: Genau, volumenHinweis?: number, versatzX = 0): MessPick {
-  const mass = abmessungenEntlang(punkteAusNetz(netz), achsen);
-  const volumen = volumenHinweis && volumenHinweis > 0 ? volumenHinweis : netzVolumen(netz);
-  const merkmal: KoerperMerkmal = { art: "koerper", genau, versatzX, ...mass, volumen };
+export function koerperPick(netz: NetzRoh, achsen: [V3, V3, V3], genau: Genau, volumenHinweis?: number, versatzX = 0,
+  optionen?: { bezug: "Welt" | "Lokal"; nativeBox?: number[]; volumenGenau: Genau }): MessPick {
+  const box = optionen?.nativeBox;
+  const mass = abmessungenEntlang(box?.length === 6
+    ? [[box[0], box[1], box[2]], [box[3], box[4], box[5]]]
+    : punkteAusNetz(netz), achsen);
+  const volumen = volumenHinweis ?? netzVolumen(netz);
+  const merkmal: KoerperMerkmal = { art: "koerper", genau, versatzX, ...mass, volumen,
+    bezug: optionen?.bezug, volumenGenau: optionen?.volumenGenau };
   return { id: naechsteId("p"), merkmal, hervorhebung: leerHervor(), versatzX, vorlaeufigeIds: [], kontext: { ausdehnung: [mass.breite, mass.tiefe, mass.hoehe], achsen: mass.achsen } };
 }
 
@@ -1009,20 +1024,19 @@ function kreisErgebnisse(mitteP: V3, radius: number, achse: V3, genau: Genau, ve
   ];
 }
 
-function winkelErgebnis(grad: number, scheitel: V3, d1: V3, d2: V3, genau: Genau, versatzX: number): Messergebnis {
+function winkelErgebnis(grad: number, scheitel: V3, d1: V3, d2: V3, genau: Genau, versatzX: number, gerichtet = false): Messergebnis {
   const u = norm(d1);
-  const rest = sub(d2, mul(u, dot(norm(d2), u)));
+  const ziel = !gerichtet && dot(u, d2) < 0 ? mul(d2, -1) : d2;
+  let rest = sub(ziel, mul(u, dot(norm(ziel), u)));
+  if (len(rest) < 1e-6 && grad > 179) rest = cross(u, Math.abs(u[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
   const v = norm(rest);
-  const radius = 6;
   const bogen: V3[] = [];
   if (len(rest) > 1e-6) {
-    const ziel = norm(d2);
-    let ang = Math.acos(clamp(dot(u, ziel), -1, 1));
-    if (ang > Math.PI / 2) ang = Math.PI - ang;
-    const schritte = Math.max(4, Math.round((ang * 180) / Math.PI / 8));
+    const ang = grad * Math.PI / 180;
+    const schritte = Math.max(4, Math.round(grad / 8));
     for (let i = 0; i <= schritte; i++) {
       const t = ang * (i / schritte);
-      bogen.push(add(scheitel, add(mul(u, Math.cos(t) * radius), mul(v, Math.sin(t) * radius))));
+      bogen.push(add(scheitel, add(mul(u, Math.cos(t) * 6), mul(v, Math.sin(t) * 6))));
     }
   }
   const zeichen = zahlMitGenau(grad, genau);
@@ -1031,7 +1045,7 @@ function winkelErgebnis(grad: number, scheitel: V3, d1: V3, d2: V3, genau: Genau
     wert: grad,
     einheit: "°",
     genau,
-    beschriftung: `Winkel ${zeichen}°`,
+    beschriftung: `${gerichtet ? "Gerichteter Winkel" : "Winkel"} ${zeichen}°`,
     kopiertext: `${zeichen}°`,
     labelAn: bogen[Math.floor(bogen.length / 2)] ?? scheitel,
     versatzX,
@@ -1148,16 +1162,17 @@ function koerperErgebnisse(k: KoerperMerkmal): Messergebnis[] {
   const h1 = add(b0, mul(az, k.hoehe));
   const roh = `${fmt(k.breite)} × ${fmt(k.tiefe)} × ${fmt(k.hoehe)}`;
   const zeichen = k.genau === "ungefaehr" ? `≈ ${roh}` : roh;
-  const volZeichen = zahlMitGenau(k.volumen, k.genau);
+  const volumenGenau = k.volumenGenau ?? k.genau;
+  const volZeichen = zahlMitGenau(k.volumen, volumenGenau);
   const cm = k.volumen / 1000;
-  const volumenText = cm >= 0.1 ? `Volumen ${volZeichen} mm³ (${zahlMitGenau(cm, k.genau)} cm³)` : `Volumen ${volZeichen} mm³`;
+  const volumenText = cm >= 0.1 ? `Volumen ${volZeichen} mm³ (${zahlMitGenau(cm, volumenGenau)} cm³)` : `Volumen ${volZeichen} mm³`;
   return [
     ergebnis({
       art: "abmessung",
       wert: k.breite,
       einheit: "mm",
       genau: k.genau,
-      beschriftung: `Abmessung ${zeichen} mm`,
+      beschriftung: `Abmessung${k.bezug ? ` (${k.bezug})` : ""} ${zeichen} mm`,
       kopiertext: `${zeichen} mm`,
       labelAn: k.mitte,
       versatzX: k.versatzX ?? 0,
@@ -1171,7 +1186,7 @@ function koerperErgebnisse(k: KoerperMerkmal): Messergebnis[] {
       art: "volumen",
       wert: k.volumen,
       einheit: "mm³",
-      genau: k.genau,
+      genau: volumenGenau,
       beschriftung: volumenText,
       kopiertext: `${volZeichen} mm³`,
       labelAn: add(k.mitte, mul(az, k.hoehe * 0.18 + 2)),
@@ -1260,21 +1275,24 @@ export function werteAus(merkmale: Merkmal[], kontext?: MessKontext): Auswertung
     const r1 = sub(a.b, a.a);
     const r2 = sub(b.b, b.a);
     if (len(r1) < 1e-4 || len(r2) < 1e-4) return ungueltig("Die Kante ist zu kurz zum Messen.");
+    const paare: [V3, V3][] = [[a.a, b.a], [a.a, b.b], [a.b, b.a], [a.b, b.b]];
+    const ecke = paare.find(([p, q]) => dist(p, q) < 1e-3);
+    if (ecke) {
+      const s = mitte(...ecke);
+      const d1 = dist(s, a.a) < dist(s, a.b) ? r1 : mul(r1, -1);
+      const d2 = dist(s, b.a) < dist(s, b.b) ? r2 : mul(r2, -1);
+      const grad = Math.acos(clamp(dot(norm(d1), norm(d2)), -1, 1)) * 180 / Math.PI;
+      return { fertig: true, werte: [winkelErgebnis(grad, s, d1, d2, genau, a.versatzX ?? 0, true), laengeErgebnis(a), laengeErgebnis(b)] };
+    }
     const grad = winkelGrad(r1, r2);
     if (grad < 0.8) {
       const ab = abstandParallele(mitte(a.a, a.b), r1, mitte(b.a, b.b));
       const zeichen = zahlMitGenau(ab.dist, genau);
       return { fertig: true, werte: [ergebnis({ art: "abstand", wert: ab.dist, einheit: "mm", genau, beschriftung: `Abstand ${zeichen} mm`, kopiertext: `${zeichen} mm`, labelAn: mitte(ab.a, ab.b), versatzX: a.versatzX ?? 0, linien: [{ von: ab.a, bis: ab.b, versatzVon: a.versatzX, versatzBis: b.versatzX }] }), laengeErgebnis(a), laengeErgebnis(b)] };
     }
-    const paare: [V3, V3][] = [[a.a, b.a], [a.a, b.b], [a.b, b.a], [a.b, b.b]];
-    let scheitel: V3 | null = null;
-    for (const [p, q] of paare) {
-      if (dist(p, q) < 0.25) scheitel = mitte(p, q);
-    }
-    const s = scheitel ?? mitte(mitte(a.a, a.b), mitte(b.a, b.b));
-    const d1 = scheitel && dist(scheitel, a.a) < dist(scheitel, a.b) ? sub(a.b, a.a) : sub(a.a, a.b);
-    const d2 = scheitel && dist(scheitel, b.a) < dist(scheitel, b.b) ? sub(b.b, b.a) : sub(b.a, b.b);
-    return { fertig: true, werte: [winkelErgebnis(grad, s, d1, d2, genau, a.versatzX ?? 0), laengeErgebnis(a), laengeErgebnis(b)] };
+    const s = mitte(mitte(a.a, a.b), mitte(b.a, b.b));
+    return { fertig: true, werte: [winkelErgebnis(grad, s, r1, r2, genau, a.versatzX ?? 0), laengeErgebnis(a), laengeErgebnis(b)] };
+
   }
   if ((a.art === "punkt" && b.art === "flaeche") || (a.art === "flaeche" && b.art === "punkt")) {
     const p = a.art === "punkt" ? a : b;

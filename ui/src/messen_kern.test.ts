@@ -126,8 +126,8 @@ describe("Zylinder mit bekanntem Durchmesser", () => {
     const vomMantel = werteAus([mantel.merkmal]).werte;
     expect(vomMantel.find((w) => w.art === "durchmesser")?.wert).toBeCloseTo(20, 3);
     expect(vomMantel.find((w) => w.art === "radius")?.wert).toBeCloseTo(10, 3);
-    expect(vomMantel[0]?.genau).toBe("exakt");
-    expect(vomMantel[0]?.beschriftung).not.toContain("≈");
+    expect(vomMantel[0]?.genau).toBe("ungefaehr");
+    expect(vomMantel[0]?.beschriftung).toContain("≈");
 
     const winkel = Math.PI / 32;
     const rand: V3 = [10 * Math.cos(winkel), 10 * Math.sin(winkel), 20];
@@ -405,5 +405,18 @@ describe("Geometrie bleibt unverändert", () => {
     netzTransformieren(netz, starrDrehungUm(20, [0, 0, 1]));
     expect(netz.punkte).toEqual(punkte);
     expect(netz.dreiecke).toEqual(dreiecke);
+  });
+});
+
+describe("Gerichtete Kantenwinkel", () => {
+  it.each([120, 180])("misst %s Grad am gemeinsamen Eckpunkt", (grad) => {
+    const rad = grad * Math.PI / 180;
+    const messung = werteAus([
+      { art: "kante", genau: "exakt", a: [0, 0, 0], b: [10, 0, 0] },
+      { art: "kante", genau: "exakt", a: [10 * Math.cos(rad), 10 * Math.sin(rad), 0], b: [0, 0, 0] },
+    ]).werte[0];
+    expect(messung.wert).toBeCloseTo(grad);
+    expect(messung.beschriftung).toContain("Gerichteter Winkel");
+    expect(messung.bogen.length).toBeGreaterThan(4);
   });
 });

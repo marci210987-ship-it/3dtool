@@ -7,17 +7,11 @@
  * auch wenn die Fläche nicht auf einer Weltachse liegt. Gedrehte Quader liefern ihre
  * echten Flächen; importierte Netze liefern die Hülle plus Netzpunkte.
  *
- * Anbindung an die 3D-Ansicht (bewusst nicht in diesem Zweig geändert, parallel zur
- * Drehung und zum Messwerkzeug):
- * In `ansicht3d.tsx` beim Ziehen `berechneSnap3D(...)` durch `einrastenTeile(teile,
- * zielIds, [rohDx, rohDy, rohDz], { fangAn, toleranzMm, raster }, zustand)` ersetzen.
- * `dx/dy/dz` bleiben die Verschiebung. `achsen` hat die bisherige Form für die
- * bestehenden Hilfslinien. `aktiv` und `vorschlaege` sind die Punkte und Kanten,
- * die zusätzlich markiert werden sollen. `naechster` wird beim nächsten Ereignis
- * als `zustand` zurückgegeben. `vorschauBox` ist die Zielbox vor dem Loslassen.
- * Mehrfachauswahl schnappt mit der gemeinsamen Hülle, nicht mit jeder Innenkante.
+ * Die 3D-Ansicht verwendet denselben Kern für Vorschau, Hysterese und das abschließende Delta.
  */
 
+import { quaderWeltEcken } from "./drehung";
+import { hatDrehung } from "./dreh3d";
 import { berechneSnap3D, type Achse3D, type AktiverSnap3D, type Box3D } from "./snap3d";
 import {
   aussenBox,
@@ -361,6 +355,11 @@ function istQuaderEcken(punkte: V3[], box: Box3D): boolean {
 export function koerperAusTeil(teil: Eigenteil): SnapKoerper | null {
   const box = teilWeltBox(teil);
   if (!box) return null;
+  if (hatDrehung(teil.dreh3d) || teil.formen.some((f) => hatDrehung(f.dreh3d))) {
+    const ecken = quaderWeltEcken(teil);
+    return { id: teil.id, name: teil.name, box, genau: ecken ? "exakt" : "ungefaehr",
+      merkmale: ecken ? merkmaleAusEcken(ecken) : merkmaleAusBox(box, { ecken: false, kanten: false }) };
+  }
   if (teil.mesh_stl) {
     const lokal = netzPunkteLokal(teil);
     const mb = teil.mesh_stl.bbox_mm;

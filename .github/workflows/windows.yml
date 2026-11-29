@@ -244,3 +244,113 @@ jobs:
           } finally {
             $listener.Stop()
           }
+
+      - name: Installierte FreeCAD-Anbindung, Projekt und Export prüfen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:FREECAD_VERSION -R FreeCAD/FreeCAD -p "$env:FREECAD_ARCHIV*" -D .cache/install-freecad --clobber
+          $archiv = Join-Path (Get-Location) ".cache/install-freecad/$env:FREECAD_ARCHIV"
+          $erwartet = ((Get-Content "$archiv-SHA256.txt" -Raw) -split '\s+')[0].ToLower()
+          if ((Get-FileHash $archiv -Algorithm SHA256).Hash.ToLower() -ne $erwartet) { throw "FreeCAD-Prüfsumme stimmt nicht" }
+          $freecad = Join-Path $env:RUNNER_TEMP "install-freecad"
+          & 7z x -y "-o$freecad" $archiv | Out-Null
+          $fc = Get-ChildItem $freecad -Recurse -Filter freecadcmd.exe | Select-Object -First 1
+          if (-not $fc) { throw "freecadcmd.exe fehlt" }
+          $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-installed-smoke"
+          $exe = Get-ChildItem @("$env:LOCALAPPDATA\CAD Studio", "$env:ProgramFiles\CAD Studio") -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Installierte App fehlt" }
+          $app = Start-Process $exe.FullName -PassThru
+          try {
+            $base = "http://127.0.0.1:47321"
+            $tokenDatei = Join-Path $env:CADSTUDIO_HOME "sitzung.token"
+            for ($i = 0; $i -lt 60; $i++) {
+              if (Test-Path $tokenDatei) {
+                try { if ((Invoke-RestMethod "$base/health" -TimeoutSec 2).ok) { break } } catch { }
+              }
+              Start-Sleep -Seconds 1
+            }
+            $headers = @{ "X-CADStudio-Token" = (Get-Content $tokenDatei -Raw).Trim() }
+            function CadApi($body) {
+              $response = Invoke-RestMethod "$base/api" -Headers $headers -Method Post -ContentType "application/json" -Body ($body | ConvertTo-Json -Depth 30 -Compress)
+              if (-not $response.ok) { throw "CAD Studio: $($response.fehler)" }
+              return $response
+            }
+            $projekt = @{
+              format = "cadstudio.projekt"; version = 2; name = "Windows-Smoke"; nur_eigene = $true
+              eigene = @(@{ id = "E1"; name = "Quader"; hoehe_mm = 6; formen = @(
+                @{ typ = "rechteck"; x = 0; y = 0; b = 30; t = 20; h_mm = 6; loch = $false }
+              ) })
+            }
+            $gespeichert = CadApi @{ cmd = "save"; projekt = $projekt }
+            $geladen = CadApi @{ cmd = "load"; path = $gespeichert.pfad }
+            if ($geladen.projekt.eigene[0].formen[0].b -ne 30) { throw "Gespeicherte Geometrie ging verloren" }
+            $export = CadApi @{ cmd = "generate"; projekt = $geladen.projekt; freecad_pfad = $fc.FullName }
+            for ($i = 0; $i -lt 180; $i++) {
+              $job = Invoke-RestMethod "$base/api/job?id=$($export.job)" -Headers $headers
+              if ($job.status -ne "laeuft") { break }
+              Start-Sleep -Seconds 1
+            }
+            if ($job.status -ne "fertig" -or -not $job.ergebnis.ok) { throw "Export fehlgeschlagen: $($job.ergebnis.fehler)" }
+            $datei = $job.ergebnis.teile[0].dateien[0]
+            foreach ($format in @("stl", "step")) {
+              if (-not $datei.$format -or -not (Test-Path $datei.$format)) { throw "Exportformat fehlt: $format" }
+            }
+            if (-not $datei.mesh_unabhaengig.wasserdicht -or $datei.solid.solids -ne 1) { throw "Export ist kein geschlossener Körper" }
+            Write-Host "Installiertes Backend: Projekt gespeichert, geöffnet und mit FreeCAD als STL und STEP exportiert"
+          } finally {
+            if (-not $app.HasExited) {
+              $null = $app.CloseMainWindow()
+              if (-not $app.WaitForExit(15000)) { Stop-Process -Id $app.Id -Force }
+            }
+          }
+
+      - name: EXE-Deinstallation und MSI-Installation prüfen
+        shell: pwsh
+        run: |
+          $orte = @("$env:LOCALAPPDATA\CAD Studio", "$env:ProgramFiles\CAD Studio")
+          $uninstaller = Get-ChildItem $orte -Filter uninstall.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $uninstaller) { throw "NSIS-Deinstallation fehlt" }
+          $uninstall = Start-Process $uninstaller.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Get-ChildItem $orte -Filter cad-studio.exe -ErrorAction SilentlyContinue)) {
+            throw "NSIS-Deinstallation fehlgeschlagen"
+          }
+          $msi = Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart" -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) { throw "MSI-Installation: $($install.ExitCode)" }
+          $exe = Get-ChildItem $orte -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "MSI hat cad-studio.exe nicht installiert" }
+          $app = Start-Process $exe.FullName -PassThru
+          try {
+            $gesund = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              try { $gesund = (Invoke-RestMethod "http://127.0.0.1:47321/health" -TimeoutSec 2).ok } catch { }
+              if ($gesund) { break }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $gesund) { throw "Installierte MSI-App antwortet nicht" }
+          } finally {
+            if (-not $app.HasExited) {
+              $null = $app.CloseMainWindow()
+              if (-not $app.WaitForExit(15000)) { Stop-Process -Id $app.Id -Force }
+            }
+          }
+          $remove = Start-Process msiexec.exe -ArgumentList "/x `"$($msi.FullName)`" /qn /norestart" -Wait -PassThru
+          if ($remove.ExitCode -notin @(0, 3010) -or (Test-Path $exe.FullName)) { throw "MSI-Deinstallation: $($remove.ExitCode)" }
+
+      - name: Installer-Prüfsummen speichern
+        shell: pwsh
+        run: |
+          Get-ChildItem src-tauri/target/release/bundle -Recurse -File |
+            Where-Object { $_.Name -like "*-setup.exe" -or $_.Extension -eq ".msi" } |
+            Sort-Object Name |
+            ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
+            Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cad-studio-windows-checksums
+          path: SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

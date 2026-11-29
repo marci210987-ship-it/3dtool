@@ -6,12 +6,14 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
-import { winkelDifferenz, winkelUmAchse } from "./drehung";
+import { drehungEuler, matrixMal, transformation, winkelDifferenz, winkelUmAchse } from "./drehung";
 import { bereichModell, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Vek } from "./schnitt";
-import { achsenZ, ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
+import { ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
 import { leereGruppe, messHover, pickAusHit, zeichneMessungen } from "./messen_darstellung";
 import { MessenAktionen, MessenBericht, MessenKnopf } from "./messen_panel";
-import { berechneSnap3D, snapToleranzMm, type Achse3D, type Box3D } from "./snap3d";
+import { snapToleranzMm, type Box3D } from "./snap3d";
+import { berechneEinrasten, koerperAusTeil, merkmaleAusBox, type FangZustand, type SnapKoerper } from "./einrasten_kern";
+import type { AusrichtVorschau } from "./ausrichten_kern";
 import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type KantenSignatur, type MassFeld } from "./zeichnen";
 
 export interface NetzKante {
@@ -258,6 +260,11 @@ function formGeometrie(f: Form, teilHoehe: number): { geo: THREE.BufferGeometry;
   const [x0, y0, x1, y1] = formBox(f);
   const geo = new THREE.BoxGeometry(Math.max(0.4, x1 - x0), Math.max(0.4, y1 - y0), h);
   return { geo, mitte: [(x0 + x1) / 2, (y0 + y1) / 2, z + h / 2], rotZ: 0 };
+}
+
+function messAchsen(teil?: Eigenteil): [Vek, Vek, Vek] {
+  const R = matrixMal(drehungEuler(0, 0, teil?.drehung ?? 0), transformation(teil?.dreh3d).R);
+  return [[R[0][0], R[1][0], R[2][0]], [R[0][1], R[1][1], R[2][1]], [R[0][2], R[1][2], R[2][2]]];
 }
 
 function disposeGroup(g: THREE.Group) {
@@ -551,6 +558,7 @@ export function Ansicht3D({
   interaktionModus = "auswahl",
   raster = 1,
   fangAn = true,
+  ausrichtVorschau,
   onZielWaehlen,
   onZieleVerschieben,
   onZieleDrehen,
@@ -599,6 +607,7 @@ export function Ansicht3D({
   interaktionModus?: InteraktionModus3D;
   raster?: number;
   fangAn?: boolean;
+  ausrichtVorschau?: readonly AusrichtVorschau[];
   onZielWaehlen?: (ziel: AuswahlZiel3D | null, multi: boolean) => void;
   onZieleVerschieben?: (dx: number, dy: number, dz: number) => void;
   onZieleDrehen?: (deltaGrad: number) => void;
@@ -662,6 +671,7 @@ export function Ansicht3D({
     stlBereichGruppe: THREE.Group;
     formHandleGruppe: THREE.Group;
     snapGruppe: THREE.Group;
+    ausrichtGruppe: THREE.Group;
     hilfGruppe: THREE.Group;
     lokalGruppe: THREE.Group;
     ebene: THREE.Plane;
@@ -686,6 +696,15 @@ export function Ansicht3D({
   const [transformInfo, setTransformInfo] = useState("");
   const [messZustand, setMessZustand] = useState<MessZustand>(() => zustandAnfang());
   const messModus = messZustand.aktiv;
+  useEffect(() => {
+    setMessZustand((z) => z.aktiv ? modusBeenden(z) : z);
+    const s = szene.current;
+    if (s) {
+      leereGruppe(s.hoverGruppe);
+      s.renderer.domElement.style.cursor = "";
+      s.zeichnen();
+    }
+  }, [interaktionModus, drehhilfe?.aktiv]);
   const messModusRef = useRef(false);
   messModusRef.current = messModus;
   const kanteModusRef = useRef(false);
@@ -843,6 +862,8 @@ export function Ansicht3D({
     const snapGruppe = new THREE.Group();
     snapGruppe.rotation.x = -Math.PI / 2;
     scene.add(snapGruppe);
+    const ausrichtGruppe = new THREE.Group();
+    scene.add(ausrichtGruppe);
     const transformAnker = new THREE.Group();
     transformAnker.rotation.x = -Math.PI / 2;
     scene.add(transformAnker);
@@ -880,12 +901,12 @@ export function Ansicht3D({
     controls.addEventListener("change", zeichnen);
     transformControls.addEventListener("change", zeichnen);
 
-    let dragStartPos = new THREE.Vector3();
     let dragStartQuat = new THREE.Quaternion();
     let dragBaseAnker = new THREE.Vector3();
     let dragBewegteBox: Box3D | null = null;
-    let dragAndereBoxen: Array<{ name?: string; box: Box3D }> = [];
-    let vorherSnap: Partial<Record<Achse3D, number>> = {};
+    let dragKoerper: SnapKoerper | undefined;
+    let dragAndere: SnapKoerper[] = [];
+    let vorherSnap: FangZustand = {};
     let aktSnapDelta = { dx: 0, dy: 0, dz: 0 };
     const weltYGrad = (von: THREE.Quaternion, bis: THREE.Quaternion): number => {
       const v0 = new THREE.Vector3(1, 0, 0).applyQuaternion(von);
@@ -903,13 +924,13 @@ export function Ansicht3D({
       controls.enabled = !aktiv;
       if (aktiv) {
         gizmoWarAktivRef.current = true;
-        dragStartPos.copy(transformAnker.position);
         dragStartQuat.copy(transformAnker.quaternion);
         dragBaseAnker.copy(transformAnker.position);
         vorherSnap = {};
         aktSnapDelta = { dx: 0, dy: 0, dz: 0 };
         dragBewegteBox = null;
-        dragAndereBoxen = [];
+        dragAndere = [];
+        dragKoerper = undefined;
         try {
           const rohBox = host.current?.dataset.auswahlBox;
           if (rohBox) {
@@ -919,12 +940,18 @@ export function Ansicht3D({
         } catch {
           dragBewegteBox = null;
         }
-        const zieleIds = new Set((auswahlZieleRef.current ?? []).map((z) => z.teilId));
+        const ziele = auswahlZieleRef.current ?? [];
+        const zieleIds = new Set(ziele.map((z) => z.teilId));
         if (zieleIds.size === 0 && aktivTeilIdRef.current) zieleIds.add(aktivTeilIdRef.current);
         for (const t of teileRef.current ?? []) {
-          if (t.sichtbar === false || zieleIds.has(t.id)) continue;
-          const wb = teilWeltBox(t);
-          if (wb) dragAndereBoxen.push({ name: t.name, box: wb });
+          if (t.sichtbar === false) continue;
+          const koerper = koerperAusTeil(t);
+          if (!koerper) continue;
+          if (!zieleIds.has(t.id)) dragAndere.push(koerper);
+          else if (zieleIds.size === 1 && ziele.every((z) => z.formIndex === null)) dragKoerper = koerper;
+        }
+        if (!dragKoerper && dragBewegteBox) {
+          dragKoerper = { box: dragBewegteBox, genau: "ungefaehr", merkmale: merkmaleAusBox(dragBewegteBox) };
         }
       } else {
         window.setTimeout(() => { gizmoWarAktivRef.current = false; }, 0);
@@ -963,38 +990,39 @@ export function Ansicht3D({
       const idx = auswahlRef.current;
       const f = idx !== null ? formenRef.current?.[idx] : undefined;
       if (interaktionRef.current === "verschieben") {
-        const snap = dragBewegteBox
-          ? berechneSnap3D(dragBewegteBox, [rohDx, rohDy, rohDz], dragAndereBoxen, {
-              fangAn: fangAnRef.current,
-              raster: rasterRef.current,
-              toleranzMm: snapToleranzMm(camera.position.distanceTo(transformAnker.position), rasterRef.current),
-              vorher: vorherSnap,
-            })
-          : { dx: rohDx, dy: rohDy, dz: rohDz, aktiv: [] };
-        const { dx, dy, dz } = snap;
+        // Nur der Einrastkern entscheidet über Ziel und Hysterese. Die Darstellung
+        // zeigt dieselbe Verschiebung, die beim Loslassen in den Verlauf geschrieben wird.
+        let snap = dragKoerper && berechneEinrasten(dragKoerper, [rohDx, rohDy, rohDz], dragAndere, {
+          fangAn: fangAnRef.current,
+          raster: rasterRef.current,
+          toleranzMm: snapToleranzMm(camera.position.distanceTo(transformAnker.position), rasterRef.current),
+        }, vorherSnap);
+        let { dx, dy, dz } = snap || { dx: rohDx, dy: rohDy, dz: rohDz };
+        const achse = transformControls.axis;
+        if (achse && /^[XYZ]{1,2}$/.test(achse)) {
+          if (!achse.includes("X")) dx = rohDx;
+          if (!achse.includes("Y")) dy = rohDy;
+          if (!achse.includes("Z")) dz = rohDz;
+        }
+        if (snap && (dx !== snap.dx || dy !== snap.dy || dz !== snap.dz)) snap = undefined;
         aktSnapDelta = { dx, dy, dz };
-        vorherSnap = {};
+        vorherSnap = snap ? snap.naechster : {};
         disposeGroup(snapGruppe);
-        const snapLabels: string[] = [];
-        for (const a of snap.aktiv) {
-          if (a.typ === "kante" || a.typ === "mitte") {
-            vorherSnap[a.achse] = a.wert;
-            snapLabels.push(`${a.typ === "mitte" ? "Mitte" : "Kante"} ${a.achse.toUpperCase()} = ${a.wert} mm`);
-            if (dragBewegteBox && a.quelleBox) {
-              const b = dragBewegteBox;
-              const q = a.quelleBox;
-              const mx = (b[0] + b[3]) / 2 + dx;
-              const my = (b[1] + b[4]) / 2 + dy;
-              const mz = (b[2] + b[5]) / 2 + dz;
-              const qx = (q[0] + q[3]) / 2;
-              const qy = (q[1] + q[4]) / 2;
-              const qz = (q[2] + q[5]) / 2;
-              const p1 = new THREE.Vector3(a.achse === "x" ? a.wert : mx, a.achse === "y" ? a.wert : my, a.achse === "z" ? a.wert : mz);
-              const p2 = new THREE.Vector3(a.achse === "x" ? a.wert : qx, a.achse === "y" ? a.wert : qy, a.achse === "z" ? a.wert : qz);
-              const linie = new THREE.Line(
-                new THREE.BufferGeometry().setFromPoints([p1, p2]),
-                new THREE.LineBasicMaterial({ color: a.typ === "mitte" ? 0xf59e0b : 0x00e0d6, depthTest: false }),
-              );
+        const snapLabels = snap ? snap.aktiv.map((m) => m.label) : [];
+        if (snap) {
+          const gehalten = new Set(snap.aktiv.map((m) => m.schluessel));
+          const markierungen = [...snap.aktiv, ...snap.vorschlaege.filter((m) => !gehalten.has(m.schluessel)).slice(0, 4)];
+          for (const m of markierungen) {
+            const fest = gehalten.has(m.schluessel);
+            const farbe = fest ? 0x00e0d6 : 0xf59e0b;
+            const marker = new THREE.Mesh(new THREE.SphereGeometry(fest ? 1.1 : 0.65, 8, 6),
+              new THREE.MeshBasicMaterial({ color: farbe, depthTest: false }));
+            marker.position.set(...m.p);
+            marker.renderOrder = 12;
+            snapGruppe.add(marker);
+            if (m.linie) {
+              const linie = new THREE.Line(new THREE.BufferGeometry().setFromPoints(m.linie.map((p) => new THREE.Vector3(...p))),
+                new THREE.LineBasicMaterial({ color: farbe, depthTest: false }));
               linie.renderOrder = 12;
               snapGruppe.add(linie);
             }
@@ -1016,7 +1044,7 @@ export function Ansicht3D({
       }
     });
 
-    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, formHandleGruppe, snapGruppe, hilfGruppe, lokalGruppe, ebene, zeichnen };
+    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, formHandleGruppe, snapGruppe, ausrichtGruppe, hilfGruppe, lokalGruppe, ebene, zeichnen };
     const groesseAnpassen = () => {
       const b = el.clientWidth;
       const h = el.clientHeight;
@@ -1101,7 +1129,7 @@ export function Ansicht3D({
     } else if (!netze.length) {
       letzteKameraAuto.current = 0;
     }
-    s.messGruppe.clear();
+    leereGruppe(s.messGruppe);
     setMessZustand((z) => messungZuruecksetzen(z));
     if (host.current) {
       const grpBox = new THREE.Box3().setFromObject(s.gruppe);
@@ -1724,7 +1752,8 @@ export function Ansicht3D({
           netz: netzState ? { punkte: netzState.punkte, dreiecke: netzState.dreiecke } : null,
           genau: tObj?.mesh_stl ? "ungefaehr" : "exakt",
           teilSchluessel: teilId || `i${teilIndex}`,
-          drehungGrad: tObj?.drehung ?? 0,
+          achsen: messAchsen(tObj),
+          flaecheDirekt: e.shiftKey,
         });
         setMessZustand((z) => merkmalWaehlen(z, pick));
         return;
@@ -2316,6 +2345,7 @@ export function Ansicht3D({
           setFertigRevision(revBeiStart);
           setStatus("fertig");
         } else {
+          if (teilIds?.length && netzeRef.current.some((netz) => !teilIds.includes(netz.teil))) setNetze([]);
           setFehler(r?.fehler?.length ? r.fehler : [antwort.fehler || "Die Vorschau ist fehlgeschlagen."]);
           setHinweise([]);
           setFertigRevision(revBeiStart);
@@ -2323,6 +2353,7 @@ export function Ansicht3D({
         }
       } catch (err) {
         if (nr !== zaehler.current) return;
+        if (teilIds?.length && netzeRef.current.some((netz) => !teilIds.includes(netz.teil))) setNetze([]);
         const meldung = err instanceof TypeError ? "Der Dienst antwortet nicht." : err instanceof Error ? err.message : "Die Vorschau ist fehlgeschlagen.";
         setFehler([meldung]);
         setFertigRevision(revBeiStart);
@@ -2752,7 +2783,7 @@ export function Ansicht3D({
     s.zeichnen();
   }, []);
 
-  const gesamtMessen = useCallback(() => {
+  const gesamtMessen = useCallback((lokal = true) => {
     const teil = (teile ?? []).find((t) => t.id === aktivTeilId) ?? teile?.[0];
     const index = teil ? netze.findIndex((n) => n.teil === teil.id) : 0;
     const netz = (index >= 0 ? netze[index] : undefined) ?? netze[0];
@@ -2760,17 +2791,46 @@ export function Ansicht3D({
     const gruppe = szene.current?.gruppe.children.find((c) => c.userData.teil === (index >= 0 ? index : 0));
     const pick = koerperPick(
       { punkte: netz.punkte, dreiecke: netz.dreiecke },
-      achsenZ(teil?.drehung ?? 0),
-      teil?.mesh_stl ? "ungefaehr" : "exakt",
+      lokal ? messAchsen(teil) : messAchsen(),
+      teil?.mesh_stl || lokal || !netz.bbox_mm ? "ungefaehr" : "exakt",
       netz.volumen_mm3,
       gruppe?.position.x ?? 0,
+      { bezug: lokal ? "Lokal" : "Welt", nativeBox: !lokal && !teil?.mesh_stl ? netz.bbox_mm : undefined,
+        volumenGenau: teil?.mesh_stl ? "ungefaehr" : "exakt" },
     );
     setMessZustand((z) => merkmalWaehlen(z, pick));
   }, [teile, aktivTeilId, netze]);
 
+  useEffect(() => {
+    const s = szene.current;
+    if (!s) return;
+    disposeGroup(s.ausrichtGruppe);
+    if (!messModus) {
+      for (const ziel of ausrichtVorschau ?? []) {
+        if (!ziel.gueltig || !ziel.nachher || !ziel.verschiebung.some((wert) => Math.abs(wert) > 1e-6)) continue;
+        const [dx, dy, dz] = ziel.verschiebung;
+        const quelle = s.gruppe.children.find((obj) => netze[obj.userData.teil]?.teil === ziel.zielId);
+        quelle?.updateWorldMatrix(true, true);
+        quelle?.traverseVisible((obj) => {
+          if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
+          const ghost = new THREE.Mesh(obj.geometry.clone(),
+            new THREE.MeshBasicMaterial({ color: 0x00b9b2, transparent: true, opacity: 0.27, depthWrite: false }));
+          ghost.applyMatrix4(obj.matrixWorld);
+          ghost.position.add(new THREE.Vector3(dx, dz, -dy));
+          s.ausrichtGruppe.add(ghost);
+        });
+        const [x0, y0, z0, x1, y1, z1] = ziel.nachher;
+        const box = new THREE.Box3(new THREE.Vector3(x0, z0, -y1), new THREE.Vector3(x1, z1, -y0));
+        s.ausrichtGruppe.add(new THREE.Box3Helper(box, 0x00b9b2));
+      }
+    }
+    s.zeichnen();
+    return () => disposeGroup(s.ausrichtGruppe);
+  }, [ausrichtVorschau, messModus, netze, offen]);
+
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
-    onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
+    onStatusInfo?.({ status, volumenCm3: status === "fertig" ? Math.round(gesamt / 100) / 10 : 0, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
   }, [status, gesamt, fehler, fertigRevision, keinWebGL, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);

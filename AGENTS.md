@@ -18,6 +18,7 @@ Anlass: Eine Rotationsfunktion wurde auf `main` (0.6.0) entwickelt, obwohl die E
 
 - Freigegebene Linie: 0.9.x. Basis für 0.9.2-beta.1: Branch `fix/0.9-beta-release-blockers` (Commit `8689491`, Version 0.9.0).
 - Aktueller Entwicklungsbranch: `feature/rotation-0.9.2-beta` (Version 0.9.2-beta.1, enthält die 3D-Drehung und eine gezielt übernommene Fehlerkorrektur (Verrundung) aus `fix/usb-organizer-ux-and-stability`; deren Text-/Quader-Änderungen samt Folgecommits sind nicht übernommen, siehe CHANGELOG).
+- Integrationskandidat: `integration/0.9.3-beta` (0.9.3-beta.1) von `2c6ceb5694a2305a8304eaa27d309f68a664c176`, mit PR #9 und PR #10. Den genauen Build-Commit im Draft-PR und im Actions-Lauf prüfen. Kein Merge oder Release vor manuellem Praxistest und Abgleich mit 0.9.1.
 - Bekannt fehlend: lokaler Stand 0.9.1 (Commit `edfea08`) des Nutzers, nicht auf GitHub; wird separat integriert.
 - `main` steht noch bei 0.6.0 und ist nicht die Entwicklungsbasis.
 
@@ -50,7 +51,7 @@ Unter Windows `FREECADCMD` auf `.../bin/freecadcmd.exe` setzen. `tests/` hat kei
 - `sidecar/engine.py`: startet FreeCAD, prüft jede STL unabhängig (`stlcheck.py`), schreibt Stückliste und Montageübersicht (`montage.py`).
 - `Projekt.nur_eigene`: nur gezeichnete Teile, ohne Schublade/Platten/Montageplan. `nur_ersatz`, `nur_kabel` und `nur_gehaeuse` genauso: beim Wechsel in einen anderen Bereich werden die anderen Schalter gelöscht.
 - UI: `ui/src/App.tsx` (Schritte 1–5), `editor.tsx` (Boxen), `zeichenblatt.tsx` + `zeichnen.ts` (Zeichnen), `ersatzteile.tsx`, `kabel.tsx`, `gehaeuse.tsx`, `preview.tsx` (vereinfachte 3D-Vorschau, nicht die Druckgeometrie).
-- Projektdateien `.cadstudio.json`, `FORMAT_VERSION` = 1; neue Felder sind optional, damit ältere Dateien laden.
+- Projektdateien `.cadstudio.json`, `FORMAT_VERSION` = 2. Fehlende optionale Transformationsfelder behalten die bisherige Lage. Version 1 wird gemäß Projektformat abgelehnt.
 
 ## Regeln
 - Erfolg gilt nur, wenn Dateien existieren, das Netz geschlossen ist und FCStd in einem zweiten Lauf als gültiger Körper lädt. Nie „bestanden“ melden, ohne dass der Lauf stattfand.

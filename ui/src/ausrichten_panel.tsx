@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { abstandLesen, artName, ausrichtVorschlag, teileAusrichten, vorschauAusrichten } from "./ausrichten_kern";
+import { useEffect, useMemo, useState } from "react";
+import { abstandLesen, artName, ausrichtVorschlag, teileAusrichten, vorschauAusrichten, type AusrichtVorschau } from "./ausrichten_kern";
 import type { BauteilAusrichtung, Eigenteil } from "./zeichnen";
 
 const WAHL: Array<{ art: BauteilAusrichtung; testid: string; titel: string }> = [
@@ -35,6 +35,7 @@ export function AusrichtenPanel({
   onAbstand,
   onReferenzTauschen,
   onAnwenden,
+  onVorschau,
 }: {
   teile: Eigenteil[];
   referenzId: string;
@@ -43,21 +44,28 @@ export function AusrichtenPanel({
   onAbstand: (text: string) => void;
   onReferenzTauschen?: () => void;
   onAnwenden: (teile: Eigenteil[]) => void;
+  onVorschau?: (werte: AusrichtVorschau[]) => void;
 }) {
   const [hover, setHover] = useState<BauteilAusrichtung | null>(null);
   const basis = teile.find((t) => t.id === referenzId);
-  const ziele = zielIds
+  const ziele = useMemo(() => zielIds
     .map((id) => teile.find((t) => t.id === id))
-    .filter((t): t is Eigenteil => t !== undefined && t.id !== referenzId);
-  if (!basis || ziele.length === 0) return null;
+    .filter((t): t is Eigenteil => t !== undefined && t.id !== referenzId), [teile, zielIds, referenzId]);
   const abstand = abstandLesen(abstandText);
-  const vorschlag = ausrichtVorschlag(basis, ziele[0], abstand);
+  const vorschlag = basis && ziele[0] ? ausrichtVorschlag(basis, ziele[0], abstand) : null;
   const art = hover ?? vorschlag?.art ?? "buendig";
-  const vorschauen = ziele.map((ziel) => vorschauAusrichten(basis, ziel, art, abstand));
-  const bewegung = vorschauen.some((v) => Math.hypot(...v.verschiebung) > 1e-6);
+  const vorschauen = useMemo(() => basis && hover ? ziele.map((ziel) => vorschauAusrichten(basis, ziel, hover, abstand)) : [], [basis, ziele, hover, abstand]);
+  useEffect(() => {
+    onVorschau?.(vorschauen);
+    return () => { onVorschau?.([]); };
+  }, [onVorschau, vorschauen]);
+  if (!basis || ziele.length === 0) return null;
+  const beschreibungen = hover ? vorschauen : ziele.map((ziel) => vorschauAusrichten(basis, ziel, art, abstand));
+  const bewegung = beschreibungen.some((v) => Math.hypot(...v.verschiebung) > 1e-6);
   const stl = Boolean(basis.mesh_stl || ziele.some((z) => z.mesh_stl));
 
   function anwenden(gewaehlt: BauteilAusrichtung) {
+    setHover(null);
     onAnwenden(teileAusrichten(teile, referenzId, ziele.map((z) => z.id), gewaehlt, abstand).teile);
   }
 
@@ -121,7 +129,7 @@ export function AusrichtenPanel({
         ))}
       </div>
       <p className="hinweis" data-testid="ausrichten-vorschau" aria-live="polite" style={{ gridColumn: "1 / -1", margin: 0 }}>
-        {vorschauen.map((v) => v.text).join(" ")}
+        {beschreibungen.map((v) => v.text).join(" ")}
         {vorschlag && !hover ? ` Vorschlag: ${artName(vorschlag.art)}.` : ""}
       </p>
       {stl && (

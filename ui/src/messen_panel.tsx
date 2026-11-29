@@ -23,7 +23,7 @@ export function MessenAktionen({
   onNeu: () => void;
   onLoeschen: () => void;
   onBeenden: () => void;
-  onKoerper: () => void;
+  onKoerper: (lokal?: boolean) => void;
   koerperMoeglich: boolean;
 }) {
   if (!zustand.aktiv) return null;
@@ -35,7 +35,7 @@ export function MessenAktionen({
         <button type="button" data-testid="messen-loeschen" onClick={onLoeschen}>Löschen</button>
       )}
       {koerperMoeglich && (
-        <button type="button" data-testid="messen-koerper" onClick={onKoerper}>Gesamtmaß</button>
+        <button type="button" data-testid="messen-koerper" onClick={(e) => onKoerper(!e.shiftKey)} title="Lokale Maße. Umschalt + Klick misst an den Weltachsen.">Gesamtmaß</button>
       )}
       <button type="button" data-testid="messen-fertig" onClick={onBeenden}>Fertig</button>
     </>
@@ -66,6 +66,7 @@ export function MessenBericht({ zustand, onEntfernen }: { zustand: MessZustand; 
   return (
     <div>
       <p className="leise" data-testid="messen-info">{statusText(zustand)}</p>
+      <p className="leise">Umschalt + Klick wählt eine Fläche oder misst das Gesamtmaß an den Weltachsen.</p>
       {zustand.ergebnisse.length > 0 && (
         <div className="messen-liste">
           {zustand.ergebnisse.map((e) => (

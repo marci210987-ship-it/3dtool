@@ -2,6 +2,8 @@
 
 import { drehungKopie, drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
 
+import { punktBox, quaderWeltEcken } from "./drehung";
+
 export type Punkt = [number, number];
 
 export type KantenArt = "keine" | "fase" | "rund";
@@ -881,7 +883,7 @@ export function teilVerschieben3D(teil: Eigenteil, dx: number, dy: number, dz: n
     ...teil,
     x_mm: bereinigen((teil.x_mm ?? 0) + dx),
     y_mm: bereinigen((teil.y_mm ?? 0) + dy),
-    z_mm: bereinigen(Math.max(0, (teil.z_mm ?? 0) + dz)),
+    z_mm: bereinigen((teil.z_mm ?? 0) + dz),
   };
 }
 
@@ -973,6 +975,10 @@ export function ausrichtDelta(
 
 /** Berechnet die Welt-Bounding-Box [minX, minY, minZ, maxX, maxY, maxZ] eines Bauteils inklusive Drehung und Position. */
 export function teilWeltBox(teil: Eigenteil): [number, number, number, number, number, number] | null {
+  if (hatDrehung(teil.dreh3d) || teil.formen.some((f) => hatDrehung(f.dreh3d))) {
+    const ecken = quaderWeltEcken(teil);
+    if (ecken) return punktBox(ecken);
+  }
   const mb = meshStlBox(teil);
   let x0: number;
   let y0: number;
@@ -1091,12 +1097,7 @@ export function bauteileAusrichten(basis: Eigenteil, ziel: Eigenteil, art: Baute
   const z = teilWeltBox(ziel);
   if (!b || !z) return ziel;
   const [dx, dy, dz] = ausrichtDelta(b, z, art, abstandMm);
-  return {
-    ...ziel,
-    x_mm: bereinigen((ziel.x_mm ?? 0) + dx),
-    y_mm: bereinigen((ziel.y_mm ?? 0) + dy),
-    z_mm: bereinigen(Math.max(0, (ziel.z_mm ?? 0) + dz)),
-  };
+  return teilVerschieben3D(ziel, dx, dy, dz);
 }
 
 export type BoolKombinierErgebnis =

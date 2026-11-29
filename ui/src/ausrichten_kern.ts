@@ -3,13 +3,9 @@
  * Reine Rechnung auf den Welt-Hüllen aus `teilWeltBox` / `bauteileAusrichten`.
  * Die Referenz bleibt dasselbe Objekt. Eine Ausrichtung ist ein neues Feld
  * und damit genau ein Rückgängig-Schritt, wenn die Oberfläche es einmal übergibt.
- *
- * Z wird nie unter 0 mm gesetzt (wie bisher). Liegt die geometrische Lage darunter,
- * meldet die Vorschau `begrenzt`.
  */
 
 import {
-  ausrichtDelta,
   bauteileAusrichten,
   bereinigen,
   buendigVerschiebung,
@@ -27,7 +23,6 @@ export interface AusrichtVorschau {
   abstandMm: number;
   gueltig: boolean;
   mehrdeutig: boolean;
-  begrenzt: boolean;
   text: string;
   verschiebung: V3;
   vorher: Box3D | null;
@@ -105,16 +100,12 @@ export function vorschauAusrichten(
       abstandMm: abstand,
       gueltig: false,
       mehrdeutig: false,
-      begrenzt: false,
       text: `${ziel.name}: kein Außenmaß, Ausrichten entfällt.`,
       verschiebung: [0, 0, 0],
       vorher: null,
       nachher: null,
     };
   }
-  const [dx, dy, dz] = ausrichtDelta(basisBox, vorher, art, abstand);
-  const rohZ = (ziel.z_mm ?? 0) + dz;
-  const begrenzt = rohZ < -1e-9;
   const neu = bauteileAusrichten(basis, ziel, art, abstand);
   const nachher = teilWeltBox(neu);
   const verschiebung: V3 = [
@@ -129,7 +120,6 @@ export function vorschauAusrichten(
   const mehrdeutig = Boolean(buendig?.mehrdeutig);
   const hinweis = [
     mehrdeutig && buendig ? `Zwei Achsen sind gleich nah, es wird ${buendig.achse.toUpperCase()} verwendet.` : "",
-    begrenzt ? "Z bleibt bei 0 mm, tiefer geht es nicht." : "",
   ].filter(Boolean).join(" ");
   const still = Math.hypot(...verschiebung) <= 1e-6;
   const text = `${ziel.name}: ${ART_NAME[art]}${art.startsWith("abstand") || art === "buendig" ? ` ${mm(abstand)} mm` : ""} · ${zielOrt} · Verschiebung ${still ? "keine" : vektor(verschiebung)}${hinweis ? ` · ${hinweis}` : ""}`;
@@ -140,7 +130,6 @@ export function vorschauAusrichten(
     abstandMm: abstand,
     gueltig: true,
     mehrdeutig,
-    begrenzt,
     text,
     verschiebung,
     vorher,

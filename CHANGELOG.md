@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 0.9.3-beta.1 – Integration zur Prüfung
+
+- Branch `integration/0.9.3-beta`, Ausgangspunkt Rotation `2c6ceb5694a2305a8304eaa27d309f68a664c176`. Vollständige Commit-Verläufe von PR #9 (`0997756`) und PR #10 (`72e341a`) übernommen. Gemeinsame Importe und Stile zusammengeführt. Windows Actions ordnet den Build und die Artefakte über die genaue Head-SHA zu.
+- Messmodus mit Punkt-, Kanten- und Flächenwahl, Maßlinien, lokalem Gesamtmaß und Gesamtmaß an Weltachsen. Gemeinsame Kantenenden definieren gerichtete Winkel bis 180°. Flächenwinkel bleiben zwischen 0° und 90°. Native Welthülle und Volumen stammen aus FreeCAD. Aus dem Netz geschätzte Kurvenmaße, lokale Hüllen und STL-Maße sind gekennzeichnet.
+- Verschiebe-Gizmo nutzt den gemeinsamen Fangalgorithmus mit Hysterese und Fangmarken. Der Ausrichtungsdialog zeigt den Zielkörper in der Szene. Ein Anwenden erzeugt einen Verlaufsschritt. Bei einfachen 3D-gedrehten Quadern werden die transformierten Ecken berücksichtigt. Für komplexere Körper kann die Fanggeometrie von der tatsächlichen Oberfläche abweichen. X, Y und Z sind am ganzen Bauteil frei editierbar. Das Projektformat v2 bleibt gültig.
+- Aus den sechs ausgelassenen USB-Organizer-Commits gezielt übernommen: Meldung für Gravuren ohne Materialkontakt (`a873fdd`), kompatible Vorschaukorrekturen aus `1a27f78` und `9dcdc08` sowie vier Backend-Regressionen aus `707ac1e`. Die bereits portierte Verrundungskorrektur bleibt erhalten. Die geänderten Text- und Quader-Standardpositionen (`a873fdd`, `f309829`), davon abhängige UI-Erweiterungen und die weitergehende Gravurwand-Prüfung (`1e1658d`) wurden ausgelassen.
+- Windows x64: EXE-Version `0.9.3-beta.1`, MSI-Version `0.9.3.1`. FreeCAD 1.1.x muss separat installiert werden. Die Installer sind unsigniert, daher kann Windows SmartScreen anzeigen.
+- Der lokale Commit `edfea08` (0.9.1) lässt sich auf GitHub weiterhin nicht auflösen. Abgleich mit diesem Stand und manueller Praxistest sind Voraussetzungen für eine Freigabe.
+
 ## 0.9.2-beta.1
 
 Basis: Branch `fix/0.9-beta-release-blockers`, Commit `8689491` (0.9.0). Entwicklungsbranch `feature/rotation-0.9.2-beta`. Der lokale Stand 0.9.1 (Commit `edfea08`) lag nicht auf GitHub vor und ist **nicht** enthalten; er wird separat integriert.

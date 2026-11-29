@@ -73,12 +73,10 @@ describe("Bauteile ausrichten", () => {
     expect(vorschauen.every((v) => v.gueltig)).toBe(true);
   });
 
-  it("begrenzt Z auf 0 mm und sagt das in der Vorschau", () => {
+  it("positioniert auf der Z-Achse auch unterhalb des Ursprungs", () => {
     const v = vorschauAusrichten(basis, ziel, "abstand_z", -100);
-    expect(v.begrenzt).toBe(true);
-    expect(v.text).toContain("0 mm");
-    expect(v.verschiebung[2]).toBe(0);
-    expect(teilWeltBox(bauteileAusrichten(basis, ziel, "abstand_z", -100))?.[2]).toBe(0);
+    expect(v.verschiebung[2]).toBe(-80);
+    expect(teilWeltBox(bauteileAusrichten(basis, ziel, "abstand_z", -100))?.[2]).toBe(-80);
   });
 
   it("schlägt Flächen bündig vor, solange die Körper auseinanderstehen", () => {

@@ -5,6 +5,7 @@ import { Ansicht3D, type BohrVorschau3D, type Drehhilfe, type StlKlickInfo } fro
 import { DrehenPanel } from "./drehen";
 import { hatDrehung } from "./dreh3d";
 import { aussenmass3d, entwurfAnwenden, entwurfDrehpunkt, entwurfWirkt, teilBox, type Entwurf as DrehEntwurf } from "./drehung";
+import type { AusrichtVorschau } from "./ausrichten_kern";
 import { AusrichtenPanel } from "./ausrichten_panel";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
@@ -216,6 +217,8 @@ export function Zeichnen({
   const [teilKontext, setTeilKontext] = useState<{ id: string; x: number; y: number } | null>(null);
   const [eingeklapptTeile, setEingeklapptTeile] = useState<Record<string, boolean>>({});
   const [auswahlTeile, setAuswahlTeile] = useState<string[]>([]);
+  const ausrichtZiele = useMemo(() => auswahlTeile.slice(1), [auswahlTeile]);
+  const [ausrichtVorschau, setAusrichtVorschau] = useState<AusrichtVorschau[]>([]);
   const [ausrichtenAbstand, setAusrichtenAbstand] = useState("5");
   const [boolFehler, setBoolFehler] = useState<string | null>(null);
   const [boolVorschauOp, setBoolVorschauOp] = useState<"vereinigen" | "abziehen" | "schnittmenge" | null>(null);
@@ -2265,6 +2268,7 @@ export function Zeichnen({
                     setAktivId(ziel.teilId);
                     setAuswahl(ziel.formIndex);
                   }}
+                  ausrichtVorschau={ausrichtVorschau}
                   onZieleVerschieben={zieleVerschieben}
                   onZieleDrehen={zieleDrehen}
                   onFormWaehlen={(idx) => {
@@ -3303,7 +3307,7 @@ export function Zeichnen({
                               ...t,
                               x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
                               y_mm: bereinigen((t.y_mm ?? 0) + verschobenBasis[1]),
-                              z_mm: Math.max(0, bereinigen((t.z_mm ?? 0) + verschobenBasis[2])),
+                              z_mm: bereinigen((t.z_mm ?? 0) + verschobenBasis[2]),
                               hoehe_mm: bereinigen(Math.max(0.4, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
                               mesh_stl: neuStl,
                             }));
@@ -3327,7 +3331,7 @@ export function Zeichnen({
                               ...t,
                               x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
                               y_mm: bereinigen((t.y_mm ?? 0) + verschobenBasis[1]),
-                              z_mm: Math.max(0, bereinigen((t.z_mm ?? 0) + verschobenBasis[2])),
+                              z_mm: bereinigen((t.z_mm ?? 0) + verschobenBasis[2]),
                               hoehe_mm: bereinigen(Math.max(0.4, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
                               mesh_stl: neuStl,
                             }));
@@ -3367,7 +3371,7 @@ export function Zeichnen({
                   <p className="prop-titel">Globale Lage (mm / °)</p>
                   <Zahlfeld label="X (mm)" wert={teil.x_mm} testid="teil-x" onChange={(v) => aendereTeil((t) => ({ ...t, x_mm: v }), "tippen")} />
                   <Zahlfeld label="Y (mm)" wert={teil.y_mm} testid="teil-y" onChange={(v) => aendereTeil((t) => ({ ...t, y_mm: v }), "tippen")} />
-                  <Zahlfeld label="Z (mm)" wert={teil.z_mm ?? 0} testid="teil-z" onChange={(v) => aendereTeil((t) => ({ ...t, z_mm: Math.max(0, v) }), "tippen")} />
+                  <Zahlfeld label="Z (mm)" wert={teil.z_mm ?? 0} testid="teil-z" onChange={(v) => aendereTeil((t) => ({ ...t, z_mm: v }), "tippen")} />
                   <Zahlfeld label="Drehung Z (°)" wert={teil.drehung ?? 0} testid="teil-drehung" onChange={(v) => aendereTeil((t) => ({ ...t, drehung: v }), "tippen")} />
                 </div>
                 {teil.mesh_stl && (
@@ -3580,7 +3584,8 @@ export function Zeichnen({
                   <AusrichtenPanel
                     teile={teile}
                     referenzId={auswahlTeile[0]}
-                    zielIds={auswahlTeile.slice(1)}
+                    zielIds={ausrichtZiele}
+                    onVorschau={setAusrichtVorschau}
                     abstandText={ausrichtenAbstand}
                     onAbstand={setAusrichtenAbstand}
                     onReferenzTauschen={auswahlTeile.length === 2 ? () => setAuswahlTeile([auswahlTeile[1], auswahlTeile[0]]) : undefined}
