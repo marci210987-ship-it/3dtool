@@ -46,8 +46,8 @@ test.describe("Geometrie-Persistenz nach Hinzufügen eines Quaders", () => {
 
       const buehne = page.getByTestId("ansicht3d-buehne");
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
-      const boxVorher = JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}");
-      expect(boxVorher.max[2]).toBeCloseTo(12, 1);
+      // Die Höhe der 3D-Netzbox wird abgewartet (der Status „aktuell“ kann kurz noch vom vorherigen Stand stammen)
+      await expect.poll(async () => JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}").max?.[2] ?? Number.NaN, { timeout: 60000 }).toBeCloseTo(12, 1);
 
       // Neuen Quader über Schnell einfügen (GrundkoerperLeiste) bei Start-Z = 12, H = 10 hinzufügen
       await page.getByTestId("gk-art").selectOption("platte");
@@ -58,31 +58,31 @@ test.describe("Geometrie-Persistenz nach Hinzufügen eines Quaders", () => {
       await page.getByTestId("gk-hinzu").click();
 
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
-      const boxNachher = JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}");
-      expect(boxNachher.max[2]).toBeCloseTo(22, 1);
+      // Die Höhe der 3D-Netzbox wird abgewartet (der Status „aktuell“ kann kurz noch vom vorherigen Stand stammen)
+      await expect.poll(async () => JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}").max?.[2] ?? Number.NaN, { timeout: 60000 }).toBeCloseTo(22, 1);
 
       // Auswahl aufheben: der Quader bleibt dauerhaft im 3D-Netz erhalten
       await page.keyboard.press("Escape");
-      const boxNachEsc = JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}");
-      expect(boxNachEsc.max[2]).toBeCloseTo(22, 1);
+      // Die Höhe der 3D-Netzbox wird abgewartet (der Status „aktuell“ kann kurz noch vom vorherigen Stand stammen)
+      await expect.poll(async () => JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}").max?.[2] ?? Number.NaN, { timeout: 60000 }).toBeCloseTo(22, 1);
 
       // Export-Ansicht prüfen: 3D-Exportvorschau enthält den hinzugefügten Quader ebenfalls
       await page.getByTestId("weiter-export").click();
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
-      const boxExport = JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}");
-      expect(boxExport.max[2]).toBeCloseTo(22, 1);
+      // Die Höhe der 3D-Netzbox wird abgewartet (der Status „aktuell“ kann kurz noch vom vorherigen Stand stammen)
+      await expect.poll(async () => JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}").max?.[2] ?? Number.NaN, { timeout: 60000 }).toBeCloseTo(22, 1);
 
       // Zurück zur Bearbeitung: Undo/Redo-Verlauf muss nach dem Schrittwechsel erhalten sein
       await page.getByRole("button", { name: "← Zurück zur Workbench", exact: true }).click();
       await expect(page.getByTestId("rueckgaengig")).toBeEnabled();
       await page.getByTestId("rueckgaengig").click();
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
-      const boxNachUndo = JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}");
-      expect(boxNachUndo.max[2]).toBeCloseTo(12, 1);
+      // Die Höhe der 3D-Netzbox wird abgewartet (der Status „aktuell“ kann kurz noch vom vorherigen Stand stammen)
+      await expect.poll(async () => JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}").max?.[2] ?? Number.NaN, { timeout: 60000 }).toBeCloseTo(12, 1);
       await page.getByTestId("wiederholen").click();
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
-      const boxNachRedo = JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}");
-      expect(boxNachRedo.max[2]).toBeCloseTo(22, 1);
+      // Die Höhe der 3D-Netzbox wird abgewartet (der Status „aktuell“ kann kurz noch vom vorherigen Stand stammen)
+      await expect.poll(async () => JSON.parse((await page.getByTestId("ansicht3d-buehne").getAttribute("data-netz-box")) || "{}").max?.[2] ?? Number.NaN, { timeout: 60000 }).toBeCloseTo(22, 1);
       // Die Workbench schreibt über den Sidecar. Die tatsächliche Datei muss sich erneut öffnen lassen.
       const speicherantwort = page.waitForResponse((r) => r.request().method() === "POST"
         && r.url().endsWith("/api") && r.request().postDataJSON().cmd === "save");
@@ -96,8 +96,8 @@ test.describe("Geometrie-Persistenz nach Hinzufügen eines Quaders", () => {
       await page.getByRole("button", { name: "← Startseite", exact: true }).click();
       await page.getByTestId("start-oeffnen").setInputFiles(projektPfad);
       await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
-      const boxGeladen = JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}");
-      expect(boxGeladen.max[2]).toBeCloseTo(22, 1);
+      // Die Höhe der 3D-Netzbox wird abgewartet (der Status „aktuell“ kann kurz noch vom vorherigen Stand stammen)
+      await expect.poll(async () => JSON.parse((await buehne.getAttribute("data-netz-box")) || "{}").max?.[2] ?? Number.NaN, { timeout: 60000 }).toBeCloseTo(22, 1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
