@@ -75,10 +75,6 @@ export function AusrichtenPanel({
           </button>
         </div>
       )}
-      <p className="hinweis" data-testid="ausrichten-vorschau" aria-live="polite" style={{ gridColumn: "1 / -1", margin: 0 }}>
-        {vorschauen.map((v) => v.text).join(" ")}
-        {vorschlag && !hover ? ` Vorschlag: ${artName(vorschlag.art)}.` : ""}
-      </p>
       <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
         <button
           type="button"
@@ -124,6 +120,10 @@ export function AusrichtenPanel({
           </button>
         ))}
       </div>
+      <p className="hinweis" data-testid="ausrichten-vorschau" aria-live="polite" style={{ gridColumn: "1 / -1", margin: 0 }}>
+        {vorschauen.map((v) => v.text).join(" ")}
+        {vorschlag && !hover ? ` Vorschlag: ${artName(vorschlag.art)}.` : ""}
+      </p>
       {stl && (
         <p className="leise" style={{ gridColumn: "1 / -1", margin: 0 }}>
           Bei importierten STL-Modellen wird nur die Position geändert. Die Dreiecksgeometrie bleibt unverändert.
