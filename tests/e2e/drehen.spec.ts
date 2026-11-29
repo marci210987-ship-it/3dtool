@@ -1,75 +1,52 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const MIT_FREECAD = Boolean(process.env.FREECADCMD);
 
-async function blattKoordinaten(blatt: Locator) {
-  await blatt.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const box = await blatt.boundingBox();
-  const viewBox = (await blatt.getAttribute("viewBox"))!.split(" ").map(Number);
-  if (!box) throw new Error("Zeichenblatt nicht sichtbar");
-  const seite = Math.min(box.width, box.height);
-  const links = box.x + (box.width - seite) / 2;
-  const oben = box.y + (box.height - seite) / 2;
-  const mass = seite / viewBox[2];
-  return (xMm: number, yMm: number) => ({ x: links + xMm * mass, y: oben + seite - yMm * mass });
-}
-
-async function ziehen(page: Page, von: { x: number; y: number }, nach: { x: number; y: number }) {
-  await page.mouse.move(von.x, von.y);
-  await page.mouse.down();
-  await page.mouse.move((von.x + nach.x) / 2, (von.y + nach.y) / 2, { steps: 3 });
-  await page.mouse.move(nach.x, nach.y, { steps: 3 });
-  await page.mouse.up();
-}
-
 async function oeffnen(page: Page) {
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/");
-  await page.getByRole("button", { name: /Eigene Teile zeichnen/ }).click();
+  await page.getByTestId("neues-bauteil").click();
   await expect(page.getByTestId("zeichnen")).toBeVisible();
 }
 
-/** Zeichnet ein Rechteck und stellt es per Zahlfeld genau ein (Links x, Unten y, Breite, Tiefe, Starthöhe, Höhe). */
-async function rechteck(page: Page, x: number, y: number, b: number, t: number, z: number, h: number) {
-  const blatt = page.getByTestId("zeichenblatt");
-  const mm = await blattKoordinaten(blatt);
-  const anzahl = await page.locator(".formliste li").count();
-  await ziehen(page, mm(10 + anzahl * 3, 10 + anzahl * 3), mm(40 + anzahl * 3, 30 + anzahl * 3));
-  await expect(page.locator(".formliste li")).toHaveCount(anzahl + 1);
-  const feld = async (label: string, wert: number) => {
-    const f = page.getByLabel(label, { exact: true }).first();
-    await f.fill(String(wert));
-  };
-  await feld("Links x", x);
-  await feld("Unten y", y);
-  await feld("Breite", b);
-  await feld("Tiefe", t);
-  await page.getByTestId("form-z").fill(String(z));
-  await page.getByTestId("form-h").fill(String(h));
+/** Legt einen Quader über die Grundkörper-Leiste an; er ist danach ausgewählt. Position über die Formfelder. */
+async function quader(page: Page, b: number, t: number, h: number, pos?: { x: number; y: number; z: number }) {
+  await page.getByTestId("gk-b").fill(String(b));
+  await page.getByTestId("gk-t").fill(String(t));
+  await page.getByTestId("gk-h").fill(String(h));
+  await page.getByTestId("gk-hinzu").click();
+  if (pos) {
+    await page.getByTestId("form-x").fill(String(pos.x));
+    await page.getByTestId("form-y").fill(String(pos.y));
+    await page.getByTestId("form-z").fill(String(pos.z));
+  }
 }
 
 async function formWaehlen(page: Page, index: number) {
-  await page.locator(".formliste li").nth(index).locator("button").first().click();
+  await page.getByTestId("formliste").locator(":scope > li").nth(index).locator("button").first().click();
 }
 
-async function meldungen(page: Page): Promise<string> {
-  return (await page.getByTestId("ansicht3d-info").textContent()) ?? "";
+async function dreheWerkzeug(page: Page) {
+  await page.getByTestId("werkzeug-drehen").click();
 }
 
-test.beforeEach(async ({ page }) => { page.on("dialog", (dialog) => dialog.accept()); });
+test.beforeEach(async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+});
 
-test("Drehen: Winkel eingeben, Vorschau, Abbrechen, Bestätigen, Rückgängig, Zurücksetzen (mit FreeCAD-Vorschau)", async ({ page }) => {
+test("Drehen: Winkel eingeben, Live-Vorschau, Abbrechen, Bestätigen, Rückgängig, Zurücksetzen (mit FreeCAD)", async ({ page }) => {
   test.skip(!MIT_FREECAD, "FREECADCMD nicht gesetzt");
   await oeffnen(page);
-  await rechteck(page, 0, 0, 40, 20, 0, 10);
+  await quader(page, 40, 20, 10);
   await expect(page.getByTestId("ansicht3d-info")).toContainText("40 × 20 × 10 mm", { timeout: 60000 });
 
-  await formWaehlen(page, 0);
+  await dreheWerkzeug(page);
   await page.getByTestId("dreh-oeffnen").click();
   await page.getByTestId("dreh-achse-z").click();
   await page.getByTestId("dreh-z").fill("90");
-  // Live-Vorschau: der Dienst baut das um 90° gedrehte Teil (20 × 40), das Teil selbst ist noch nicht verändert
+  // Live-Vorschau: der Dienst baut das um 90° gedrehte Teil (20 × 40); das Teil selbst ist noch nicht verändert
   await expect(page.getByTestId("ansicht3d-info")).toContainText("20 × 40 × 10 mm", { timeout: 60000 });
-  await expect(page.locator(".formliste li").first()).not.toContainText("↻");
+  await expect(page.getByTestId("formliste").locator("li").first()).not.toContainText("↻");
 
   // Abbrechen: zurück zu 40 × 20
   await page.getByTestId("dreh-abbrechen").click();
@@ -79,7 +56,7 @@ test("Drehen: Winkel eingeben, Vorschau, Abbrechen, Bestätigen, Rückgängig, Z
   await page.getByTestId("dreh-oeffnen").click();
   await page.getByTestId("dreh-z").fill("90");
   await page.getByTestId("dreh-anwenden").click();
-  await expect(page.locator(".formliste li").first()).toContainText("↻");
+  await expect(page.getByTestId("formliste").locator("li").first()).toContainText("↻");
   await expect(page.getByTestId("ansicht3d-info")).toContainText("20 × 40 × 10 mm", { timeout: 60000 });
 
   // Rückgängig und Wiederholen
@@ -88,7 +65,7 @@ test("Drehen: Winkel eingeben, Vorschau, Abbrechen, Bestätigen, Rückgängig, Z
   await page.getByTestId("wiederholen").click();
   await expect(page.getByTestId("ansicht3d-info")).toContainText("20 × 40 × 10 mm", { timeout: 60000 });
 
-  // Stehend: Drehung um X um 90° (Absolut ersetzt die frühere): Höhe wird die frühere Tiefe 20
+  // Stehend: absolute Drehung um X um 90° (ersetzt die frühere): Höhe wird die frühere Tiefe 20
   await formWaehlen(page, 0);
   await page.getByTestId("dreh-oeffnen").click();
   await page.getByTestId("dreh-modus-absolut").click();
@@ -101,35 +78,31 @@ test("Drehen: Winkel eingeben, Vorschau, Abbrechen, Bestätigen, Rückgängig, Z
   await formWaehlen(page, 0);
   await page.getByTestId("dreh-oeffnen").click();
   await page.getByTestId("dreh-zuruecksetzen").click();
-  await expect(page.locator(".formliste li").first()).not.toContainText("↻");
+  await expect(page.getByTestId("formliste").locator("li").first()).not.toContainText("↻");
   await expect(page.getByTestId("ansicht3d-info")).toContainText("40 × 20 × 10 mm", { timeout: 60000 });
 });
 
 test("Drehen: Gizmo-Ring ziehen ändert den Winkel", async ({ page }) => {
   test.skip(!MIT_FREECAD, "FREECADCMD nicht gesetzt");
   await oeffnen(page);
-  await rechteck(page, 0, 0, 40, 20, 0, 10);
+  await quader(page, 40, 20, 10);
   await expect(page.getByTestId("ansicht3d-info")).toContainText("40 × 20 × 10 mm", { timeout: 60000 });
-  await formWaehlen(page, 0);
+  await dreheWerkzeug(page);
   await page.getByTestId("dreh-oeffnen").click();
   const buehne = page.getByTestId("ansicht3d-buehne");
   await buehne.scrollIntoViewIfNeeded();
-  // Die Bühne meldet die Bildschirmposition eines Punkts auf jedem Ring (data-gizmo-z = x,y im Fenster)
+  // Die Bühne meldet die Position eines Punkts auf jedem Ring relativ zur Zeichenfläche (data-gizmo-z = x,y)
   await expect(buehne).toHaveAttribute("data-gizmo-z", /\d+,\d+/);
-  // Marken sind relativ zur Zeichenfläche angegeben; das Fenster liefert deren aktuelle Lage
   const flaeche = (await buehne.locator("canvas").boundingBox())!;
-  const lies = async (achse: string) => {
-    const [x, y] = ((await buehne.getAttribute(`data-gizmo-${achse}`)) ?? "0,0").split(",").map(Number);
-    return [flaeche.x + x, flaeche.y + y];
-  };
-  const [px, py] = await lies("z");
-  // Am Ring entlang ziehen. An dieser Stelle kann sich ein anderer Ring überlagern: der getroffene Ring wird aktiv und ändert
-  // seinen Winkel, die anderen bleiben 0.
+  const [rx, ry] = ((await buehne.getAttribute("data-gizmo-z")) ?? "0,0").split(",").map(Number);
+  const px = flaeche.x + rx;
+  const py = flaeche.y + ry;
   await page.mouse.move(px, py);
   await page.mouse.down();
   await page.mouse.move(px + 30, py + 12, { steps: 8 });
   await page.mouse.move(px + 60, py + 10, { steps: 8 });
   await page.mouse.up();
+  // An dieser Stelle kann sich ein anderer Ring überlagern: der getroffene Ring wird aktiv und ändert seinen Winkel
   const werte = await Promise.all((["x", "y", "z"] as const).map(async (a) => Number(await page.getByTestId(`dreh-${a}`).inputValue())));
   const geaendert = werte.filter((w) => Math.abs(w) > 0);
   expect(geaendert).toHaveLength(1);
@@ -137,7 +110,6 @@ test("Drehen: Gizmo-Ring ziehen ändert den Winkel", async ({ page }) => {
   expect(Number.isInteger(geaendert[0])).toBe(true); // 1°-Raster
   const achse = (["x", "y", "z"] as const)[werte.findIndex((w) => Math.abs(w) > 0)];
   await expect(page.getByTestId(`dreh-achse-${achse}`)).toHaveAttribute("aria-pressed", "true");
-  // Die Live-Vorschau übernimmt den gezogenen Winkel (der Dienst baut das gedrehte Teil)
   await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 60000 });
   // Ringfarben: X rot, Y grün, Z blau (im Panel kenntlich)
   await expect(page.getByTestId("dreh-achse-x")).toHaveCSS("color", "rgb(217, 54, 54)");
@@ -145,26 +117,27 @@ test("Drehen: Gizmo-Ring ziehen ändert den Winkel", async ({ page }) => {
   await expect(page.getByTestId("dreh-achse-z")).toHaveCSS("color", "rgb(47, 111, 224)");
 });
 
-test("Fold-Handyhalter: Rückenlehne um die untere Kante, Vereinigung, STL-Export", async ({ page }) => {
+test("Fold-Handyhalter: Rückenlehne um die untere Kante, Vereinigung, Export (STL, 3MF, STEP, FCStd)", async ({ page }) => {
   test.skip(!MIT_FREECAD, "FREECADCMD nicht gesetzt");
   await oeffnen(page);
-  await page.getByTestId("teil-hoehe").fill("6");
-  await rechteck(page, 0, 0, 160, 90, 0, 6); // Grundplatte
-  await rechteck(page, 5, 84, 150, 6, 3, 100); // Rückenlehne, 3 mm Überlappung in die Platte
-  await rechteck(page, 0, 0, 160, 6, 0, 16); // vordere Abrutschsicherung
+  await quader(page, 160, 90, 6); // Grundplatte
+  await quader(page, 150, 6, 100, { x: 5, y: 84, z: 3 }); // Rückenlehne, 3 mm Überlappung in die Platte
+  await quader(page, 160, 6, 16); // vordere Abrutschsicherung
   await formWaehlen(page, 1);
+  await dreheWerkzeug(page);
   await page.getByTestId("dreh-oeffnen").click();
   await page.getByTestId("dreh-achse-kante").click();
   await page.getByTestId("dreh-kante").selectOption({ label: "Unterkante vorne" });
   await page.getByTestId("dreh-w").fill("-20");
   await page.getByTestId("dreh-anwenden").click();
-  await expect(page.locator(".formliste li").nth(1)).toContainText("↻");
+  await expect(page.getByTestId("formliste").locator("li").nth(1)).toContainText("↻");
   // Außenmaß: x 160, y 84 + 6·cos20 + 100·sin20 ≈ 123.8, z 3 + 100·cos20 ≈ 97.0
   await expect(page.getByTestId("ansicht3d-info")).toContainText("160 × 123.8 × 97 mm", { timeout: 90000 });
 
-  await page.getByRole("button", { name: "5. Drucken" }).click();
+  await page.getByTestId("weiter-export").click();
   await page.getByTestId("erzeugen").click();
   await expect(page.getByTestId("export-erfolg")).toBeVisible({ timeout: 180000 });
-  const stl = page.getByTestId("export-erfolg").getByRole("link", { name: "STL" });
-  await expect(stl).toHaveAttribute("href", /\.stl/i);
+  for (const art of ["STL", "3MF", "STEP", "FCStd"]) {
+    await expect(page.locator(".dateien a", { hasText: art }).first()).toBeVisible();
+  }
 });

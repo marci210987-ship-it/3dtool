@@ -2,6 +2,25 @@
 
 Windows-Programm für eigene 3D-Druck-Entwürfe (Bambu Lab P2S, Bauraum 256 mm). Ziel: Schubladen beliebiger Maße mit Gridfinity-kompatiblen Platten und Boxen bestücken und eigene einfache Teile zeichnen; Ausgabe sind STL, FCStd, Stückliste und Montageplan. Oberfläche Deutsch, Maße in Millimeter. Details: `README.md`, `docs/BEDIENUNGSANLEITUNG.md`, `TESTBERICHT.md`.
 
+## Verbindliche Entwicklungsregeln (vor jeder Arbeit lesen)
+
+Anlass: Eine Rotationsfunktion wurde auf `main` (0.6.0) entwickelt, obwohl die Entwicklung längst auf 0.9.x stand. Das Ergebnis war ein Installer mit Version 0.7.0, dem 70 bis 80 Commits fehlten. Das darf nicht wieder passieren.
+
+1. **Entwicklungsstand zuerst klären.** Vor jeder Entwicklung den aktuellsten freigegebenen Entwicklungsstand prüfen: `git fetch --all --tags`, alle Remote-Branches mit Version und Datum vergleichen (`git for-each-ref`, `package.json` je Branch, `CHANGELOG.md`, Vorsprung per `git rev-list --count`), die Basis nennen und bei Zweifel den Nutzer fragen. Den Stand im Abschnitt „Aktuelle Basis“ unten prüfen und nach jedem freigegebenen Stand aktualisieren.
+2. **Niemals ungeprüft `main` als Basis verwenden.** `main` kann veraltet sein (Stand Release 0.6.0). Basis ist der Branch, den der Nutzer oder der Abschnitt „Aktuelle Basis“ nennt. Alte Rotationsbranches (`ccr-24917351-03e7um`, `codex/rotation-3d`, beide 0.7.0) sind keine Basis.
+3. **Parallele Entwicklungen berücksichtigen.** Vor dem Start offene Branches und Pull Requests ansehen (andere Agenten, Codex, Antigravity). Doppelarbeit vermeiden, brauchbare Teile gezielt übernehmen (Cherry-Pick oder angepasste Portierung), keinen pauschalen Merge alter Zweige.
+4. **Keine bestehenden Funktionen unbeabsichtigt entfernen.** Nach jeder Integration alle vorhandenen Tests ausführen (Python, FreeCAD, Vitest, Playwright). Beim Portieren auf eine neue Basis immer die Basisdatei als Ausgang nehmen und die eigenen Änderungen darauf einbauen, nicht umgekehrt. Ein Test darf nur geändert werden, wenn sich das Verhalten absichtlich ändert; das ist zu dokumentieren.
+5. **Erfolgreiche Stände auf GitHub sichern.** Jeden grünen Zwischenstand committen und auf den Feature-Branch pushen. Kein Merge in `main`, kein öffentliches Release, kein Force-Push ohne ausdrückliche Freigabe des Nutzers.
+6. **Version, Branch und Commit bei jedem Build dokumentieren.** Jeder Build nennt Versionsnummer (`package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `Cargo.lock`), Branch und Commit-Hash in der Rückmeldung und in `CHANGELOG.md`. Installer immer über GitHub Actions bauen und die Artefakte (Setup-EXE, MSI) mit Lauf-Link nennen.
+7. **Keine ausschließlich lokalen Stände.** Entwicklungsstände, die nur auf einem einzelnen Rechner liegen (zum Beispiel ein lokales 0.9.1), sind keine einzige Quelle. Auf GitHub sichern, sobald möglich, und im Changelog festhalten, was lokal noch fehlt.
+
+## Aktuelle Basis
+
+- Freigegebene Linie: 0.9.x. Basis für 0.9.2-beta.1: Branch `fix/0.9-beta-release-blockers` (Commit `8689491`, Version 0.9.0).
+- Aktueller Entwicklungsbranch: `feature/rotation-0.9.2-beta` (Version 0.9.2-beta.1, enthält die 3D-Drehung und gezielt übernommene Fehlerkorrekturen aus `fix/usb-organizer-ux-and-stability`).
+- Bekannt fehlend: lokaler Stand 0.9.1 (Commit `edfea08`) des Nutzers, nicht auf GitHub; wird separat integriert.
+- `main` steht noch bei 0.6.0 und ist nicht die Entwicklungsbasis.
+
 ## Stack
 - UI: Tauri 2 + React 18 + TypeScript + Vite (`ui/`, `src-tauri/`), 3D-Vorschau mit three.js.
 - Sidecar: Python 3.11+ (`sidecar/`), lokaler HTTP-Dienst `127.0.0.1:47321`, JSON-Befehle über `POST /api` (`plane`, `save`, `load`, `generate`, `autofill`, `detect`, …), Sitzungs-Token und Origin-Prüfung.
@@ -59,4 +78,4 @@ Offen, nach Nutzen sortiert:
 4. Druckpassungen für Deckel, Verbinder und Kabelteile auf echter Hardware kalibrieren.
 
 ## Zusammenarbeit
-Im selben Checkout schreibt nur ein Agent. Vor Arbeitsbeginn `git status` und `git pull --ff-only`. Der vollständige Anwendungsstand liegt auf `main`; Änderungen werden in einem eigenen Branch über einen Pull Request integriert. Kein Merge, Force-Push oder Löschen ohne ausdrückliche Zustimmung des Nutzers.
+Im selben Checkout schreibt nur ein Agent. Vor Arbeitsbeginn `git status` und `git pull --ff-only` und die „Verbindlichen Entwicklungsregeln“ oben beachten. Der freigegebene Anwendungsstand steht im Abschnitt „Aktuelle Basis“ (nicht automatisch auf `main`); Änderungen gehen in einem eigenen Branch über einen Pull Request. Kein Merge, Force-Push oder Löschen ohne ausdrückliche Zustimmung des Nutzers.
