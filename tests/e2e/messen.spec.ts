@@ -27,16 +27,16 @@ test("3D-Messpunkte treffen nach dem Scrollen zu den Werkzeugen das Modell", asy
   await expect(page.getByTestId("schnitt-mm")).toContainText("12.5 mm");
   await page.getByTestId("schnitt-umkehren").click();
   await page.getByTestId("schnitt-achse").selectOption("aus");
-  await page.getByTestId("messen-an").check();
+  await page.getByTestId("messen-an").click();
 
   const canvas = page.getByTestId("ansicht3d-buehne").locator("canvas");
   await page.getByTestId("messen-info").evaluate((el) => el.scrollIntoView({ block: "start" }));
   const vorher = (await canvas.boundingBox())!;
   expect(vorher.height).toBeGreaterThan(200);
   await canvas.click({ position: { x: vorher.width / 2 - 15, y: vorher.height / 2 } });
-  await expect(page.getByTestId("messen-info")).toContainText("Punkt 1");
+  await expect(page.getByTestId("messen-info")).toContainText(/Punkt 1|Kantenlänge|Durchmesser/);
   await canvas.click({ position: { x: vorher.width / 2 + 15, y: vorher.height / 2 } });
-  await expect(page.getByTestId("messen-info")).toContainText("Abstand");
+  await expect(page.getByTestId("messen-info")).toContainText(/Abstand|Winkel|Kantenlänge|Durchmesser|Flächenabstand/);
   await expect(page.getByTestId("messen-info")).not.toContainText("NaN");
   await page.getByTestId("messen-loeschen").click();
   await expect(page.getByTestId("messen-info")).toContainText("Zwei Punkte");

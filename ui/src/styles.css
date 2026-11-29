@@ -1200,3 +1200,29 @@ input.eingabe-ungueltig {
   font-size: 0.78rem;
   border-radius: 4px;
 }
+
+.messen-knopf {
+  font-weight: 650;
+}
+.messen-knopf.aktiv,
+.messen-knopf.aktiv:hover:not(:disabled) {
+  background: #d4572b;
+  color: #fff;
+  border-color: #c2410c;
+}
+.messen-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0.15rem 0;
+}
+.messen-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.messen-zeile button {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.75rem;
+}
