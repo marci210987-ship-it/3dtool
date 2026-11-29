@@ -683,6 +683,97 @@ def _form_gedreht(werkzeuge: list, form: dict, hoehe: float, boden: float, abzie
     return [_dreh3d_anwenden(w, d3, mitte, App) for w in werkzeuge]
 
 
+def _flaechen_werkzeug(feature: dict, shape):
+    """Prisma der Flächenkontur. Ausschneiden startet knapp außerhalb, damit die Fläche sicher getroffen wird."""
+    import FreeCAD as App
+    import Part
+
+    from sidecar.flaeche import punkt_von_uv, richtung_feature
+
+    ebene = feature["ebene"]
+    n = App.Vector(*[float(c) for c in ebene["normal"]])
+    if n.Length < 1e-9:
+        raise ValueError("Die gewählte Fläche hat keine Richtung.")
+    n.normalize()
+    richtung = App.Vector(*richtung_feature(feature))
+    op = feature.get("operation")
+    tiefe = float(feature.get("tiefe_mm") or 0.0)
+    if op == "ausschneiden" and tiefe <= 0:
+        ursprung = App.Vector(*[float(c) for c in ebene["ursprung"]])
+        bb = _genaue_bbox(shape)
+        ecken = [
+            App.Vector(x, y, z)
+            for x in (bb.XMin, bb.XMax)
+            for y in (bb.YMin, bb.YMax)
+            for z in (bb.ZMin, bb.ZMax)
+        ]
+        weit = max((ecke - ursprung).dot(richtung) for ecke in ecken)
+        tiefe = max(1.0, weit + 1.0)
+    if tiefe < 0.4 and not (op == "ausschneiden" and float(feature.get("tiefe_mm") or 0.0) <= 0):
+        raise ValueError("Tiefe bzw. Höhe muss mindestens 0,4 mm sein.")
+    kontur = feature["kontur"]
+    typ = kontur.get("typ")
+    if typ == "kreis":
+        mitte = App.Vector(*punkt_von_uv(ebene, float(kontur["x"]), float(kontur["y"])))
+        draht = Part.Wire([Part.makeCircle(float(kontur["r"]), mitte, n)])
+    elif typ == "rechteck":
+        x, y, b, t = (float(kontur[k]) for k in ("x", "y", "b", "t"))
+        pts = [App.Vector(*punkt_von_uv(ebene, uu, vv)) for uu, vv in ((x, y), (x + b, y), (x + b, y + t), (x, y + t), (x, y))]
+        draht = Part.makePolygon(pts)
+    elif typ == "polygon":
+        roh = [App.Vector(*punkt_von_uv(ebene, float(p[0]), float(p[1]))) for p in kontur["punkte"]]
+        draht = Part.makePolygon(roh + [roh[0]])
+    else:
+        raise ValueError("Unbekannte Kontur „%s“." % typ)
+    flaeche = Part.Face(draht)
+    if flaeche.isNull() or flaeche.Area < 1e-6:
+        raise ValueError("Die Kontur ergibt keine Fläche. Bitte eine geschlossene Kontur ohne Selbstschnitt zeichnen.")
+    # Ausschneiden startet knapp außerhalb der Fläche (entlang der äußeren Normalen),
+    # damit die Boolesche Operation die Fläche sicher trifft. „Umkehren“ extrudiert
+    # dann vollständig nach außen und trifft den Körper nicht mehr.
+    extra = 0.05 if op == "ausschneiden" else 0.0
+    if extra:
+        flaeche.translate(n * extra)
+    koerper = flaeche.extrude(richtung * (tiefe + extra))
+    if koerper.isNull() or koerper.Volume <= 1e-6:
+        raise ValueError("Aus der Kontur lässt sich kein Körper erzeugen.")
+    return koerper
+
+
+def _flaechen_features_anwenden(plus, features: list):
+    """Wendet Flächen-Features der Reihe nach an. Der Körper bleibt ein einzelner gültiger Solid."""
+    if not features:
+        return plus
+    for index, feature in enumerate(features, 1):
+        if not isinstance(feature, dict) or feature.get("aktiv") is False:
+            continue
+        bezeichnung = feature.get("name") or ("Fläche %d" % index)
+        try:
+            werkzeug = _flaechen_werkzeug(feature, plus)
+        except ValueError as exc:
+            raise ValueError("%s: %s" % (bezeichnung, exc))
+        volumen_vorher = float(plus.Volume)
+        try:
+            if feature.get("operation") == "hinzufuegen":
+                neu = plus.fuse(werkzeug)
+            else:
+                neu = plus.cut(werkzeug)
+        except Exception as exc:
+            raise ValueError("%s: Die Operation ist fehlgeschlagen (%s)." % (bezeichnung, exc))
+        if neu.isNull() or len(neu.Solids) == 0 or neu.Volume <= 1e-6:
+            raise ValueError("%s: Die Operation ergibt keinen gültigen Körper." % bezeichnung)
+        if len(neu.Solids) != 1:
+            raise ValueError("%s: Der Körper zerfällt in mehrere Teile. Bitte eine kleinere Tiefe oder eine andere Kontur wählen." % bezeichnung)
+        if not neu.isValid():
+            raise ValueError("%s: Die Operation hat eine ungültige Geometrie erzeugt." % bezeichnung)
+        if feature.get("operation") != "hinzufuegen" and abs(volumen_vorher - float(neu.Volume)) <= 1e-4:
+            raise ValueError("%s: Der Ausschnitt trifft den Körper nicht. Lage, Tiefe oder Richtung prüfen." % bezeichnung)
+        if feature.get("operation") == "hinzufuegen" and float(neu.Volume) <= volumen_vorher + 1e-4:
+            raise ValueError("%s: Das Hinzufügen verändert den Körper nicht. Die Kontur liegt vielleicht im vorhandenen Material." % bezeichnung)
+        plus = neu.removeSplitter()
+    return plus
+
+
 def _eigen_shape(params: dict):
     """Extrudiert die gezeichneten Formen inkl. eigenständiger boolescher Körpergruppen."""
     hoehe = float(params["Hoehe"])
@@ -772,11 +863,14 @@ def _eigen_shape(params: dict):
     ]
     plus = _seitenloecher_anwenden(plus, basis_seiten, chronologisch)
     plus = _kanten_ops_anwenden(plus, params.get("KantenOps") or [])
+    # Drehpunkt vor den Flächen-Features, damit eine spätere Teildrehung den bisherigen Körper nicht verschiebt.
+    dreh_mitte = _box_mitte(_genaue_bbox(plus))
+    plus = _flaechen_features_anwenden(plus, params.get("FlaechenFeatures") or [])
     d_teil = params.get("Dreh3d")
     if dreh.hat_drehung(d_teil):
-        # Das ganze fertige Teil (Formen, Löcher, Seitenlöcher, Profil, STL, Kantenoperationen) dreht gemeinsam
-        plus = _dreh3d_anwenden(plus, d_teil, _box_mitte(_genaue_bbox(plus)), _app())
-    return plus
+        # Formen, Löcher, Seitenlöcher, Profil, STL, Kanten und Flächen-Features drehen gemeinsam.
+        plus = _dreh3d_anwenden(plus, d_teil, dreh_mitte, _app())
+    return plus, dreh_mitte
 
 
 def _kanten_extrahieren(shape) -> list[dict]:
@@ -1014,7 +1108,7 @@ def _shapes_fuer(teil: dict):
 
         return {"Rastclip": _drucklage(make_rastclip_shape(params), App)}, {"zentriert": False}
     if rolle == "eigen":
-        roh = _eigen_shape(params)
+        roh, dreh_mitte = _eigen_shape(params)
         zmin = _genaue_bbox(roh).ZMin
         # Die Drucklage setzt den tiefsten Punkt auf z = 0; die Verschiebung wird gemeldet, damit die 3D-Ansicht den Drehpunkt
         # (in den gezeichneten Koordinaten) an die richtige Höhe legt.
@@ -1027,7 +1121,16 @@ def _shapes_fuer(teil: dict):
         gz = float(lage.get("z_mm") or 0.0)
         gd = float(lage.get("drehung") or 0.0)
         bb0 = _genaue_bbox(shape)
-        lage_info = {"dz": versatz_z, "cx": (bb0.XMin + bb0.XMax) / 2.0, "cy": (bb0.YMin + bb0.YMax) / 2.0, "gd": gd, "gx": gx, "gy": gy, "gz": gz}
+        lage_info = {
+            "dz": versatz_z,
+            "cx": (bb0.XMin + bb0.XMax) / 2.0,
+            "cy": (bb0.YMin + bb0.YMax) / 2.0,
+            "gd": gd,
+            "gx": gx,
+            "gy": gy,
+            "gz": gz,
+            "dreh_mitte": [round(float(dreh_mitte[0]), 4), round(float(dreh_mitte[1]), 4), round(float(dreh_mitte[2]), 4)],
+        }
         if gd % 360:
             bb = _genaue_bbox(shape)
             cx = (bb.XMin + bb.XMax) / 2.0
@@ -1284,7 +1387,13 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
             params.pop("MeshStl", None)
             params.pop("AuswertungModus", None)
             formen_text = "\nFormen (mm, Draufsicht): " + json.dumps(params.pop("Formen", []), ensure_ascii=False)
-            for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("KantenOps", "Kantenbearbeitungen"), ("Profil", "Drehprofil (Radius, Höhe)"), ("Dreh3d", "3D-Drehung des Teils")):
+            for schluessel, titel in (
+                ("Seitenloecher", "Seitenlöcher"),
+                ("KantenOps", "Kantenbearbeitungen"),
+                ("Profil", "Drehprofil (Radius, Höhe)"),
+                ("Dreh3d", "3D-Drehung des Teils"),
+                ("FlaechenFeatures", "Flächen-Operationen"),
+            ):
                 eintrag = params.pop(schluessel, None)
                 if eintrag:
                     formen_text += "\n%s: %s" % (titel, json.dumps(eintrag, ensure_ascii=False))
