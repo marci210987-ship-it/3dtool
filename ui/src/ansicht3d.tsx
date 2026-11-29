@@ -7,7 +7,10 @@ import { api } from "./api";
 import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { winkelDifferenz, winkelUmAchse } from "./drehung";
-import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Messung, type Vek } from "./schnitt";
+import { bereichModell, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Vek } from "./schnitt";
+import { achsenZ, ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
+import { leereGruppe, messHover, pickAusHit, zeichneMessungen } from "./messen_darstellung";
+import { MessenAktionen, MessenBericht, MessenKnopf } from "./messen_panel";
 import { berechneSnap3D, snapToleranzMm, type Achse3D, type Box3D } from "./snap3d";
 import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type KantenSignatur, type MassFeld } from "./zeichnen";
 
@@ -678,12 +681,11 @@ export function Ansicht3D({
   const [schnittAnteil, setSchnittAnteil] = useState(0.5);
   const [schnittUmkehr, setSchnittUmkehr] = useState(false);
   const [schnittMm, setSchnittMm] = useState<{ pos: number; von: number; bis: number } | null>(null);
-  // Messen: zwei Punkte, je mit Szenen- und Modellkoordinaten
-  const [messModus, setMessModus] = useState(false);
   const [kanteModus, setKanteModus] = useState(false);
   const [auswahlInfo, setAuswahlInfo] = useState("");
   const [transformInfo, setTransformInfo] = useState("");
-  const [messPunkte, setMessPunkte] = useState<Array<{ szene: Vek; modell: Vek; teil: number }>>([]);
+  const [messZustand, setMessZustand] = useState<MessZustand>(() => zustandAnfang());
+  const messModus = messZustand.aktiv;
   const messModusRef = useRef(false);
   messModusRef.current = messModus;
   const kanteModusRef = useRef(false);
@@ -1100,7 +1102,7 @@ export function Ansicht3D({
       letzteKameraAuto.current = 0;
     }
     s.messGruppe.clear();
-    setMessPunkte([]);
+    setMessZustand((z) => messungZuruecksetzen(z));
     if (host.current) {
       const grpBox = new THREE.Box3().setFromObject(s.gruppe);
       host.current.dataset.netzAnzahl = String(s.gruppe.children.length);
@@ -1460,34 +1462,16 @@ export function Ansicht3D({
     s.zeichnen();
   }, [schnittAchse, schnittAnteil, schnittUmkehr, netze, teile, offen]);
 
-  // Messpunkte zeichnen
   useEffect(() => {
     const s = szene.current;
     if (!s) return;
-    s.messGruppe.clear();
-    if (!messPunkte.length) {
-      s.zeichnen();
-      return;
-    }
     const box = new THREE.Box3();
     if (s.gruppe.children.length) box.expandByObject(s.gruppe);
     if (s.stlGruppe.children.length) box.expandByObject(s.stlGruppe);
-    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 150, 0.4);
-    const punktFarbe = new THREE.MeshBasicMaterial({ color: 0xd4572b, depthTest: false });
-    for (const p of messPunkte) {
-      const kugel = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 12), punktFarbe);
-      kugel.position.set(...p.szene);
-      kugel.renderOrder = 10;
-      s.messGruppe.add(kugel);
-    }
-    if (messPunkte.length === 2) {
-      const geo = new THREE.BufferGeometry().setFromPoints(messPunkte.map((p) => new THREE.Vector3(...p.szene)));
-      const linie = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xd4572b, depthTest: false }));
-      linie.renderOrder = 10;
-      s.messGruppe.add(linie);
-    }
+    const massstab = box.isEmpty() ? 80 : Math.max(box.getSize(new THREE.Vector3()).length(), 20);
+    zeichneMessungen(s.messGruppe, messZustand, massstab);
     s.zeichnen();
-  }, [messPunkte, offen]);
+  }, [messZustand, offen]);
 
   // Klick zum Auswählen, Messen, Flächen-/Kantenwahl
   useEffect(() => {
@@ -1709,24 +1693,40 @@ export function Ansicht3D({
 
       const sichtbareNetze = [...s.gruppe.children.filter((o) => o.visible), ...s.stlGruppe.children.filter((o) => o.visible)];
 
-      // 1. Messmodus
+      // 1. Messmodus: Punkt, Kante oder Fläche an der echten Geometrie
       if (messModusRef.current) {
         const treffer = strahl
           .intersectObjects(sichtbareNetze, true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
           .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
-        if (!treffer || !treffer.face) return;
-        const teilIndex = Number((treffer.object.parent as THREE.Object3D).userData.teil ?? 0);
-        const versatz = (treffer.object.parent as THREE.Object3D).position.x;
-        const geo = (treffer.object as THREE.Mesh).geometry;
-        const pos = geo.getAttribute("position");
-        const ecken: Vek[] = [treffer.face.a, treffer.face.b, treffer.face.c].map((k) => {
-          const v = new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(treffer.object.matrixWorld);
-          return [v.x, v.y, v.z] as Vek;
+        if (!treffer?.face) return;
+        const mesh = treffer.object as THREE.Mesh;
+        let versatz = 0;
+        let teilIndex = -1;
+        let teilId = "";
+        let knoten: THREE.Object3D | null = mesh;
+        while (knoten) {
+          if (teilIndex < 0 && typeof knoten.userData?.teil === "number") {
+            teilIndex = knoten.userData.teil;
+            versatz = knoten.position.x;
+          }
+          if (!teilId && knoten.userData?.teilId) teilId = String(knoten.userData.teilId);
+          knoten = knoten.parent;
+        }
+        const netzState = teilIndex >= 0 ? netzeRef.current[teilIndex] : undefined;
+        if (!teilId && netzState?.teil) teilId = netzState.teil;
+        const tObj = teileRef.current?.find((t) => t.id === teilId);
+        const pick = pickAusHit({
+          mesh,
+          face: treffer.face,
+          point: treffer.point,
+          versatzX: versatz,
+          netz: netzState ? { punkte: netzState.punkte, dreiecke: netzState.dreiecke } : null,
+          genau: tObj?.mesh_stl ? "ungefaehr" : "exakt",
+          teilSchluessel: teilId || `i${teilIndex}`,
+          drehungGrad: tObj?.drehung ?? 0,
         });
-        const gefangen = fangen([treffer.point.x, treffer.point.y, treffer.point.z], ecken, 2);
-        const neu = { szene: gefangen.punkt, modell: szeneZuModell(gefangen.punkt, versatz), teil: teilIndex };
-        setMessPunkte((alt) => (alt.length === 1 && alt[0].teil === teilIndex ? [...alt, neu] : [neu]));
+        setMessZustand((z) => merkmalWaehlen(z, pick));
         return;
       }
 
@@ -1966,12 +1966,21 @@ export function Ansicht3D({
       const s = szene.current;
       if (!s) return;
       if (e.buttons !== 0 || transformZiehenRef.current) return;
-      s.hoverGruppe.clear();
       if (messModusRef.current) {
         s.renderer.domElement.style.cursor = "crosshair";
+        const rectH = s.renderer.domElement.getBoundingClientRect();
+        const mausH = new THREE.Vector2(((e.clientX - rectH.left) / rectH.width) * 2 - 1, -((e.clientY - rectH.top) / rectH.height) * 2 + 1);
+        const strahlH = new THREE.Raycaster();
+        strahlH.setFromCamera(mausH, s.camera);
+        const trefferH = strahlH
+          .intersectObjects([...s.gruppe.children.filter((o) => o.visible), ...s.stlGruppe.children.filter((o) => o.visible)], true)
+          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
+          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        messHover(s.hoverGruppe, trefferH);
         s.zeichnen();
         return;
       }
+      leereGruppe(s.hoverGruppe);
       const rect = s.renderer.domElement.getBoundingClientRect();
       const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       const strahl = new THREE.Raycaster();
@@ -2074,7 +2083,11 @@ export function Ansicht3D({
     };
     formMassZugAbbrechenRef.current = formMassZugAbbrechen;
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") formMassZugAbbrechen();
+      if (e.key !== "Escape") return;
+      formMassZugAbbrechen();
+      const ziel = e.target as HTMLElement | null;
+      if (ziel && (ziel.tagName === "INPUT" || ziel.tagName === "TEXTAREA" || ziel.tagName === "SELECT")) return;
+      setMessZustand((z) => (z.aktiv ? modusBeenden(z) : z));
     };
     const pointerAbbruch = (e: PointerEvent) => {
       if (e.pointerId === formHandleDrag?.pointerId) formMassZugAbbrechen();
@@ -2712,7 +2725,7 @@ export function Ansicht3D({
       const index = obj.userData.teil;
       if (typeof index === "number") obj.visible = !versteckt.includes(`${netze[index]?.teil}:${netze[index]?.name}`);
     });
-    setMessPunkte([]);
+    setMessZustand((z) => messungZuruecksetzen(z));
     s.zeichnen();
   }, [versteckt, netze, offen]);
 
@@ -2739,14 +2752,28 @@ export function Ansicht3D({
     s.zeichnen();
   }, []);
 
+  const gesamtMessen = useCallback(() => {
+    const teil = (teile ?? []).find((t) => t.id === aktivTeilId) ?? teile?.[0];
+    const index = teil ? netze.findIndex((n) => n.teil === teil.id) : 0;
+    const netz = (index >= 0 ? netze[index] : undefined) ?? netze[0];
+    if (!netz) return;
+    const gruppe = szene.current?.gruppe.children.find((c) => c.userData.teil === (index >= 0 ? index : 0));
+    const pick = koerperPick(
+      { punkte: netz.punkte, dreiecke: netz.dreiecke },
+      achsenZ(teil?.drehung ?? 0),
+      teil?.mesh_stl ? "ungefaehr" : "exakt",
+      netz.volumen_mm3,
+      gruppe?.position.x ?? 0,
+    );
+    setMessZustand((z) => merkmalWaehlen(z, pick));
+  }, [teile, aktivTeilId, netze]);
+
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
     onStatusInfo?.({ status, volumenCm3: Math.round(gesamt / 100) / 10, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
   }, [status, gesamt, fehler, fertigRevision, keinWebGL, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
-  const messung: Messung | null = messPunkte.length === 2 ? messen(messPunkte[0].modell, messPunkte[1].modell) : null;
-
   const nurStlVorschauAktiv =
     status === "fehler" &&
     netze.length === 0 &&
@@ -3082,20 +3109,20 @@ export function Ansicht3D({
               </button>
             </>
           )}
-          <label className="check">
-            <input type="checkbox" data-testid="messen-an" checked={messModus} onChange={(e) => { setMessModus(e.target.checked); if (e.target.checked) setKanteModus(false); setMessPunkte([]); }} />
-            Messen
-          </label>
+          <MessenKnopf aktiv={messModus} onToggle={() => { setMessZustand((z) => modusUmschalten(z)); setKanteModus(false); }} />
+          <MessenAktionen
+            zustand={messZustand}
+            onNeu={() => setMessZustand((z) => neueMessung(z))}
+            onLoeschen={() => setMessZustand((z) => messungLoeschen(z))}
+            onBeenden={() => setMessZustand((z) => modusBeenden(z))}
+            onKoerper={gesamtMessen}
+            koerperMoeglich={netze.length > 0}
+          />
           {onKanteKlick && (
             <label className="check">
-              <input type="checkbox" data-testid="kante-waehlen-3d" checked={kanteModus} onChange={(e) => { setKanteModus(e.target.checked); if (e.target.checked) setMessModus(false); }} />
+              <input type="checkbox" data-testid="kante-waehlen-3d" checked={kanteModus} onChange={(e) => { setKanteModus(e.target.checked); if (e.target.checked) setMessZustand((z) => modusBeenden(z)); }} />
               Kante
             </label>
-          )}
-          {messPunkte.length > 0 && (
-            <button type="button" data-testid="messen-loeschen" onClick={() => setMessPunkte([])}>
-              Löschen
-            </button>
           )}
           <button type="button" data-testid="einpassen-alle" title="Alle sichtbaren Objekte einpassen" onClick={() => einpassen3D(false)}>
             Alle einpassen
@@ -3109,15 +3136,7 @@ export function Ansicht3D({
       </div>
       {(messModus || fehler.length > 0 || (netze.length > 0 && status !== "fehler") || hinweise.length > 0) && (
         <div className="ansicht3d-fuss">
-          {messModus && (
-            <p className="leise" data-testid="messen-info">
-              {messung
-                ? `Abstand ${messung.abstand} mm · Δx ${messung.dx} · Δy ${messung.dy} · Δz ${messung.dz} mm · Neigung ${messung.steigung}°`
-                : messPunkte.length === 1
-                  ? `Punkt 1: x ${messPunkte[0].modell[0]}, y ${messPunkte[0].modell[1]}, z ${messPunkte[0].modell[2]} mm. Zweiten Punkt anklicken.`
-                  : "Zwei Punkte am Modell anklicken."}
-            </p>
-          )}
+          {messModus && <MessenBericht zustand={messZustand} onEntfernen={(id) => setMessZustand((z) => ergebnisEntfernen(z, id))} />}
           {fehler.length > 0 && (
             <ul className="fehlerliste" data-testid="ansicht3d-fehler">
               {fehler.map((f, i) => (
