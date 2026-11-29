@@ -1,0 +1,20 @@
+{
+  "hinweis": "Von Hand gerechnete Werte (rechtshändig, z oben). Gleiche Datei prüft Python (tests/test_drehung.py) und TypeScript (ui/src/drehung.test.ts).",
+  "faelle": [
+    {"name": "x +90: +y wird +z", "d": {"schritte": [{"art": "euler", "x": 90, "y": 0, "z": 0, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [0, 1, 0], "soll": [0, 0, 1]},
+    {"name": "y +90: +z wird +x", "d": {"schritte": [{"art": "euler", "x": 0, "y": 90, "z": 0, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [0, 0, 1], "soll": [1, 0, 0]},
+    {"name": "z +90: +x wird +y", "d": {"schritte": [{"art": "euler", "x": 0, "y": 0, "z": 90, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [1, 0, 0], "soll": [0, 1, 0]},
+    {"name": "z -90: +x wird -y", "d": {"schritte": [{"art": "euler", "x": 0, "y": 0, "z": -90, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [1, 0, 0], "soll": [0, -1, 0]},
+    {"name": "x 360 ist Identität", "d": {"schritte": [{"art": "euler", "x": 360, "y": 0, "z": 0, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [3, 4, 5], "soll": [3, 4, 5]},
+    {"name": "z 180 spiegelt x und y", "d": {"schritte": [{"art": "euler", "x": 0, "y": 0, "z": 180, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [3, 4, 5], "soll": [-3, -4, 5]},
+    {"name": "Rückenlehne: x -20 um Kante bei y=84, z=3", "d": {"schritte": [{"art": "euler", "x": -20, "y": 0, "z": 0, "drehpunkt": "punkt", "p": [0, 84, 3]}]}, "mitte": [0, 0, 0], "p": [0, 84, 103], "soll": [0, 118.2020143, 96.9692621]},
+    {"name": "Drehpunkt Mitte: z 90 um (5,5,0)", "d": {"schritte": [{"art": "euler", "x": 0, "y": 0, "z": 90, "drehpunkt": "mitte"}]}, "mitte": [5, 5, 0], "p": [10, 5, 0], "soll": [5, 10, 0]},
+    {"name": "Reihenfolge x, dann y, dann z (x90, z90)", "d": {"schritte": [{"art": "euler", "x": 90, "y": 0, "z": 90, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [0, 1, 0], "soll": [0, 0, 1]},
+    {"name": "Kombination x30, z90", "d": {"schritte": [{"art": "euler", "x": 30, "y": 0, "z": 90, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [0, 1, 0], "soll": [-0.8660254, 0, 0.5]},
+    {"name": "Achse (1,1,0) 180 Grad", "d": {"schritte": [{"art": "achse", "w": 180, "p": [0, 0, 0], "r": [1, 1, 0]}]}, "mitte": [0, 0, 0], "p": [1, 0, 0], "soll": [0, 1, 0]},
+    {"name": "Achse = Kante in y-Richtung bei x=10, z=0, 90 Grad", "d": {"schritte": [{"art": "achse", "w": 90, "p": [10, 0, 0], "r": [0, 1, 0]}]}, "mitte": [0, 0, 0], "p": [10, 5, 7], "soll": [17, 5, 0]},
+    {"name": "zwei Schritte nacheinander (z90 dann z90 = 180)", "d": {"schritte": [{"art": "euler", "x": 0, "y": 0, "z": 90, "drehpunkt": "ursprung"}, {"art": "euler", "x": 0, "y": 0, "z": 90, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [1, 2, 3], "soll": [-1, -2, 3]},
+    {"name": "globaler Versatz nach der Drehung", "d": {"schritte": [{"art": "euler", "x": 0, "y": 0, "z": 90, "drehpunkt": "ursprung"}], "versatz": [10, 20, 30]}, "mitte": [0, 0, 0], "p": [1, 0, 0], "soll": [10, 21, 30]},
+    {"name": "Dezimalwinkel z 0.5 Grad", "d": {"schritte": [{"art": "euler", "x": 0, "y": 0, "z": 0.5, "drehpunkt": "ursprung"}]}, "mitte": [0, 0, 0], "p": [100, 0, 0], "soll": [99.9961923, 0.8726535, 0]}
+  ]
+}

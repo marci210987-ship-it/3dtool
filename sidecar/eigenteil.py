@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, field, asdict
 
 from sidecar.paths import HAUSRASTER_SRC  # noqa: F401  (stellt sys.path sicher)
+from sidecar import drehung as dreh
 
 MIN_MASS_MM = 0.4
 MAX_FORMEN = 200
@@ -54,6 +55,8 @@ class Eigenteil:
     skizzen: list = field(default_factory=list)
     kanten_ops: list = field(default_factory=list)
     auswertung_modus: str = ""
+    # 3D-Drehung des ganzen Teils (nach allen Formen, Löchern und Seitenlöchern), siehe sidecar/drehung.py
+    dreh3d: dict | None = None
 
     @staticmethod
     def from_dict(data: dict) -> "Eigenteil":
@@ -88,6 +91,8 @@ def eigen_params(teil: "Eigenteil") -> dict:
     }
     if teil.mesh_stl:
         params["MeshStl"] = teil.mesh_stl
+    if dreh.hat_drehung(teil.dreh3d):
+        params["Dreh3d"] = teil.dreh3d
     return params
 
 
@@ -107,11 +112,76 @@ def form_hoehen(form: dict, teil_hoehe: float) -> tuple[float, float]:
     return z, h
 
 
-def form_oberkante(form: dict, teil_hoehe: float) -> float:
-    """Höchster Punkt einer hinzufügenden Form (bei einem Keil die hintere, höhere Kante)."""
+def form_oberkante_roh(form: dict, teil_hoehe: float) -> float:
+    """Höchster Punkt einer hinzufügenden Form vor einer 3D-Drehung (bei einem Keil die hintere, höhere Kante)."""
     z, h = form_hoehen(form, teil_hoehe)
     keil = float(form.get("keil_mm") or 0.0) if form.get("typ") == "rechteck" else 0.0
     return z + h + max(0.0, keil)
+
+
+def form_huelle(form: dict, teil_hoehe: float) -> tuple[tuple, list, list, list]:
+    """Umrissbox (x0, y0, z0, x1, y1, z1) der ungedrehten Form, ihre Eckpunkte, Kreisscheiben (Mittelpunkt, Radius) und Kugeln.
+
+    Die Mitte dieser Box ist der „Körpermittelpunkt“ für die 3D-Drehung. Eckpunkte, Scheiben und Kugeln bestimmen die Box nach
+    der Drehung (Rechteck, Vieleck, Text, Keil exakt; Kreis, Kegel und Kugel exakt über Scheiben bzw. Kugeln; Ellipse über 72
+    Randpunkte; abgerundete Ecken konservativ).
+    """
+    z0, h = form_hoehen(form, teil_hoehe)
+    typ = form.get("typ")
+    keil = float(form.get("keil_mm") or 0.0) if typ == "rechteck" else 0.0
+    z1 = z0 + h + max(0.0, keil)
+    x0, y0, x1, y1 = form_bbox(form)
+    box = (x0, y0, z0, x1, y1, z1)
+    if typ == "kreis":
+        cx, cy, r = float(form["x"]), float(form["y"]), float(form["r"])
+        return box, [], [((cx, cy, z0), r), ((cx, cy, z0 + h), r)], []
+    if typ == "kugel":
+        cx, cy, r = float(form["x"]), float(form["y"]), float(form["r"])
+        return box, [], [], [((cx, cy, z0 + r), r)]
+    if typ == "kegel":
+        cx, cy = float(form["x"]), float(form["y"])
+        r1, r2 = float(form["r"]), max(0.0, float(form.get("r2") or 0.0))
+        return box, [], [((cx, cy, z0), r1), ((cx, cy, z0 + h), r2)], []
+    if typ == "ellipse":
+        cx, cy, rx, ry = float(form["x"]), float(form["y"]), float(form["rx"]), float(form["ry"])
+        w = math.radians(float(form.get("winkel") or 0.0))
+        rand = []
+        for k in range(72):
+            t = 2 * math.pi * k / 72
+            ex, ey = rx * math.cos(t), ry * math.sin(t)
+            rand.append((cx + ex * math.cos(w) - ey * math.sin(w), cy + ex * math.sin(w) + ey * math.cos(w)))
+        return box, [(px, py, zz) for px, py in rand for zz in (z0, z0 + h)], [], []
+    if typ == "rechteck":
+        x, y, b, t = float(form["x"]), float(form["y"]), float(form["b"]), float(form["t"])
+        if keil:
+            pts = [(xx, yy, zz) for xx in (x, x + b) for yy, zz in ((y, z0), (y + t, z0), (y + t, z0 + h + keil), (y, z0 + h))]
+            return box, pts, [], []
+        w = math.radians(float(form.get("winkel") or 0.0))
+        mx, my = x + b / 2, y + t / 2
+        c, s_ = math.cos(w), math.sin(w)
+        flaeche = []
+        for ex, ey in ((-b / 2, -t / 2), (b / 2, -t / 2), (b / 2, t / 2), (-b / 2, t / 2)):
+            flaeche.append((mx + ex * c - ey * s_, my + ex * s_ + ey * c))
+        return box, [(px, py, zz) for px, py in flaeche for zz in (z0, z0 + h)], [], []
+    if typ == "polygon":
+        return box, [(float(p[0]), float(p[1]), zz) for p in form.get("punkte") or [] for zz in (z0, z0 + h)], [], []
+    return box, dreh.ecken(box), [], []  # Text
+
+
+def form_box3d(form: dict, teil_hoehe: float) -> tuple:
+    """Box (x0, y0, z0, x1, y1, z1) der Form nach ihrer 3D-Drehung (ohne Drehung: die Umrissbox)."""
+    box, punkte, scheiben, kugeln = form_huelle(form, teil_hoehe)
+    d = form.get("dreh3d")
+    if not dreh.hat_drehung(d):
+        return box
+    return dreh.huelle_gedreht(d, punkte, dreh.box_mitte(box), scheiben, kugeln)
+
+
+def form_oberkante(form: dict, teil_hoehe: float) -> float:
+    """Höchster Punkt einer hinzufügenden Form, auch nach einer 3D-Drehung."""
+    if dreh.hat_drehung(form.get("dreh3d")):
+        return form_box3d(form, teil_hoehe)[5]
+    return form_oberkante_roh(form, teil_hoehe)
 
 
 def eigenteil_hoehe(teil: "Eigenteil") -> float:
@@ -423,6 +493,36 @@ def _seitenloecher_pruefen(teil: "Eigenteil", name: str, bbox, gesamt: float) ->
     return fehler
 
 
+def _form_dreh_pruefen(form: dict, marke: str) -> list[str]:
+    """3D-Drehung einer Form: Format und Verträglichkeit mit anderen Optionen."""
+    d = form.get("dreh3d")
+    if d in (None, {}):
+        return []
+    # Abziehende Formen (Loch oder Operation „abziehen“) haben keine eigene Körpermitte: der Drehpunkt muss ein Punkt oder die Kante sein
+    abzug = bool(form.get("loch")) or form.get("operation") == "abziehen"
+    fehler = dreh.pruefen(d, marke, drehpunkt_mitte_erlaubt=not abzug)
+    if not fehler and dreh.hat_drehung(d):
+        if abzug and form.get("kante_art") not in (None, "keine"):
+            fehler.append("%s: Fase oder Rundung am Rand eines gedrehten Lochs ist nicht möglich. Kante weglassen oder das Loch nicht drehen." % marke)
+    return fehler
+
+
+def _teil_dreh_pruefen(teil: "Eigenteil", name: str) -> list[str]:
+    """3D-Drehung des Teils und Verträglichkeit mit Drehungen einzelner Formen."""
+    fehler = dreh.pruefen(teil.dreh3d, "%s, Drehung des Teils" % name)
+    if fehler:
+        return fehler
+    formen_gedreht = [i for i, f in enumerate(teil.formen, 1) if isinstance(f, dict) and dreh.hat_drehung(f.get("dreh3d"))]
+    if formen_gedreht:
+        if teil.kante_oben_art != "keine" or float(teil.kante_unten_mm or 0) > 0:
+            fehler.append("%s: Die Kante des ganzen Teils (oben/unten) lässt sich nicht mit gedrehten Formen kombinieren. Die Kante je Form einstellen." % name)
+        if teil.seitenloecher:
+            fehler.append("%s: Seitenlöcher lassen sich nicht mit gedrehten Formen kombinieren. Das ganze Teil drehen statt einzelner Formen." % name)
+    if dreh.hat_drehung(teil.dreh3d) and teil.platziert:
+        fehler.append("%s: Ein gedrehtes Teil lässt sich nicht in der Schublade platzieren (die belegte Fläche ist nicht bekannt)." % name)
+    return fehler
+
+
 def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list[str]:
     """Liefert deutsche Fehlertexte. Leere Liste = in Ordnung."""
     fehler: list[str] = []
@@ -549,7 +649,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
                 z0, hh = form_hoehen(form, hoehe)
                 if hh < MIN_MASS_MM:
                     fehler.append("%s: Die Höhe der Form (%.1f mm) ist zu klein; Starthöhe und Höhe prüfen." % (marke, hh))
-                elif form_oberkante(form, hoehe) > float(bauraum_mm[2]) + 1e-6:
+                elif not dreh.hat_drehung(form.get("dreh3d")) and form_oberkante(form, hoehe) > float(bauraum_mm[2]) + 1e-6:
                     fehler.append("%s: Oberkante bei %.1f mm liegt über dem Bauraum." % (marke, form_oberkante(form, hoehe)))
             elif hh not in (None, "") and float(hh) < MIN_MASS_MM:
                 fehler.append("%s: Die Höhe des Lochs ist zu klein." % marke)
@@ -557,9 +657,18 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
         except (TypeError, ValueError):
             fehler.append("%s: Starthöhe oder Höhe ist keine Zahl." % marke)
             continue
+        fehler_dreh = _form_dreh_pruefen(form, marke)
+        fehler.extend(fehler_dreh)
         if not form.get("loch"):
             additiv += 1
+            if dreh.hat_drehung(form.get("dreh3d")) and not fehler_dreh:
+                try:
+                    bx0, by0, _bz0, bx1, by1, _bz1 = form_box3d(form, hoehe)
+                except (TypeError, ValueError, KeyError) as exc:
+                    fehler.append("%s: %s" % (marke, exc))
+                    continue
             x0, y0, x1, y1 = min(x0, bx0), min(y0, by0), max(x1, bx1), max(y1, by1)
+    fehler.extend(_teil_dreh_pruefen(teil, name))
     if teil.kante_oben_art != "keine" and any(f.get("keil_mm") for f in teil.formen if isinstance(f, dict)):
         fehler.append("%s: Die obere Teilkante lässt sich nicht mit einem Keil kombinieren (die Oberseite ist schräg)." % name)
     fehler.extend(_profil_pruefen(teil, name, bauraum_mm))
@@ -572,7 +681,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
         fehler.append("%s: Es gibt nur Löcher, aber keine Form, die Material hinzufügt." % name)
     if not fehler:
         fehler.extend(_seitenloecher_pruefen(teil, name, (x0, y0, x1, y1), gesamt))
-    if additiv and not fehler:
+    if additiv and not fehler and not dreh.hat_drehung(teil.dreh3d):
         if (x1 - x0) > bauraum_mm[0] + 1e-6 or (y1 - y0) > bauraum_mm[1] + 1e-6:
             fehler.append(
                 "%s: %.1f × %.1f mm passt nicht in den Druck-Bauraum %.0f × %.0f mm."
@@ -614,7 +723,10 @@ def eigenteil_sollgroesse(teil: Eigenteil) -> list[float] | None:
     for form in teil.formen:
         if form.get("loch"):
             continue
-        bx0, by0, bx1, by1 = form_bbox(form)
+        if dreh.hat_drehung(form.get("dreh3d")):
+            bx0, by0, _z0, bx1, by1, _z1 = form_box3d(form, float(teil.hoehe_mm))
+        else:
+            bx0, by0, bx1, by1 = form_bbox(form)
         x0, y0, x1, y1 = min(x0, bx0), min(y0, by0), max(x1, bx1), max(y1, by1)
     pb = profil_bbox(teil)
     if pb:

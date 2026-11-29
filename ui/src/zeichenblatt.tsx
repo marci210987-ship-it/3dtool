@@ -1,7 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { BedingungenPanel, bedingungenAnwenden, bedingungenBereinigen, type Bedingung, type RandSeiteX, type RandSeiteY } from "./bedingungen";
-import { Ansicht3D, type BohrVorschau3D, type StlKlickInfo } from "./ansicht3d";
+import { Ansicht3D, type BohrVorschau3D, type Drehhilfe, type StlKlickInfo } from "./ansicht3d";
+import { DrehenPanel } from "./drehen";
+import { hatDrehung } from "./dreh3d";
+import { aussenmass3d, entwurfAnwenden, entwurfDrehpunkt, entwurfWirkt, teilBox, type Entwurf as DrehEntwurf } from "./drehung";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
 import { GrundkoerperLeiste } from "./grundkoerper";
@@ -110,6 +113,7 @@ import {
   neueTeilId,
   verschiebenMitFang,
   verschieben,
+  istGedreht3d,
 } from "./zeichnen";
 
 type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "skizze" | "kante_bearbeiten" | "lochkreis" | "langloch" | "polygon" | "text";
@@ -223,6 +227,8 @@ export function Zeichnen({
   const [punktZug, setPunktZug] = useState<number | null>(null);
   // Gruppe: mehrere gewählte Formen (Umschalt-Klick); dann ist auswahl leer
   const [mehr, setMehr] = useState<number[]>([]);
+  // Werkzeug „Drehen“ (3D): Entwurf, der live in der 3D-Ansicht gezeigt wird, bis er bestätigt oder verworfen wird
+  const [drehEntwurf, setDrehEntwurf] = useState<DrehEntwurf | null>(null);
   // Werkzeug Langloch und Text
   const [langlochBreite, setLanglochBreite] = useState(6);
   const [textEingabe, setTextEingabe] = useState("TEXT");
@@ -396,6 +402,7 @@ export function Zeichnen({
     historie.current.zukunft.push(teile);
     onChangeProp(vor);
     setAuswahl(null);
+    setDrehEntwurf(null);
     abbrechen();
   }
 
@@ -405,6 +412,7 @@ export function Zeichnen({
     historie.current.vergangen.push(teile);
     onChangeProp(nach);
     setAuswahl(null);
+    setDrehEntwurf(null);
     abbrechen();
   }
 
@@ -499,6 +507,28 @@ export function Zeichnen({
 
   const gruppe = auswahl === null && teil ? mehr.filter((i) => i < teil.formen.length) : [];
   const gruppeAktiv = gruppe.length > 1;
+
+  // Ein Drehentwurf gilt nur für die gewählten Formen: bei anderer Auswahl, anderem Teil oder anderem Werkzeug wird er verworfen
+  const drehAuswahlSchluessel = `${aktivId}|${auswahl ?? ""}|${mehr.join(",")}|${werkzeug}`;
+  useEffect(() => {
+    setDrehEntwurf(null);
+  }, [drehAuswahlSchluessel]);
+
+  // Live-Vorschau: derselbe Rechenweg wie beim Bestätigen (entwurfAnwenden); gebaut wird in FreeCAD vom Sidecar
+  const drehVorschauTeil = useMemo(() => (teil && drehEntwurf && entwurfWirkt(drehEntwurf) ? entwurfAnwenden(teil, drehEntwurf) : null), [teil, drehEntwurf]);
+  const drehhilfe: Drehhilfe | undefined = useMemo(() => {
+    if (!teil || !drehEntwurf) return undefined;
+    const box = teilBox(drehVorschauTeil ?? teil);
+    const radius = box ? Math.max(12, Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]) * 0.45) : 30;
+    return {
+      pivot: entwurfDrehpunkt(teil, drehEntwurf),
+      radius,
+      aktiv: drehEntwurf.achse,
+      winkel: { x: drehEntwurf.x, y: drehEntwurf.y, z: drehEntwurf.z, w: drehEntwurf.w },
+      kante: drehEntwurf.achse === "kante" ? drehEntwurf.kante : undefined,
+      onWinkel: (achse, grad) => setDrehEntwurf((d) => (d ? (achse === "kante" ? { ...d, w: grad } : { ...d, [achse]: grad, achse }) : d)),
+    };
+  }, [teil, drehEntwurf, drehVorschauTeil]);
 
   function entwurfForm(e: Entwurf, mitLoch = loch): Form | null {
     if (e.typ === "rechteck") return rechteckAus(e.a, e.b, mitLoch);
@@ -1085,7 +1115,10 @@ export function Zeichnen({
     formen(teil.formen.map((f, i) => (i === index ? ({ ...f, ...patch } as Form) : f)), "tippen");
   }
 
-  const maß = teil ? aussenmass(teil.formen, teil) : null;
+  // Mit 3D-Drehung: Außenmaß aus den gedrehten Umrissen (Schätzung), sonst die gezeichneten Maße
+  const mass3d = teil ? aussenmass3d(teil) : null;
+  const maß = mass3d ? { breite: mass3d.breite, tiefe: mass3d.tiefe } : teil ? aussenmass(teil.formen, teil) : null;
+  const massHoehe = mass3d ? mass3d.hoehe : teil ? gesamthoehe(teil) : 0;
   const gewaehlt = teil && auswahl !== null ? teil.formen[auswahl] : null;
   const material = (teil?.formen ?? []).map((f, i) => ({ f, i })).filter((x) => !x.f.loch);
   const loecher = (teil?.formen ?? []).map((f, i) => ({ f, i })).filter((x) => x.f.loch);
@@ -2092,6 +2125,10 @@ export function Zeichnen({
                       .filter((t) => t.sichtbar !== false)
                       .map((t) => {
                         const base = { ...t, formen: t.formen.filter((f) => f.sichtbar !== false) };
+                        if (t.id === teil.id && drehVorschauTeil) {
+                          // Live-Vorschau des Drehentwurfs: Formindizes bleiben erhalten (unsichtbare Formen sind hier ohnehin nicht dabei)
+                          return { ...drehVorschauTeil, formen: drehVorschauTeil.formen.filter((f) => f.sichtbar !== false) };
+                        }
                         if (t.id !== teil.id || werkzeug !== "kante_bearbeiten" || gewaehlteKanten.length === 0) return base;
                         const w = Number(kanteWertText.replace(",", "."));
                         if (!Number.isFinite(w) || w <= 0) return base;
@@ -2116,6 +2153,7 @@ export function Zeichnen({
                   teile={teile}
                   aktivTeilId={teil.id}
                   kantenAuswahlAktiv={werkzeug === "kante_bearbeiten"}
+                  drehhilfe={drehhilfe}
                   vorschauRevision={
                     werkzeug === "kante_bearbeiten"
                       ? (() => {
@@ -2155,7 +2193,7 @@ export function Zeichnen({
                       ? "flaeche"
                       : werkzeug === "verschieben"
                         ? "verschieben"
-                        : werkzeug === "drehen"
+                        : werkzeug === "drehen" && !drehEntwurf
                           ? "drehen"
                           : "auswahl"
                   }
@@ -2534,6 +2572,15 @@ export function Zeichnen({
                       : "Keine einzelne Form ausgewählt"}
               </span>
             </div>
+            {werkzeug === "drehen" && (
+              <DrehenPanel
+                teil={teil}
+                auswahl={auswahl !== null ? [auswahl] : gruppe}
+                entwurf={drehEntwurf}
+                onEntwurf={setDrehEntwurf}
+                onAnwenden={(neu) => aendereTeil(() => neu)}
+              />
+            )}
             {werkzeug === "bohrung" && (
               <BohrungPanel
                 teil={teil}
@@ -3300,9 +3347,9 @@ export function Zeichnen({
                 </label>
                 <Zahlfeld label="Dicke / Standardhöhe (mm)" wert={teil.hoehe_mm} testid="teil-hoehe" onChange={(v) => aendereTeil((t) => ({ ...t, hoehe_mm: v }), "tippen")} />
                 <p className="leise" data-testid="teil-mass">
-                  {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : "Noch keine Form, die Material hinzufügt."}
+                  {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${massHoehe} mm${mass3d ? " (gedreht, geschätzt)" : ""}` : "Noch keine Form, die Material hinzufügt."}
                   {status3d.volumenCm3 > 0 ? ` · ${status3d.volumenCm3} cm³` : ""}
-                  {maß && (maß.breite > 256 || maß.tiefe > 256 || gesamthoehe(teil) > 256) && " · passt nicht aufs Druckbett (256 mm)"}
+                  {maß && (maß.breite > 256 || maß.tiefe > 256 || massHoehe > 256) && " · passt nicht aufs Druckbett (256 mm)"}
                 </p>
                 <div className="prop-gruppe">
                   <p className="prop-titel">Globale Lage (mm / °)</p>
@@ -3403,7 +3450,7 @@ export function Zeichnen({
             )}
             {(gewaehlt || gruppeAktiv || auswahlTeile.length > 1 || fremdZiele.length > 1) && (
               <p className="leise" data-testid="teil-mass" style={{ marginBottom: "0.4rem" }}>
-                {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil)} mm` : ""}
+                {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${massHoehe} mm${mass3d ? " (gedreht, geschätzt)" : ""}` : ""}
               </p>
             )}
             {(gruppeAktiv || auswahlTeile.length > 1 || fremdZiele.length > 1) && (
@@ -3587,10 +3634,10 @@ export function Zeichnen({
                       >
                         Daneben kopieren
                       </button>
-                      <button type="button" data-testid="gruppe-spiegel-x" onClick={() => formen(gruppeSpiegeln(teil.formen, gruppe, "x", teil.hoehe_mm))}>
+                      <button type="button" data-testid="gruppe-spiegel-x" disabled={gruppe.some((i) => istGedreht3d(teil.formen[i]))} onClick={() => formen(gruppeSpiegeln(teil.formen, gruppe, "x", teil.hoehe_mm))}>
                         Spiegeln ↔
                       </button>
-                      <button type="button" data-testid="gruppe-spiegel-y" onClick={() => formen(gruppeSpiegeln(teil.formen, gruppe, "y", teil.hoehe_mm))}>
+                      <button type="button" data-testid="gruppe-spiegel-y" disabled={gruppe.some((i) => istGedreht3d(teil.formen[i]))} onClick={() => formen(gruppeSpiegeln(teil.formen, gruppe, "y", teil.hoehe_mm))}>
                         Spiegeln ↕
                       </button>
                       {gruppe.length >= 3 && (
@@ -4433,7 +4480,7 @@ function MusterPanel({
           </button>
         </>
       ) : (
-        <p className="leise">Ein Rechteck mit Keil lässt sich nicht drehen, daher gibt es dafür kein Kreismuster.</p>
+        <p className="leise">{istGedreht3d(form) ? "Eine in 3D gedrehte Form lässt sich nicht im Kreis anordnen. Erst die Drehung zurücksetzen." : "Ein Rechteck mit Keil lässt sich nicht drehen, daher gibt es dafür kein Kreismuster."}</p>
       )}
 
       <h3>Spiegeln</h3>
@@ -4442,6 +4489,7 @@ function MusterPanel({
         Original ersetzen (statt Spiegelkopie)
       </label>
       <p className="leise">{rahmen ? "Achse: Mitte der übrigen Formen." : "Achse: Mitte dieser Form."}</p>
+      {istGedreht3d(form) && <p className="leise" data-testid="spiegeln-gedreht">Eine in 3D gedrehte Form lässt sich nicht spiegeln. Erst die Drehung zurücksetzen.</p>}
       <div className="knopfzeile">
         {(["x", "y"] as const).map((achse) => {
           const pos = achse === "x" ? (rahmen ? (rahmen[0] + rahmen[2]) / 2 : formMitte(form)[0]) : rahmen ? (rahmen[1] + rahmen[3]) / 2 : formMitte(form)[1];
@@ -4450,6 +4498,7 @@ function MusterPanel({
               key={achse}
               type="button"
               data-testid={`spiegeln-${achse}`}
+              disabled={istGedreht3d(form)}
               onClick={() => {
                 const neu = spiegeln(form, achse, pos, teilHoehe);
                 if (ersetzen) {

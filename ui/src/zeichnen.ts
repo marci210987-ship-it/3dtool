@@ -1,5 +1,7 @@
 /** Datenmodell und Rechenlogik für eigene, gezeichnete Teile. Die Prüfung der Formen bleibt beim Sidecar. */
 
+import { drehungKopie, drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
+
 export type Punkt = [number, number];
 
 export type KantenArt = "keine" | "fase" | "rund";
@@ -28,6 +30,8 @@ export interface FormOptionen {
   kante_mm?: number;
   /** Material: Verjüngung nach oben; Loch: Aufweitung nach oben (Senkung) */
   schraege_mm?: number;
+  /** 3D-Drehung dieser Form (Schritte und Versatz), siehe drehung.ts. Fehlt bei ungedrehten Formen. */
+  dreh3d?: Dreh3d;
 }
 
 export type Form =
@@ -130,6 +134,8 @@ export interface Eigenteil {
   dreh_y_mm?: number;
   /** Importiertes 3D-STL-Modell (ASCII/Binär normalisiert als Base64-STL) */
   mesh_stl?: MeshStlDaten;
+  /** 3D-Drehung des ganzen Teils (nach allen Formen, Löchern und Seitenlöchern) */
+  dreh3d?: Dreh3d;
 }
 
 export const MIN_MM = 0.4;
@@ -304,10 +310,12 @@ export function aussenmass(formen: Form[], drehteil?: Pick<Eigenteil, "profil" |
 }
 
 export function verschieben(form: Form, dx: number, dy: number): Form {
+  // Eine gedrehte Form wandert starr: feste Drehpunkte und Drehachsen werden mitverschoben
+  const dreh = form.dreh3d ? { dreh3d: drehungVersetzt(form.dreh3d, dx, dy) } : {};
   if (form.typ === "polygon") {
-    return { ...form, punkte: form.punkte.map(([x, y]) => [bereinigen(x + dx), bereinigen(y + dy)] as Punkt) };
+    return { ...form, ...dreh, punkte: form.punkte.map(([x, y]) => [bereinigen(x + dx), bereinigen(y + dy)] as Punkt) };
   }
-  return { ...form, x: bereinigen(form.x + dx), y: bereinigen(form.y + dy) };
+  return { ...form, ...dreh, x: bereinigen(form.x + dx), y: bereinigen(form.y + dy) };
 }
 
 export function rechteckAus(a: Punkt, b: Punkt, loch: boolean): Form | null {
@@ -377,7 +385,8 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     hoehe_mm: Number(roh.hoehe_mm ?? 10),
     boden_mm: Number(roh.boden_mm ?? 0),
     anzahl: Number(roh.anzahl ?? 1),
-    formen: ((roh.formen as Form[]) || []).map((f) => ({ ...f })),
+    // dreh3d tief kopieren: Formen und Teil teilen mit dem Rohdatensatz keine Referenzen
+    formen: ((roh.formen as Form[]) || []).map((f) => (hatDrehung(f.dreh3d) ? { ...f, dreh3d: drehungKopie(f.dreh3d) } : (({ dreh3d: _leer, ...rest }) => rest)(f)) as Form),
     notiz: String(roh.notiz || ""),
     platziert: Boolean(roh.platziert),
     x_mm: Number(roh.x_mm ?? 0),
@@ -397,12 +406,15 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     profil: ((roh.profil as Punkt[]) || []).map((p) => [Number(p[0]), Number(p[1])] as Punkt),
     dreh_x_mm: Number(roh.dreh_x_mm ?? 0),
     dreh_y_mm: Number(roh.dreh_y_mm ?? 0),
+    // Fehlt die 3D-Drehung (ältere Dateien) oder hat sie keine Wirkung, bleibt das Feld weg
+    ...(roh.dreh3d && typeof roh.dreh3d === "object" && hatDrehung(roh.dreh3d as Dreh3d) ? { dreh3d: drehungKopie(roh.dreh3d as Dreh3d) } : {}),
   };
 }
 
 /** Belegte Fläche in der Schublade nach Drehung, in Millimetern (x, y, Breite, Tiefe). */
-export function rechteckMm(teil: Eigenteil): { x: number; y: number; b: number; t: number } | null {
-  const mass = aussenmass(teil.formen, teil);
+export function rechteckMm(teil: Eigenteil, mass3d?: { breite: number; tiefe: number } | null): { x: number; y: number; b: number; t: number } | null {
+  // Mit 3D-Drehung zählt die Fläche der gedrehten Formen (wie im Sidecar), sonst das gezeichnete Außenmaß
+  const mass = mass3d ?? aussenmass(teil.formen, teil);
   if (!mass) return null;
   const gedreht = teil.drehung % 180 === 90;
   return { x: teil.x_mm, y: teil.y_mm, b: gedreht ? mass.tiefe : mass.breite, t: gedreht ? mass.breite : mass.tiefe };
@@ -757,9 +769,14 @@ function drehePunkt(p: Punkt, mitte: Punkt, grad: number): Punkt {
   return [bereinigen(mitte[0] + dx * Math.cos(w) - dy * Math.sin(w)), bereinigen(mitte[1] + dx * Math.sin(w) + dy * Math.cos(w))];
 }
 
+/** Hat die Form eine wirksame 3D-Drehung? Gedrehte Formen lassen sich nicht spiegeln oder im Kreis anordnen. */
+export function istGedreht3d(form: Form): boolean {
+  return hatDrehung(form.dreh3d);
+}
+
 /** Ob sich die Form drehen lässt: Rechtecke (ohne Keil), Ellipsen und Vielecke um Z. */
 export function laesstSichDrehen(form: Form): boolean {
-  if (form.typ === "text") return false;
+  if (form.typ === "text" || istGedreht3d(form)) return false;
   return !(form.typ === "rechteck" && form.keil_mm);
 }
 
@@ -787,7 +804,10 @@ export function formVerschieben3D(form: Form, dx: number, dy: number, dz: number
   const verschoben = dx !== 0 || dy !== 0 ? verschieben(form, bereinigen(dx), bereinigen(dy)) : form;
   if (dz === 0) return verschoben;
   const neuZ = bereinigen(Math.max(0, (verschoben.z_mm ?? 0) + dz));
-  return { ...verschoben, z_mm: neuZ === 0 ? undefined : neuZ };
+  const echtesDz = neuZ - (verschoben.z_mm ?? 0);
+  // Eine gedrehte Form wandert starr: auch in z wandern Drehpunkte und Drehachsen mit
+  const dreh = verschoben.dreh3d && echtesDz !== 0 ? { dreh3d: drehungVersetzt(verschoben.dreh3d, 0, 0, echtesDz) } : {};
+  return { ...verschoben, ...dreh, z_mm: neuZ === 0 ? undefined : neuZ };
 }
 
 /** Verschiebt ein vollständiges Bauteil global um (dx, dy, dz). */
@@ -1268,7 +1288,7 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
   const formen = teil.formen.map((f) => {
     const neuFid = crypto.randomUUID();
     if (f.fid) idMap.set(f.fid, neuFid);
-    return { ...f, fid: neuFid } as Form;
+    return { ...f, fid: neuFid, ...(f.dreh3d ? { dreh3d: drehungKopie(f.dreh3d) } : {}) } as Form;
   });
   const bedingungen = (teil.bedingungen ?? [])
     .filter((b) => idMap.has(b.quelle) && idMap.has(b.ziel))
@@ -1292,6 +1312,7 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
     bedingungen,
     seitenloecher: (teil.seitenloecher ?? []).map((l) => ({ ...l })),
     profil: (teil.profil ?? []).map((p) => [...p] as Punkt),
+    ...(teil.dreh3d ? { dreh3d: drehungKopie(teil.dreh3d) } : {}),
     mesh_stl: teil.mesh_stl ? { ...teil.mesh_stl, bbox_mm: [...teil.mesh_stl.bbox_mm] as [number, number, number, number, number, number], skala: teil.mesh_stl.skala ? ([...teil.mesh_stl.skala] as [number, number, number]) : undefined } : undefined,
   };
 }
@@ -1358,6 +1379,8 @@ export function kreismuster(form: Form, mitte: Punkt, anzahl: number, gesamtWink
  * Ein Keil läuft nach dem Spiegeln an der waagrechten Achse in die Gegenrichtung (vorn und hinten tauschen).
  */
 export function spiegeln(form: Form, achse: "x" | "y", pos: number, teilHoehe: number): Form {
+  // Eine 3D-Drehung spiegelt sich nicht mit der Zeichnung mit; gedrehte Formen bleiben unverändert
+  if (istGedreht3d(form)) return form;
   const sp = (v: number) => bereinigen(2 * pos - v);
   if (form.typ === "kreis" || form.typ === "kugel" || form.typ === "kegel") {
     return achse === "x" ? { ...form, x: sp(form.x) } : { ...form, y: sp(form.y) };

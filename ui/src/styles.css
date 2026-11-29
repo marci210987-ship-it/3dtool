@@ -1200,3 +1200,17 @@ input.eingabe-ungueltig {
   font-size: 0.78rem;
   border-radius: 4px;
 }
+
+/* Werkzeug „Drehen“ (3D) */
+.drehen { border-top: 1px solid var(--linie); margin-top: 1rem; padding-top: 0.6rem; }
+.drehen h3 { margin: 0 0 0.4rem; }
+.drehen .reihe { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.9rem; }
+.drehen input[type="radio"], .drehen input[type="checkbox"] { width: auto; }
+.dreh-schritte { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.7rem; }
+.dreh-schritte li { min-width: 0; }
+.dreh-felder { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 0.5rem; margin-top: 0.4rem; }
+.dreh-felder input { width: 100%; min-width: 0; }
+.drehen select { width: 100%; max-width: 100%; }
+.drehen button.gewaehlt { font-weight: 600; }
+.drehen button.haupt { background: var(--gruen); color: var(--gruen-text); border-color: var(--gruen); }
+.drehen details { margin-top: 0.8rem; }
