@@ -91,7 +91,7 @@ test("Mehrfachauswahl, Duplizieren, Speichern und erneutes Laden erhalten Drehun
   await page.getByTestId("speichern").click();
   await expect(page.getByTestId("meldung")).toContainText("Gespeichert");
   await page.reload();
-  await page.getByRole("button", { name: /Eigene Teile/ }).last().click();
+  await page.locator(".recent button").filter({ hasText: pfad }).click();
   await page.getByTestId("rotation-panel").locator("summary").click();
   await expect(page.getByTestId("rotation-panel")).toContainText("32.5");
   await page.getByRole("button", { name: "Duplizieren", exact: true }).click();
