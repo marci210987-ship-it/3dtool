@@ -51,6 +51,42 @@ def _umdrehen(shape, App):
     return gedreht
 
 
+def _dreh3d_anwenden(shape, d, mitte, App):
+    """Dreht eine Kopie des Körpers nach dem Datenmodell aus sidecar/drehung.py (gleiche Konvention).
+
+    Die Schritte wirken der Reihe nach auf die festen globalen Achsen: Euler-Schritt erst x, dann y, dann z um den Drehpunkt
+    (R = Rz·Ry·Rx), Achsen-Schritt um die Gerade (p, r). Danach folgt der globale Versatz. ``mitte`` ist die Mitte der Umrissbox
+    des Körpers vor jeder Drehung und gilt für den Drehpunkt „mitte“. Die Drehung geschieht hier genau einmal, bevor
+    Vereinigung und Schnitt den Körper verwenden; das Frontend dreht nie selbst.
+    """
+    from sidecar import drehung as dreh
+
+    if not dreh.hat_drehung(d):
+        return shape
+    neu = shape.copy()
+    for schritt in dreh.schritte_von(d):
+        if schritt.get("art") == "achse":
+            winkel = float(schritt.get("w") or 0.0)
+            if abs(winkel) > dreh.EPS:
+                neu.rotate(App.Vector(*[float(c) for c in schritt["p"]]), App.Vector(*[float(c) for c in schritt["r"]]), winkel)
+            continue
+        modus = schritt.get("drehpunkt") or "mitte"
+        if modus == "mitte":
+            pivot = App.Vector(*mitte)
+        elif modus == "ursprung":
+            pivot = App.Vector(0, 0, 0)
+        else:
+            pivot = App.Vector(*[float(c) for c in schritt["p"]])
+        for key, achse in (("x", App.Vector(1, 0, 0)), ("y", App.Vector(0, 1, 0)), ("z", App.Vector(0, 0, 1))):
+            winkel = float(schritt.get(key) or 0.0)
+            if abs(winkel) > dreh.EPS:
+                neu.rotate(pivot, achse, winkel)
+    v = dreh.versatz_von(d)
+    if any(abs(c) > dreh.EPS for c in v):
+        neu.translate(App.Vector(*v))
+    return neu
+
+
 def _drucklage(shape, App):
     bb = _genaue_bbox(shape)
     if abs(bb.ZMin) > 1e-4:
@@ -451,6 +487,13 @@ def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     return shape
 
 
+def _box_mitte(box):
+    """Mitte einer Box: FreeCAD-BoundBox (XMin ...) oder Tupel (x0, y0, z0, x1, y1, z1)."""
+    if hasattr(box, "XMin"):
+        return ((box.XMin + box.XMax) / 2.0, (box.YMin + box.YMax) / 2.0, (box.ZMin + box.ZMax) / 2.0)
+    return ((box[0] + box[3]) / 2.0, (box[1] + box[4]) / 2.0, (box[2] + box[5]) / 2.0)
+
+
 def _eigen_shape(params: dict):
     """Extrudiert die gezeichneten Formen. Löcher schneiden ab der Bodenhöhe."""
     import FreeCAD as App
@@ -458,14 +501,14 @@ def _eigen_shape(params: dict):
 
     hoehe = float(params["Hoehe"])
     boden = float(params.get("Boden") or 0.0)
-    # Oberkante des Materials wie eigenteil_hoehe: die Standardhöhe zählt nur, wenn nichts anderes Material hinzufügt
+    # Oberkante des Materials wie eigenteil_hoehe (auch nach einer 3D-Drehung der Formen)
+    from sidecar import drehung as dreh
+    from sidecar.eigenteil import form_huelle, form_oberkante
+
     hoehe_gesamt = 0.0
     for f in params["Formen"]:
         if not f.get("loch"):
-            z_f = float(f.get("z_mm") or 0.0)
-            h_f = float(f["h_mm"]) if f.get("h_mm") not in (None, "") else hoehe - z_f
-            k_f = float(f.get("keil_mm") or 0.0) if f["typ"] == "rechteck" else 0.0
-            hoehe_gesamt = max(hoehe_gesamt, z_f + h_f + max(0.0, k_f))
+            hoehe_gesamt = max(hoehe_gesamt, form_oberkante(f, hoehe))
     for _r, z_p in params.get("Profil") or []:
         hoehe_gesamt = max(hoehe_gesamt, float(z_p))
     if hoehe_gesamt <= 0:
@@ -482,19 +525,31 @@ def _eigen_shape(params: dict):
             if standard and schraege:
                 # Die Aufweitung gilt bis zur Oberkante; das Werkzeug ragt 1 mm darüber hinaus
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-            minus.append(_form_koerper(form, z0, h0, schraege))
-            minus.extend(_senk_werkzeuge(form, hoehe_gesamt))
+            werkzeuge = [_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt)
+            d3 = form.get("dreh3d")
+            if dreh.hat_drehung(d3):
+                # Das Loch samt Senkung dreht gemeinsam; der Drehpunkt „mitte“ ist bei Löchern nicht erlaubt (Prüfung im Sidecar)
+                mitte = _box_mitte(_genaue_bbox(werkzeuge[0]))
+                werkzeuge = [_dreh3d_anwenden(w, d3, mitte, App) for w in werkzeuge]
+            minus.extend(werkzeuge)
         else:
             z0 = float(form.get("z_mm") or 0.0)
             h0 = float(form["h_mm"]) if form.get("h_mm") not in (None, "") else hoehe - z0
             koerper = _form_koerper(form, z0, h0, schraege)
+            d3 = form.get("dreh3d")
+            if dreh.hat_drehung(d3):
+                # Fase/Rundung gehört zur Form und entsteht vor der Drehung am eigenen Körper (nicht an der Vereinigung)
+                koerper = _form_kanten(koerper, [form], hoehe, boden)
+                mitte = _box_mitte(form_huelle(form, hoehe)[0])
+                koerper = _dreh3d_anwenden(koerper, d3, mitte, App)
             plus = koerper if plus is None else plus.fuse(koerper)
     if plus is None:
         raise ValueError("Keine Form, die Material hinzufügt.")
     for loch in minus:
         plus = plus.cut(loch)
     plus = plus.removeSplitter()
-    plus = _form_kanten(plus, params["Formen"], hoehe_gesamt, boden)
+    # Gedrehte Formen haben ihre Kante schon am eigenen Körper bekommen
+    plus = _form_kanten(plus, [dict(f, kante_art="keine") if dreh.hat_drehung(f.get("dreh3d")) else f for f in params["Formen"]], hoehe_gesamt, boden)
     plus = _kante_bearbeiten(plus, True, int(params.get("KanteObenArt") or 0), float(params.get("KanteObenMm") or 0.0), "Obere Kante")
     plus = _kante_bearbeiten(plus, False, 1, float(params.get("KanteUntenMm") or 0.0), "Untere Fase")
     box = _genaue_bbox(plus)
@@ -502,6 +557,10 @@ def _eigen_shape(params: dict):
         plus = plus.cut(_seitenloch_werkzeug(seitenloch, box))
     if params.get("Seitenloecher"):
         plus = plus.removeSplitter()
+    d_teil = params.get("Dreh3d")
+    if dreh.hat_drehung(d_teil):
+        # Das ganze fertige Teil (Formen, Löcher, Seitenlöcher, Profil) dreht gemeinsam
+        plus = _dreh3d_anwenden(plus, d_teil, _box_mitte(box), App)
     return plus
 
 
@@ -631,7 +690,7 @@ def baue_teil(teil: dict, out_dir: Path) -> dict:
         if teil["rolle"] == "eigen":
             # Das Tabellenblatt kennt nur Zahlen; die Formen stehen im Lesen-Text.
             formen_text = "\nFormen (mm, Draufsicht): " + json.dumps(params.pop("Formen", []), ensure_ascii=False)
-            for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("Profil", "Drehprofil (Radius, Höhe)")):
+            for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("Profil", "Drehprofil (Radius, Höhe)"), ("Dreh3d", "3D-Drehung des Teils")):
                 eintrag = params.pop(schluessel, None)
                 if eintrag:
                     formen_text += "\n%s: %s" % (titel, json.dumps(eintrag, ensure_ascii=False))
