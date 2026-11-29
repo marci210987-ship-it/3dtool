@@ -19,6 +19,7 @@ Die Zeichenvorlage **Handyhalter – Rückenlehne 20°** enthält eine Grundplat
 Vorher gab es Rechteckwinkel in der 2D-Skizze, 90°-Lageplan-Drehungen und Kamerasteuerung, aber keine persistente freie Körperrotation und kein Körper-Gizmo.
 
 - `rotationen3d` ist eine optionale geordnete Liste an eigenen Teilen und einzelnen Formen. Ein Schritt speichert Kennung, drei Gradwinkel, expliziten Drehpunkt und dessen Auswahlart; bei Kanten zusätzlich deren Endpunkte. `koerperrotationen` auf Projektebene speichert die Schritte erzeugter Körper, einschließlich separat wählbarer Deckel/Unterkörper.
+- Eigene Teile verwenden auch bei Rotation in der Gesamtansicht ausschließlich ihre Teil-Drehschritte. Beim Laden werden zusätzliche globale Schritte eigener Teile in diese Liste übernommen; so bleiben Zeichenblatt, Duplizieren und Vorlagen konsistent.
 - Fehlende Listen bedeuten Identität. Formatversion 1 bleibt erhalten. Speichern, Wiederherstellung und Duplizieren übernehmen die Daten.
 - `sidecar/rotation3d.py` und `ui/src/rotation3d.ts` verwenden dieselben starren Matrizen. Eine Änderung an einem früheren Schritt wird für die Vorschau als `neue Gesamtmatrix × inverse alte Gesamtmatrix` angewendet.
 - FreeCAD dreht die tatsächlichen BRep-Formen vor dem Vereinigen/Ausschneiden. Ganze Teile werden nach Bohrungen, Senkungen, Seitenlöchern und Kantenbearbeitung gedreht. STL und FCStd entstehen aus diesen Körpern. FCStd enthält die Rotationsdaten im Beschreibungsblatt; die parametrische Nachbearbeitung erfolgt über das CAD-Studio-Projekt.
