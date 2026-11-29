@@ -323,3 +323,8 @@ input, select {
 .ansicht3d fieldset { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; margin: 0.75rem 0; }
 
 .fortsetzen { padding: 1rem 1.6rem 0; }
+
+.rotation-panel { margin: 0.8rem 0; padding: 0.7rem; border: 1px solid var(--linie); border-radius: 10px; }
+.rotation-panel label { margin: 0.6rem 0; }
+.rotation-panel fieldset { min-width: 0; margin: 0.6rem 0; }
+.rotation-panel select { max-width: 100%; }

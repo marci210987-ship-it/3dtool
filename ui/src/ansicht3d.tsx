@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { rotationsGizmoFreigeben } from "./rotation-gizmo";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { type DrehVorschau, type Kante3D, type Vektor3 } from "./rotation3d";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { api } from "./api";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
@@ -7,6 +10,10 @@ import { bereichModell, fangen, messen, schnittEbene, schnittPosition, szeneZuMo
 
 export interface Netz {
   teil: string;
+  schluessel?: string;
+  form_index?: number | null;
+  loch?: boolean;
+  kanten?: Kante3D[];
   name: string;
   punkte: number[];
   dreiecke: number[];
@@ -49,8 +56,14 @@ export function Ansicht3D({
   freecadPfad,
   modus,
   titel = "3D-Ansicht",
+  drehung,
+  einzelformen = false,
+  onNetze,
 }: {
   projekt: unknown;
+  drehung?: DrehVorschau;
+  einzelformen?: boolean;
+  onNetze?: (netze: Netz[]) => void;
   teilIds?: string[];
   /** Bereich, aus dem gebaut wird: ersatz, kabel oder gehaeuse (sonst gezeichnete Teile aus teilIds) */
   modus?: "ersatz" | "kabel" | "gehaeuse";
@@ -58,6 +71,11 @@ export function Ansicht3D({
   titel?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const drehRef = useRef(drehung);
+  drehRef.current = drehung;
+  const netzCallback = useRef(onNetze);
+  netzCallback.current = onNetze;
+  const gizmoRef = useRef<{ controls: TransformControls; anker: THREE.Object3D } | null>(null);
   const szene = useRef<{
     renderer: THREE.WebGLRenderer;
     scene: THREE.Scene;
@@ -88,7 +106,7 @@ export function Ansicht3D({
   const kanal = useRef(crypto.randomUUID());
   const [versteckt, setVersteckt] = useState<string[]>([]);
   const [umfang, setUmfang] = useState("");
-  const schluessel = JSON.stringify([projekt, teilIds, freecadPfad, modus]);
+  const schluessel = JSON.stringify([projekt, teilIds, freecadPfad, modus, einzelformen, Boolean(drehung?.aktiv)]);
 
   // Bühne einmal aufbauen
   useEffect(() => {
@@ -166,7 +184,7 @@ export function Ansicht3D({
         else mat?.dispose();
       });
     }
-    const dx = versaetze(netze);
+    const dx = drehRef.current?.aktiv ? netze.map(() => 0) : versaetze(netze);
     netze.forEach((netz, i) => {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(netz.punkte, 3));
@@ -174,14 +192,23 @@ export function Ansicht3D({
       const flach = geo.toNonIndexed();
       flach.computeVertexNormals();
       geo.dispose();
-      const mesh = new THREE.Mesh(flach, new THREE.MeshStandardMaterial({ color: FARBEN[i % FARBEN.length], roughness: 0.6, metalness: 0.05, clippingPlanes: [s.ebene] }));
+      const mesh = new THREE.Mesh(flach, new THREE.MeshStandardMaterial({ color: netz.loch ? "#d4572b" : FARBEN[i % FARBEN.length], transparent: Boolean(netz.loch), opacity: netz.loch ? 0.35 : 1, roughness: 0.6, metalness: 0.05, clippingPlanes: [s.ebene] }));
       mesh.userData.teil = i;
       // Schnittfläche: im aufgeschnittenen Körper sieht man die Rückseiten, die in Signalfarbe erscheinen
       const innen = new THREE.Mesh(flach, new THREE.MeshBasicMaterial({ color: 0xd4572b, side: THREE.BackSide, clippingPlanes: [s.ebene] }));
       const kanten = new THREE.LineSegments(new THREE.EdgesGeometry(flach, 28), new THREE.LineBasicMaterial({ color: 0x1b2a3f, clippingPlanes: [s.ebene] }));
       const teilGruppe = new THREE.Group();
       teilGruppe.userData.teil = i;
+      teilGruppe.userData.schluessel = netz.schluessel || netz.teil;
       teilGruppe.add(mesh, innen, kanten);
+      if (drehRef.current?.aktiv) {
+        for (const k of netz.kanten || []) {
+          const geoKante = new THREE.BufferGeometry().setFromPoints(k.punkte.map((p) => new THREE.Vector3(...p)));
+          const linie = new THREE.Line(geoKante, new THREE.LineBasicMaterial({ color: "#19334f" }));
+          linie.userData.kante = { ...k, koerper: netz.schluessel || netz.teil };
+          teilGruppe.add(linie);
+        }
+      }
       teilGruppe.position.x = dx[i];
       s.gruppe.add(teilGruppe);
     });
@@ -202,6 +229,7 @@ export function Ansicht3D({
     s.messGruppe.clear();
     setMessPunkte([]);
     s.zeichnen();
+    netzCallback.current?.(netze);
   }, [netze, offen]);
 
   // Schnittebene setzen
@@ -260,12 +288,24 @@ export function Ansicht3D({
     };
     const hoch = (e: PointerEvent) => {
       const s = szene.current;
-      if (!s || !messModusRef.current || !start) return;
+      if (!s || (!messModusRef.current && !drehRef.current?.kanteWaehlen) || !start || gizmoRef.current?.controls.dragging) return;
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return; // gezogen = gedreht, nicht geklickt
       const rect = s.renderer.domElement.getBoundingClientRect();
       const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       const strahl = new THREE.Raycaster();
       strahl.setFromCamera(mausPos, s.camera);
+      if (drehRef.current?.kanteWaehlen) {
+        strahl.params.Line = { threshold: 1.5 };
+        const kanten = strahl.intersectObjects(s.gruppe.children.filter((o) => o.visible), true).filter((t) => t.object.userData.kante);
+        const hit = kanten[0];
+        if (hit) {
+          const k = hit.object.userData.kante as Kante3D;
+          const matrix = hit.object.parent!.matrix;
+          const drehen = (p: Vektor3): Vektor3 => new THREE.Vector3(...p).applyMatrix4(matrix).toArray() as Vektor3;
+          drehRef.current.onKante({ ...k, von: drehen(k.von), bis: drehen(k.bis), mitte: drehen(k.mitte), punkte: k.punkte.map(drehen) });
+        }
+        return;
+      }
       const treffer = strahl
         .intersectObjects(s.gruppe.children.filter((o) => o.visible), true)
         .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
@@ -299,7 +339,7 @@ export function Ansicht3D({
     setStatus("rechnet");
     const timer = window.setTimeout(async () => {
       try {
-        const antwort = await api<VorschauAntwort>("vorschau", { projekt, teil_ids: teilIds ?? [], freecad_pfad: freecadPfad ?? "", modus: modus ?? "", kanal: kanal.current, folge: nr }, controller.signal);
+        const antwort = await api<VorschauAntwort>("vorschau", { projekt, teil_ids: teilIds ?? [], freecad_pfad: freecadPfad ?? "", modus: modus ?? "", kanal: kanal.current, folge: nr, einzelformen, modellkoordinaten: Boolean(drehung?.aktiv) }, controller.signal);
         if (nr !== zaehler.current) return;
         const r = antwort.result;
         if (antwort.ok && r) {
@@ -356,6 +396,80 @@ export function Ansicht3D({
     s.zeichnen();
   }, [versteckt, netze, offen]);
 
+  // Die Eingaben verändern zunächst nur die Vorschau. Bestätigen schreibt dieselbe
+  // Rotation in die Projektgeometrie; FreeCAD baut sie beim nächsten Lauf exakt nach.
+  useEffect(() => {
+    const s = szene.current;
+    if (!s) return;
+    for (const obj of s.gruppe.children) {
+      const key = obj.userData.schluessel;
+      if (!key) continue;
+      if (drehung?.aktiv) {
+        obj.matrixAutoUpdate = false;
+        obj.matrix.copy(drehung.deltas[key] || new THREE.Matrix4());
+      } else {
+        obj.matrixAutoUpdate = true;
+        obj.updateMatrix();
+      }
+      obj.matrixWorldNeedsUpdate = true;
+    }
+    const g = gizmoRef.current;
+    if (g && drehung && !g.controls.dragging) {
+      g.anker.position.set(...drehung.punkt);
+      g.anker.quaternion.identity();
+      g.anker.updateMatrixWorld(true);
+      g.controls.enabled = drehung.gizmoAktiv;
+      g.controls.getHelper().visible = drehung.gizmoAktiv;
+    }
+    s.zeichnen();
+  }, [drehung, netze, offen]);
+
+  useEffect(() => {
+    const s = szene.current;
+    if (!s || !drehRef.current?.aktiv || !netze.length) return;
+    const anker = new THREE.Object3D();
+    anker.position.set(...drehRef.current.punkt);
+    anker.quaternion.identity();
+    s.gruppe.add(anker);
+    const controls = new TransformControls(s.camera, s.renderer.domElement);
+    controls.setMode("rotate");
+    controls.setSpace("local");
+    controls.setSize(0.85);
+    controls.attach(anker);
+    controls.enabled = drehRef.current.gizmoAktiv;
+    controls.getHelper().visible = drehRef.current.gizmoAktiv;
+    s.scene.add(controls.getHelper());
+    gizmoRef.current = { controls, anker };
+    const drag = (event: { value?: unknown }) => { s.controls.enabled = !event.value; };
+    const basis = new THREE.Quaternion();
+    const start = () => { basis.setFromEuler(new THREE.Euler(...(drehRef.current?.winkel || [0, 0, 0]).map((a) => a * Math.PI / 180) as Vektor3, "ZYX")); };
+    const ende = () => { anker.quaternion.identity(); s.zeichnen(); };
+    const aktualisieren = () => {
+      const e = new THREE.Euler().setFromQuaternion(anker.quaternion.clone().multiply(basis), "ZYX");
+      drehRef.current?.onWinkel([e.x, e.y, e.z].map((v) => v * 180 / Math.PI) as Vektor3);
+      s.zeichnen();
+    };
+    controls.addEventListener("dragging-changed", drag);
+    controls.addEventListener("objectChange", aktualisieren);
+    controls.addEventListener("mouseDown", start);
+    controls.addEventListener("mouseUp", ende);
+    controls.addEventListener("change", s.zeichnen);
+    s.zeichnen();
+    return () => {
+      s.controls.enabled = true;
+      controls.removeEventListener("dragging-changed", drag);
+      controls.removeEventListener("objectChange", aktualisieren);
+      controls.removeEventListener("mouseDown", start);
+      controls.removeEventListener("mouseUp", ende);
+      controls.removeEventListener("change", s.zeichnen);
+      controls.detach();
+      s.scene.remove(controls.getHelper());
+      rotationsGizmoFreigeben(controls);
+      s.gruppe.remove(anker);
+      gizmoRef.current = null;
+    };
+  }, [Boolean(drehung?.aktiv), netze, offen]);
+
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
@@ -367,6 +481,7 @@ export function Ansicht3D({
         {titel} <span className="leise" data-testid="ansicht3d-status">{status === "rechnet" ? "rechnet …" : status === "fertig" ? "aktuell" : status === "fehler" ? "nicht möglich" : ""}</span>
       </summary>
       {keinWebGL && <p className="hinweis">Diese Oberfläche kann kein WebGL darstellen. Die 3D-Ansicht ist nicht verfügbar.</p>}
+      {drehung?.aktiv && <p className="hinweis" data-testid="rotation-gizmo">{drehung.kanteWaehlen ? "Eine sichtbare Körperkante anklicken." : "An einem farbigen Rotationsring ziehen. X rot · Y grün · Z blau. Die Drehung ist bis zum Bestätigen eine Vorschau."}</p>}
       <div ref={host} className="buehne" style={{ width: "100%", minHeight: 380, opacity: status === "rechnet" ? 0.7 : 1 }} data-testid="ansicht3d-buehne" />
       <div className="knopfzeile">
         {(["iso", "vorne", "oben", "seite"] as Blick[]).map((b) => (

@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 0.7.0
+
+- Echte 3D-Rotation einzelner Körper und Mehrfachauswahlen, numerisch oder mit interaktivem Gizmo und Live-Vorschau.
+- Drehpunkte Mitte, Kante und Ursprung; bearbeitbare Drehschritte mit Bestätigen, Abbrechen, Zurücksetzen und Undo/Redo.
+- Native FreeCAD-Rotationen vor booleschen Operationen bzw. nach vorhandenen Features; persistente Projekt- und Duplikatdaten bei kompatiblem Dateiformat.
+- Vorlage für einen Handyhalter mit um 20° geneigter und mit der Grundplatte vereinigter Rückenlehne.
+- Neue Mathematik-, Geometrie-, STL-, Projekt- und Bedienungstests; Dokumentation unter `docs/ROTATION.md`.
+- Windows-Installer-Version auf 0.7.0 erhöht. FreeCAD 1.1.x muss separat installiert sein. Der Installer ist nicht code-signiert, Windows SmartScreen kann warnen. Ein Hardware-Test auf Marcels PC ist noch nicht ausgeführt. Physische Druckpassungen bleiben unbestätigt.
+
 ## 0.6.0
 
 - Lokale Wiederherstellungskopie und Schutz ungespeicherter Änderungen.

@@ -60,3 +60,5 @@ Offen, nach Nutzen sortiert:
 
 ## Zusammenarbeit
 Im selben Checkout schreibt nur ein Agent. Vor Arbeitsbeginn `git status` und `git pull --ff-only`. Der vollständige Anwendungsstand liegt auf `main`; Änderungen werden in einem eigenen Branch über einen Pull Request integriert. Kein Merge, Force-Push oder Löschen ohne ausdrückliche Zustimmung des Nutzers.
+
+3D-Rotation (0.7.0): `sidecar/rotation3d.py`, `ui/src/rotation3d.ts`, `rotation-editor.tsx`, `koerper-rotation.tsx`. Optionale Listen `rotationen3d` an Teil/Form und Projektfeld `koerperrotationen`. Formrotation vor CSG, Teilrotation nach Features; explizite gemeinsame Drehpunkte. Vorschau kann Einzelformen in Modellkoordinaten liefern. `tests.test_rotation3d` benötigt für die geometrische Abnahme FreeCAD 1.1.x; `tests/e2e/rotation.spec.ts` prüft auch echten Gizmo-Drag. Details: `docs/ROTATION.md`.

@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api, dateiUrl, gesundheit, jobStatus, leereSchublade, Schublade } from "./api";
 import { useSicherung } from "./sicherung";
 import { Druckprofile } from "./druckprofile";
-import { Ansicht3D } from "./ansicht3d";
+import { KoerperRotation, type KoerperDrehungen } from "./koerper-rotation";
 import { Editor } from "./editor";
 import { ErsatzArt, Ersatzteil, ErsatzteilAnsicht } from "./ersatzteile";
 import { KabelArt, Kabelteil, KabelAnsicht, profilKopieren } from "./kabel";
@@ -102,13 +102,34 @@ export function App() {
   const [wunschZusatz, setWunschZusatz] = useState<Record<string, { seite: string; gruppe: string }>>({});
   const [restFuellen, setRestFuellen] = useState(true);
   const [fuellstil, setFuellstil] = useState("einheitlich");
+  const [koerperDrehungen, setKoerperDrehungen] = useState<KoerperDrehungen>({});
+  const [drehVerlauf, setDrehVerlauf] = useState<{ vor: KoerperDrehungen[]; nach: KoerperDrehungen[] }>({ vor: [], nach: [] });
+  // Eigene Teile haben genau eine Rotationsquelle, auch in der Gesamtansicht.
+  // Dadurch übernehmen Zeichenblatt, Vorlagen und Duplikate diese Drehungen direkt.
+  const alleKoerperDrehungen: KoerperDrehungen = { ...koerperDrehungen, ...Object.fromEntries(eigene.map((t) => [t.id, t.rotationen3d || []])) };
+  function koerperDrehungenSetzen(neu: KoerperDrehungen) {
+    setEigene((alt) => alt.map((t) => ({ ...t, rotationen3d: neu[t.id] || [] })));
+    setKoerperDrehungen(Object.fromEntries(Object.entries(neu).filter(([id]) => !eigene.some((t) => t.id === id))));
+  }
+  function dreheKoerper(neu: KoerperDrehungen) {
+    setDrehVerlauf((h) => ({ vor: [...h.vor, alleKoerperDrehungen].slice(-100), nach: [] }));
+    koerperDrehungenSetzen(neu);
+  }
+  function drehUndo() {
+    const vor = drehVerlauf.vor.at(-1); if (!vor) return;
+    setDrehVerlauf({ vor: drehVerlauf.vor.slice(0, -1), nach: [...drehVerlauf.nach, alleKoerperDrehungen] }); koerperDrehungenSetzen(vor);
+  }
+  function drehRedo() {
+    const nach = drehVerlauf.nach.at(-1); if (!nach) return;
+    setDrehVerlauf({ vor: [...drehVerlauf.vor, alleKoerperDrehungen], nach: drehVerlauf.nach.slice(0, -1) }); koerperDrehungenSetzen(nach);
+  }
   const [plan, setPlan] = useState<Plan | null>(null);
   // Antworten von „plane“ können außer der Reihe eintreffen: nur die jüngste Anfrage darf den Plan setzen
   const planNr = useRef(0);
   const projektBegonnen = useRef(false);
   async function planAbrufen(projektDaten: Record<string, unknown>) {
     const nr = ++planNr.current;
-    const antwort = await api<Plan>("plane", { projekt: projektDaten });
+    const antwort = await api<Plan>("plane", { projekt: { ...projektDaten, koerperrotationen: projektDaten.koerperrotationen ?? koerperDrehungen } });
     return { antwort, aktuell: nr === planNr.current };
   }
   const [dienst, setDienst] = useState<boolean | null>(null);
@@ -124,8 +145,8 @@ export function App() {
   const [abbruch, setAbbruch] = useState(false);
 
   const projekt = useMemo(
-    () => anProjekt(name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse),
-    [name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse],
+    () => ({ ...anProjekt(name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse), koerperrotationen: koerperDrehungen }),
+    [name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse, koerperDrehungen],
   );
 
   const sicherung = useSicherung(projekt, speicherpfad, ansicht !== "start" && ansicht !== "einstellungen");
@@ -282,7 +303,13 @@ export function App() {
     const geladenName = String(roh.name || "Schublade");
     const geladenSchublade = leereSchublade(roh.schublade as Partial<Schublade>);
     const geladenBoxen = ((roh.boxen as Array<Record<string, unknown>>) || []).map(boxVonServer);
-    const geladeneEigene = ((roh.eigene as Array<Record<string, unknown>>) || []).map((t) => bedingungenAnwenden(teilVonServer(t)));
+    const geladenDrehungen = { ...((roh.koerperrotationen as KoerperDrehungen) || {}) };
+    const geladeneEigene = ((roh.eigene as Array<Record<string, unknown>>) || []).map((t) => {
+      const teil = bedingungenAnwenden(teilVonServer(t));
+      const extra = geladenDrehungen[teil.id] || [];
+      delete geladenDrehungen[teil.id];
+      return { ...teil, rotationen3d: [...(teil.rotationen3d || []), ...extra.map((r) => ({ ...r, id: `gesamt-${r.id}` }))] };
+    });
     const geladenNurEigene = Boolean(roh.nur_eigene);
     const geladeneErsatz = ((roh.ersatzteile as Ersatzteil[]) || []).map((e) => ({ ...e, parameter: { ...(e.parameter || {}) } }));
     const geladenNurErsatz = Boolean(roh.nur_ersatz);
@@ -290,7 +317,8 @@ export function App() {
     const geladenNurKabel = Boolean(roh.nur_kabel);
     const geladenesGehaeuse = (roh.gehaeuse as GehaeuseDaten) || { oeffnungen: [] };
     const geladenNurGehaeuse = Boolean(roh.nur_gehaeuse);
-    const normalisiert = anProjekt(geladenName, geladenSchublade, geladenBoxen, geladeneEigene, geladenNurEigene, geladeneErsatz, geladenNurErsatz, geladenesKabel, geladenNurKabel, geladenesGehaeuse, geladenNurGehaeuse);
+    const normalisiert = { ...anProjekt(geladenName, geladenSchublade, geladenBoxen, geladeneEigene, geladenNurEigene, geladeneErsatz, geladenNurErsatz, geladenesKabel, geladenNurKabel, geladenesGehaeuse, geladenNurGehaeuse), koerperrotationen: geladenDrehungen };
+    setKoerperDrehungen(geladenDrehungen); setDrehVerlauf({ vor: [], nach: [] });
 
     projektBegonnen.current = true;
     setName(geladenName);
@@ -515,6 +543,7 @@ export function App() {
           onNeu={() => {
             if (!sicherung.wechseln()) return;
             projektBegonnen.current = true;
+            setKoerperDrehungen({}); setDrehVerlauf({ vor: [], nach: [] });
             setName("Schublade");
             setSchublade(leereSchublade({
               spiel_mm: Number(einstellungen.schubladenspiel_mm ?? 1),
@@ -539,6 +568,7 @@ export function App() {
           onBereich={async (id) => {
             if (!sicherung.wechseln()) return;
             projektBegonnen.current = true;
+            setKoerperDrehungen({}); setDrehVerlauf({ vor: [], nach: [] });
             if (id === "schublade") {
               setNurEigene(false);
               setNurErsatz(false);
@@ -647,7 +677,7 @@ export function App() {
           onSpeicherpfad={setSpeicherpfad}
           onSpeichern={speichern}
         />
-        <div className="ansicht3d-rahmen"><Ansicht3D projekt={projekt} modus="ersatz" freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Ansicht des Ersatzteils" /></div>
+        <div className="ansicht3d-rahmen"><KoerperRotation rotationen={alleKoerperDrehungen} onChange={dreheKoerper} onUndo={drehUndo} onRedo={drehRedo} kannUndo={drehVerlauf.vor.length > 0} kannRedo={drehVerlauf.nach.length > 0} projekt={projekt} modus="ersatz" freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Ansicht des Ersatzteils" /></div>
         </>
       )}
       {ansicht === "kabel" && (
@@ -689,7 +719,7 @@ export function App() {
           onSpeicherpfad={setSpeicherpfad}
           onSpeichern={speichern}
         />
-        <div className="ansicht3d-rahmen"><Ansicht3D projekt={projekt} modus="kabel" freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Ansicht des Kabelteils" /></div>
+        <div className="ansicht3d-rahmen"><KoerperRotation rotationen={alleKoerperDrehungen} onChange={dreheKoerper} onUndo={drehUndo} onRedo={drehRedo} kannUndo={drehVerlauf.vor.length > 0} kannRedo={drehVerlauf.nach.length > 0} projekt={projekt} modus="kabel" freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Ansicht des Kabelteils" /></div>
         </>
       )}
       {ansicht === "gehaeuse" && (
@@ -729,7 +759,7 @@ export function App() {
           onSpeicherpfad={setSpeicherpfad}
           onSpeichern={speichern}
         />
-        <div className="ansicht3d-rahmen"><Ansicht3D projekt={projekt} modus="gehaeuse" freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Ansicht von Gehäuse und Deckel" /></div>
+        <div className="ansicht3d-rahmen"><KoerperRotation rotationen={alleKoerperDrehungen} onChange={dreheKoerper} onUndo={drehUndo} onRedo={drehRedo} kannUndo={drehVerlauf.vor.length > 0} kannRedo={drehVerlauf.nach.length > 0} projekt={projekt} modus="gehaeuse" freecadPfad={String(einstellungen.freecad_pfad || "")} titel="3D-Ansicht von Gehäuse und Deckel" /></div>
         </>
       )}
       {ansicht === "einstellungen" && (
@@ -952,7 +982,7 @@ export function App() {
                 {rechnet ? "Berechnet …" : "Alle Teile berechnen"}
               </button>
               {jobText && rechnet && <p data-testid="fortschritt">{jobText}</p>}
-              {!nurEigene && <Ansicht3D projekt={projekt} freecadPfad={String(einstellungen.freecad_pfad || "")} titel="Echte 3D-Geometrie aller Schubladenteile" />}
+              {!nurEigene && <KoerperRotation rotationen={alleKoerperDrehungen} onChange={dreheKoerper} onUndo={drehUndo} onRedo={drehRedo} kannUndo={drehVerlauf.vor.length > 0} kannRedo={drehVerlauf.nach.length > 0} projekt={projekt} freecadPfad={String(einstellungen.freecad_pfad || "")} titel="Echte 3D-Geometrie aller Schubladenteile" />}
               {ergebnis && <ErgebnisAnsicht ergebnis={ergebnis} schublade={schublade} boxen={boxen} plan={nurEigene ? null : plan} />}
               <div className="speichern">
                 <label>

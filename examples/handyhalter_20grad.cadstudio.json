@@ -1,0 +1,107 @@
+{
+  "format": "cadstudio.projekt",
+  "version": 1,
+  "name": "Handyhalter – Rückenlehne 20°",
+  "schublade": {
+    "innenbreite_mm": 480.0,
+    "innentiefe_mm": 420.0,
+    "nutzhoehe_mm": 80.0,
+    "spiel_mm": 1.0,
+    "rand_links_mm": 0.0,
+    "rand_rechts_mm": 0.0,
+    "rand_vorne_mm": 0.0,
+    "rand_hinten_mm": 0.0,
+    "verbinder_spiel_mm": 0.2,
+    "wandstaerke_mm": 1.2,
+    "boden_platte_mm": 0.8,
+    "material": "PLA",
+    "bauraum_mm": [
+      256.0,
+      256.0,
+      256.0
+    ]
+  },
+  "boxen": [],
+  "eigene": [
+    {
+      "id": "E1",
+      "name": "Handyhalter 20°",
+      "hoehe_mm": 90,
+      "boden_mm": 0.0,
+      "anzahl": 1,
+      "formen": [
+        {
+          "typ": "rechteck",
+          "x": 0,
+          "y": 0,
+          "b": 70,
+          "t": 60,
+          "z_mm": 0,
+          "h_mm": 6,
+          "loch": false
+        },
+        {
+          "typ": "rechteck",
+          "x": 0,
+          "y": 45,
+          "b": 70,
+          "t": 6,
+          "z_mm": 4,
+          "h_mm": 90,
+          "loch": false,
+          "rotationen3d": [
+            {
+              "id": "lehne-20",
+              "winkel": [
+                20,
+                0,
+                0
+              ],
+              "punkt": [
+                35,
+                45,
+                4
+              ],
+              "drehpunkt": "kante",
+              "kante": {
+                "von": [
+                  0,
+                  45,
+                  4
+                ],
+                "bis": [
+                  70,
+                  45,
+                  4
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "notiz": "",
+      "platziert": false,
+      "x_mm": 0.0,
+      "y_mm": 0.0,
+      "drehung": 0,
+      "kante_oben_art": "keine",
+      "kante_oben_mm": 0.0,
+      "kante_unten_mm": 0.0,
+      "seitenloecher": [],
+      "profil": [],
+      "dreh_x_mm": 0.0,
+      "dreh_y_mm": 0.0,
+      "rotationen3d": [],
+      "bedingungen": []
+    }
+  ],
+  "nur_eigene": true,
+  "ersatzteile": [],
+  "nur_ersatz": false,
+  "kabel": [],
+  "nur_kabel": false,
+  "gehaeuse": {},
+  "nur_gehaeuse": false,
+  "koerperrotationen": {},
+  "notiz": ""
+}

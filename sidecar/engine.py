@@ -189,6 +189,9 @@ class FreeCADSession:
                 self.proc.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                self.proc.wait(timeout=10)
+        if self.proc and self.proc.stdout:
+            self.proc.stdout.close()
         if self.portfile and self.portfile.exists():
             try:
                 self.portfile.unlink()
@@ -509,7 +512,7 @@ def _vorschau_schliessen_ohne_sperre() -> None:
             pass
 
 
-def vorschau_bauen(projekt_dict: dict, teil_ids: list[str] | None = None, freecad_pfad: str | None = None, modus: str | None = None, kanal: str = "", folge: int = 0) -> dict:
+def vorschau_bauen(projekt_dict: dict, teil_ids: list[str] | None = None, freecad_pfad: str | None = None, modus: str | None = None, kanal: str = "", folge: int = 0, einzelformen: bool = False, modellkoordinaten: bool = False) -> dict:
     """Dreiecksnetze der Teile für die 3D-Ansicht. Prüft zuerst wie der Export; ohne FreeCAD gibt es eine Meldung."""
     if kanal:
         with _VORSCHAU_ANFRAGEN_SPERRE:
@@ -530,6 +533,11 @@ def vorschau_bauen(projekt_dict: dict, teil_ids: list[str] | None = None, freeca
     if not auftrag.get("ok"):
         return {"ok": False, "fehler": auftrag.get("fehler") or ["Ungültige Eingabe."], "netze": [], "hinweise": []}
     teile = auftrag["teile"]
+    if einzelformen or modellkoordinaten:
+        for t in teile:
+            t["params"]["_Modellkoordinaten"] = True
+            if t["rolle"] == "eigen":
+                t["params"]["_Einzelformen"] = bool(einzelformen)
     if not teile:
         return {"ok": False, "fehler": ["Es gibt nichts zu zeigen."], "netze": [], "hinweise": []}
     freecad_pfad = freecad_pfad or settings_laden().get("freecad_pfad") or None

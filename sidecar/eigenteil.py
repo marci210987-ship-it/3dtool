@@ -46,6 +46,7 @@ class Eigenteil:
     dreh_x_mm: float = 0.0
     dreh_y_mm: float = 0.0
 
+    rotationen3d: list = field(default_factory=list)
     bedingungen: list = field(default_factory=list)
 
     @staticmethod
@@ -76,6 +77,7 @@ def eigen_params(teil: "Eigenteil") -> dict:
         "Profil": teil.profil,
         "DrehX": float(teil.dreh_x_mm),
         "DrehY": float(teil.dreh_y_mm),
+        "Rotationen3D": teil.rotationen3d,
     }
 
 
@@ -97,8 +99,13 @@ def form_oberkante(form: dict, teil_hoehe: float) -> float:
     return z + h + max(0.0, keil)
 
 
-def eigenteil_hoehe(teil: "Eigenteil") -> float:
+def eigenteil_hoehe(teil: "Eigenteil", modell: bool = True) -> float:
     """Gesamthöhe: höchste Oberkante aller Formen, die Material hinzufügen."""
+    if modell and (teil.rotationen3d or any(f.get("rotationen3d") for f in teil.formen)):
+        from sidecar.rotation3d import teil_bbox
+        b = teil_bbox(teil)
+        if b:
+            return b[5] - b[2]
     hoechste = 0.0
     for form in teil.formen:
         if form.get("loch"):
@@ -382,6 +389,8 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
     """Liefert deutsche Fehlertexte. Leere Liste = in Ordnung."""
     fehler: list[str] = []
     name = teil.name or teil.id
+    from sidecar.rotation3d import pruefe
+    fehler.extend(pruefe(teil.rotationen3d))
     try:
         hoehe = float(teil.hoehe_mm)
         boden = float(teil.boden_mm)
@@ -405,7 +414,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
         fehler.append("%s: Kantenmaße dürfen nicht negativ sein." % name)
     if teil.kante_oben_art == "keine" and oben > 0:
         fehler.append("%s: Für die obere Kante ist keine Art gewählt." % name)
-    gesamt = eigenteil_hoehe(teil)
+    gesamt = eigenteil_hoehe(teil, modell=False)
     if oben + unten > gesamt / 2.0 + 1e-9 and (oben > 0 or unten > 0):
         fehler.append("%s: Obere und untere Kante zusammen dürfen höchstens die halbe Höhe (%.1f mm) betragen." % (name, gesamt / 2.0))
     if len(teil.formen) > MAX_FORMEN:
@@ -416,6 +425,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
     for index, form in enumerate(teil.formen, 1):
         marke = "%s, Form %d" % (name, index)
         try:
+            fehler.extend(pruefe(form.get("rotationen3d") or []))
             typ = form.get("typ")
             if typ not in TYPEN:
                 fehler.append("%s: unbekannte Art „%s“." % (marke, typ))
@@ -495,7 +505,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
         fehler.append("%s: Es gibt nur Löcher, aber keine Form, die Material hinzufügt." % name)
     if not fehler:
         fehler.extend(_seitenloecher_pruefen(teil, name, (x0, y0, x1, y1), gesamt))
-    if additiv and not fehler:
+    if additiv and not fehler and not (teil.rotationen3d or any(f.get("rotationen3d") for f in teil.formen)):
         if (x1 - x0) > bauraum_mm[0] + 1e-6 or (y1 - y0) > bauraum_mm[1] + 1e-6:
             fehler.append(
                 "%s: %.1f × %.1f mm passt nicht in den Druck-Bauraum %.0f × %.0f mm."
@@ -506,6 +516,10 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
 
 def eigenteil_sollgroesse(teil: Eigenteil) -> list[float] | None:
     """Außenmaß (Breite, Tiefe, Höhe) aus den hinzufügenden Formen."""
+    if teil.rotationen3d or any(f.get("rotationen3d") for f in teil.formen):
+        from sidecar.rotation3d import teil_bbox
+        b = teil_bbox(teil)
+        return [round(b[i + 3] - b[i], 3) for i in range(3)] if b else None
     x0 = y0 = math.inf
     x1 = y1 = -math.inf
     for form in teil.formen:
