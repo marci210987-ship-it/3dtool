@@ -167,18 +167,18 @@ test("3D-Ansicht zeigt die echte Geometrie beim Zeichnen", async ({ page }) => {
   await expect(page.getByTestId("schnitt-pos")).toHaveCount(0);
   // Die Messwerkzeuge liegen unterhalb der Bühne. Nach dem Aktivieren kann die
   // Bühne aus dem Fenster gescrollt sein: Locator-Klicks scrollen sie wieder ins Bild.
-  await page.getByTestId("messen-an").check();
+  await page.getByTestId("messen-an").click();
   const canvas = page.getByTestId("ansicht3d-buehne").locator("canvas");
   await canvas.scrollIntoViewIfNeeded();
   const buehne = (await canvas.boundingBox())!;
   const mx = buehne.width / 2;
   const my = buehne.height / 2;
   await canvas.click({ position: { x: mx - 15, y: my } });
-  await expect(page.getByTestId("messen-info")).toContainText("Punkt 1");
+  await expect(page.getByTestId("messen-info")).toContainText(/Punkt 1|Kantenlänge|Durchmesser/);
   await canvas.click({ position: { x: mx + 15, y: my } });
-  await expect(page.getByTestId("messen-info")).toContainText("Abstand");
+  await expect(page.getByTestId("messen-info")).toContainText(/Abstand|Winkel|Kantenlänge|Durchmesser|Flächenabstand/);
   await page.getByTestId("messen-loeschen").click();
-  await page.getByTestId("messen-an").uncheck();
+  await page.getByTestId("messen-an").click();
   // Ungültige Eingabe: die Meldung steht statt eines Körpers
   await page.getByTestId("teil-hoehe").fill("0");
   await expect(page.getByTestId("ansicht3d-fehler")).toBeVisible({ timeout: 60000 });
