@@ -1666,7 +1666,7 @@ export function Zeichnen({
                       }}
                     >
                       <span className="baum-icon">{formSymbol(f)}</span>
-                      <span className="baum-text">{nameVoll}{istGedreht3d(f) ? " ↻" : ""}</span>
+                      <span className="baum-text">{nameVoll}{istGedreht3d(f) && " ↻"}</span>
                       {f.gruppe_id ? " [G]" : ""}
                       {(teil.bedingungen ?? []).some((b) => b.ziel === f.fid) ? " 🔗" : ""}
                     </button>
