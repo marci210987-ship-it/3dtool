@@ -1,0 +1,407 @@
+{
+  "ausschnitte": [
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.05,
+      "fall": "innen",
+      "soll_mm3": 0.00012500000000000003,
+      "ist_mm3": 0.00012499999999793232
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.05,
+      "fall": "Teilüberlappung",
+      "soll_mm3": 2.5000000000000006e-06,
+      "ist_mm3": 2.4999999990171773e-06
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.05,
+      "fall": "Flächenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.05,
+      "fall": "Kantenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.05,
+      "fall": "Punktkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.05,
+      "fall": "getrennt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.051,
+      "fall": "innen",
+      "soll_mm3": 0.00013265099999999996,
+      "ist_mm3": 0.00013265099999859586
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.051,
+      "fall": "Teilüberlappung",
+      "soll_mm3": 2.6009999999999997e-06,
+      "ist_mm3": 2.600999997603992e-06
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.051,
+      "fall": "Flächenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.051,
+      "fall": "Kantenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.051,
+      "fall": "Punktkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 8,
+      "kante_mm": 0.051,
+      "fall": "getrennt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.05,
+      "fall": "innen",
+      "soll_mm3": 0.00012500000000000003,
+      "ist_mm3": 0.00012499997683335096
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.05,
+      "fall": "Teilüberlappung",
+      "soll_mm3": 2.5000000000000006e-06,
+      "ist_mm3": 2.4999899324029684e-06
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.05,
+      "fall": "Flächenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.05,
+      "fall": "Kantenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.05,
+      "fall": "Punktkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.05,
+      "fall": "getrennt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.051,
+      "fall": "innen",
+      "soll_mm3": 0.00013265099999999996,
+      "ist_mm3": 0.00013265096640679985
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.051,
+      "fall": "Teilüberlappung",
+      "soll_mm3": 2.6009999999999997e-06,
+      "ist_mm3": 2.6009802240878344e-06
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.051,
+      "fall": "Flächenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.051,
+      "fall": "Kantenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.051,
+      "fall": "Punktkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 100000,
+      "kante_mm": 0.051,
+      "fall": "getrennt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.05,
+      "fall": "innen",
+      "soll_mm3": 0.00012500000000000003,
+      "ist_mm3": 0.00012500211596488953
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.05,
+      "fall": "Teilüberlappung",
+      "soll_mm3": 2.5000000000000006e-06,
+      "ist_mm3": 2.4959444999694824e-06
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.05,
+      "fall": "Flächenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.05,
+      "fall": "Kantenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.05,
+      "fall": "Punktkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.05,
+      "fall": "getrennt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.051,
+      "fall": "innen",
+      "soll_mm3": 0.00013265099999999996,
+      "ist_mm3": 0.00013265013694763184
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.051,
+      "fall": "Teilüberlappung",
+      "soll_mm3": 2.6009999999999997e-06,
+      "ist_mm3": 2.596527338027954e-06
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.051,
+      "fall": "Flächenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.051,
+      "fall": "Kantenkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.051,
+      "fall": "Punktkontakt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    },
+    {
+      "grundkoerper_mm3": 15625000,
+      "kante_mm": 0.051,
+      "fall": "getrennt",
+      "soll_mm3": 0.0,
+      "ist_mm3": 0.0
+    }
+  ],
+  "grenzwerte": [
+    {
+      "form": "Zylinder",
+      "mass_mm": 0.049,
+      "fehler": [
+        "Zylinder, Form 1: Kreis ist kleiner als 0,05 mm."
+      ]
+    },
+    {
+      "form": "Kugel",
+      "mass_mm": 0.049,
+      "fehler": [
+        "Kugel, Form 1: Kugel ist kleiner als 0,05 mm."
+      ]
+    },
+    {
+      "form": "Kegel unten",
+      "mass_mm": 0.049,
+      "fehler": [
+        "Kegel unten, Form 1: Kegel ist kleiner als 0,05 mm."
+      ]
+    },
+    {
+      "form": "Kegel oben",
+      "mass_mm": 0.049,
+      "fehler": [],
+      "native_mm": 0.049000000000001265
+    },
+    {
+      "form": "Ellipse X",
+      "mass_mm": 0.049,
+      "fehler": [
+        "Ellipse X, Form 1: Ellipse ist kleiner als 0,05 mm."
+      ]
+    },
+    {
+      "form": "Ellipse Y",
+      "mass_mm": 0.049,
+      "fehler": [
+        "Ellipse Y, Form 1: Ellipse ist kleiner als 0,05 mm."
+      ]
+    },
+    {
+      "form": "Bohrung",
+      "mass_mm": 0.049,
+      "fehler": [
+        "Bohrung, Form 2: Kreis ist kleiner als 0,05 mm."
+      ]
+    },
+    {
+      "form": "Flächenkontur",
+      "mass_mm": 0.049,
+      "fehler": [
+        "Kontur: Rechteckbreite und -höhe müssen mindestens 0,05 mm sein."
+      ]
+    },
+    {
+      "form": "Zylinder",
+      "mass_mm": 0.05,
+      "fehler": [],
+      "native_mm": 0.05000000000000071
+    },
+    {
+      "form": "Kugel",
+      "mass_mm": 0.05,
+      "fehler": [],
+      "native_mm": 0.05000000000000071
+    },
+    {
+      "form": "Kegel unten",
+      "mass_mm": 0.05,
+      "fehler": [],
+      "native_mm": 0.05000000000000071
+    },
+    {
+      "form": "Kegel oben",
+      "mass_mm": 0.05,
+      "fehler": [],
+      "native_mm": 0.04999999999999982
+    },
+    {
+      "form": "Ellipse X",
+      "mass_mm": 0.05,
+      "fehler": [],
+      "native_mm": 0.05000000000000071
+    },
+    {
+      "form": "Ellipse Y",
+      "mass_mm": 0.05,
+      "fehler": [],
+      "native_mm": 0.05000000000000071
+    },
+    {
+      "form": "Bohrung",
+      "mass_mm": 0.05,
+      "fehler": [],
+      "native_mm": 0.05000000000000071
+    },
+    {
+      "form": "Flächenkontur",
+      "mass_mm": 0.05,
+      "fehler": []
+    },
+    {
+      "form": "Zylinder",
+      "mass_mm": 0.051,
+      "fehler": [],
+      "native_mm": 0.051000000000000156
+    },
+    {
+      "form": "Kugel",
+      "mass_mm": 0.051,
+      "fehler": [],
+      "native_mm": 0.051000000000000156
+    },
+    {
+      "form": "Kegel unten",
+      "mass_mm": 0.051,
+      "fehler": [],
+      "native_mm": 0.051000000000000156
+    },
+    {
+      "form": "Kegel oben",
+      "mass_mm": 0.051,
+      "fehler": [],
+      "native_mm": 0.051000000000000156
+    },
+    {
+      "form": "Ellipse X",
+      "mass_mm": 0.051,
+      "fehler": [],
+      "native_mm": 0.051000000000000156
+    },
+    {
+      "form": "Ellipse Y",
+      "mass_mm": 0.051,
+      "fehler": [],
+      "native_mm": 0.051000000000000156
+    },
+    {
+      "form": "Bohrung",
+      "mass_mm": 0.051,
+      "fehler": [],
+      "native_mm": 0.051000000000000156
+    },
+    {
+      "form": "Flächenkontur",
+      "mass_mm": 0.051,
+      "fehler": []
+    }
+  ]
+}
