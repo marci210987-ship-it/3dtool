@@ -383,8 +383,7 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
     }
     teile_ausgabe = []
     fehler = []
-    if not gebaut.get("ok"):
-        fehler.append("Mindestens ein Körper wurde nicht gültig erzeugt.")
+    allgemein_fehler = not gebaut.get("ok")
     for teil in gebaut.get("teile") or []:
         if abbrechen is not None and abbrechen.is_set():
             raise RuntimeError("Export abgebrochen.")
@@ -425,6 +424,9 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
             fehler.append("%s hat die Exportprüfung nicht bestanden." % teil.get("id"))
         teile_ausgabe.append(teil)
 
+    if allgemein_fehler:
+        # Die konkrete Ursache (z. B. „Form 2: Der Ausschnitt berührt den Körper nicht“) steht zuerst
+        fehler.append("Mindestens ein Körper wurde nicht gültig erzeugt.")
     ok = not fehler and all(t.get("ok") for t in teile_ausgabe)
     stueck = []
     for teil in teile_ausgabe:

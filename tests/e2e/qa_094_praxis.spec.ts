@@ -323,6 +323,8 @@ test("QA-002 · gewöhnlicher Ausschnitt ohne Kontakt wird gemeldet und blockier
   await page.getByTestId("weiter-export").click();
   await page.getByTestId("erzeugen").click();
   await expect(page.getByTestId("export-fehler")).toContainText("berührt den Körper nicht", { timeout: 90000 });
+  // Sichtbare Kurzmeldung (nicht nur in den technischen Details)
+  await expect(page.getByTestId("export-fehler").locator("p").first()).toContainText("berührt den Körper nicht");
   await expect(page.getByTestId("export-erfolg")).toHaveCount(0);
 });
 

@@ -147,6 +147,8 @@ class AusschnittOhneKontaktFreeCAD(unittest.TestCase):
             self.assertFalse(res["ok"], modus)
             self.assertIn(self.MELDUNG, _text(res))
             self.assertIn("Form 2", _text(res))
+            # Die verständliche Ursache steht an erster Stelle, nicht die allgemeine Sammelmeldung
+            self.assertIn(self.MELDUNG, res["fehler"][0])
 
     def test_nur_tangentialer_kontakt_zaehlt_nicht(self):
         # Quader rechts bündig an der Seitenfläche (x = 40): berührt nur, trägt kein Material ab
