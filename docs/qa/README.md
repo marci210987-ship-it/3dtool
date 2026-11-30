@@ -43,6 +43,7 @@ Mit `CADSTUDIO_QA_OUTPUT` schreibt der Praxistest Screenshots, unveränderte UI-
 | TypeScript und Produktionsbuild, lokal | Beide bestanden. |
 | Python und native Geometrie, lokal | 233 reguläre und 14 native Tests mit FreeCAD 1.1.4 bestanden. |
 | Bestehendes Playwright, lokal | 82 von 82 bestanden, einschließlich Export, Persistenz, Text, Mehrfachauswahl und Meshbearbeitung. |
+| Neue UI-Prüfungen, lokal | Sechs Konstruktionen und zwei zusätzliche Randfallprüfungen erfolgreich. Zwei erwartete Regressionstestfehler belegen QA-001 und QA-002. |
 | Rotation unter paralleler Rechenlast | Je acht Wiederholungen von „Gizmo-Ring ziehen“ und „Geneigtes Bauteil“, 16 von 16 bestanden. Der gemeldete sporadische Fehler trat in dieser Stichprobe nicht auf. |
 | Windows auf Integrationsbasis | Tests und Installer in beiden Ereignisläufen erfolgreich. [Integration PR #11](https://github.com/marci210987-ship-it/3dtool/pull/11/checks) |
 | Windows auf Original-PR #12 | Push- und PR-Lauf, jeweils Tests und Installer erfolgreich. Die Windows-Workflow-Schritte umfassen EXE-/MSI-Installation, App-Start, Healthcheck, Portbelegung und Neustart, FreeCAD, Projekt und Export sowie Deinstallation. [Push](https://github.com/marci210987-ship-it/3dtool/actions/runs/46313437381) · [PR](https://github.com/marci210987-ship-it/3dtool/actions/runs/46313455723) |
@@ -79,11 +80,11 @@ Beide Befunde sind über `tests/e2e/qa_094_praxis.spec.ts` reproduzierbar. Die T
 | Belastung | Geprüfter Pfad und Grenze |
 |---|---|
 | Werkzeugwechsel und Escape | Bestehende Werkzeugwechsel-, Maßfeld-, Kanten- und Skizzentests sowie zweimal Escape nach Raumtransformation in D. |
-| Fehlmaße | Negative Schnellbreite in QA-001 und abgelehnter Verrundungsradius von 40 mm im vorhandenen E2E. Keine unabhängige systematische Grenzwertreihe für alle Maßfelder. |
+| Fehlmaße | Negative Schnellbreite in QA-001 und abgelehnter Verrundungsradius von 40 mm im vorhandenen E2E. Zusätzlich 0,1 × 0,2 × 0,3 mm und 250 × 240 × 200 mm als Schnellquader sowie Undo und Redo geprüft. Eine vollständige Grenzwertreihe für alle Maßfelder bleibt offen. |
 | Negative Koordinaten und überlappende Körper | D und E mit negativen Positionen; A und D mit überlappenden, zu einem Solid verbundenen Elementen. |
-| Leere Operationen | QA-002 für Ausschnitt ohne Materialkontakt. Vorhandenes Boolean-E2E prüft leere Schnittmenge mit Fehler, Vorschau und Abbruch. Vollständiges Wegschneiden eines Körpers, tiefe Verschachtelung und sehr kleine beziehungsweise sehr große Geometrie wurden nicht unabhängig durch die UI abgefahren. |
+| Leere Operationen | QA-002 für Ausschnitt ohne Materialkontakt. Vorhandenes Boolean-E2E prüft leere Schnittmenge mit Fehler, Vorschau und Abbruch. Ein deckungsgleicher Abzug über 3D-Boolean erzeugt die Fehlermeldung für ein leeres Ergebnis, lässt sich nicht bestätigen und hält beide Körper nach Abbruch im Baum. Tiefe Verschachtelung bleibt offen. [Leeres Boolean-Ergebnis](screenshots/G-leeres-boolean.png) |
 | Undo/Redo und schnelle Änderungen | Vorhandene Suites prüfen wiederholte Undo-/Redo-Übergänge, mehrere Formen, Asynchronität und Versionsschutz der Kantenvorschau. Kein getakteter Stress- oder vergleichender Leistungstest. |
-| Wiederöffnen und Zustand | B lädt das Browserfenster nach dem Speichern neu und öffnet das Projekt über „Zuletzt geöffnet“. Vorhandene Tests decken Persistenz und Wiederherstellung ab. Der Windows-Installerjob startet die installierte App erneut. Speichern bei aktivem unfertigem Skizzenentwurf wurde nicht unabhängig geprüft. |
+| Wiederöffnen und Zustand | B lädt das Browserfenster nach dem Speichern neu und öffnet das Projekt über „Zuletzt geöffnet“. Vorhandene Tests decken Persistenz und Wiederherstellung ab. Der Windows-Installerjob startet die installierte App erneut. Strg+S während eines laufenden Rechteckzugs hat die zwei bestätigten Formen gespeichert. Der unfertige Entwurf blieb aus der Projektdatei und ließ sich mit Escape verwerfen. |
 
 ## Praxisprojekte
 

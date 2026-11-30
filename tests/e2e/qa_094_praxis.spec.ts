@@ -318,3 +318,54 @@ test("QA-002 · gewöhnlicher Ausschnitt ohne Kontakt muss gemeldet werden", asy
   test.fail(ignoriert, "QA-002: abziehende Form außerhalb des Materials wird beim Export stillschweigend ignoriert");
   expect(ignoriert).toBe(false);
 });
+
+test("Randfälle: klein und groß, schnelle Maßänderung, Undo-Redo und offener Entwurf", async ({ page }) => {
+  await neu(page);
+  await quader(page, 0.1, 0.2, 0.3);
+  await quader(page, 250, 240, 200);
+  await expect(page.locator(".formliste li")).toHaveCount(2);
+  await expect(page.getByTestId("teil-mass")).toContainText("250 × 240 × 200 mm");
+  await page.getByTestId("workbench-speichern").scrollIntoViewIfNeeded();
+  for (let i = 0; i < 2; i++) {
+    await page.getByTestId("rueckgaengig").click();
+    await expect(page.locator(".formliste li")).toHaveCount(1);
+    await expect(page.getByTestId("teil-mass")).toContainText("0.1 × 0.2 × 0.3 mm");
+    await page.getByTestId("wiederholen").click();
+    await expect(page.locator(".formliste li")).toHaveCount(2);
+  }
+  await page.getByTestId("ansicht-modus-split").click();
+  await page.getByTestId("werkzeug-rechteck").click();
+  const start = await punkt(page, 55, 100);
+  const ende = await punkt(page, 83, 120);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(ende.x, ende.y);
+  const antwort = page.waitForResponse((r) => r.request().method() === "POST" &&
+    r.url().endsWith("/api") && r.request().postDataJSON().cmd === "save");
+  await page.keyboard.press("Control+s");
+  const ergebnis = await (await antwort).json() as { ok: boolean; pfad: string };
+  expect(ergebnis.ok).toBe(true);
+  const gesichert = JSON.parse(await fs.readFile(ergebnis.pfad, "utf8"));
+  expect(gesichert.eigene[0].formen).toHaveLength(2);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".formliste li")).toHaveCount(2);
+});
+
+test("Randfall: Abziehen desselben Volumens über 3D-Boolean", async ({ page }) => {
+  test.skip(!process.env.FREECADCMD, "Benötigt FreeCADCmd 1.1.x");
+  await neu(page);
+  await quader(page, 20, 20, 10);
+  await page.getByTestId("teil-neu").click();
+  await quader(page, 20, 20, 10);
+  const teilliste = page.locator(".teileliste > ul > li > .baum-zeile button").filter({ hasText: /Eigenes Teil/ });
+  await teilliste.nth(0).click();
+  await teilliste.nth(1).click({ modifiers: ["Control"] });
+  await page.getByTestId("bool-vorschau-abziehen").click();
+  const status = page.getByTestId("bool-vorschau-status");
+  await expect(status).toContainText(/leer|entfernt|kein|fehl|ungült|volumen/i, { timeout: 90000 });
+  await expect(page.getByTestId("bool-bestaetigen")).toBeDisabled();
+  await screenshot(page, "G-leeres-boolean");
+  await page.getByTestId("bool-abbrechen").click();
+  await expect(teilliste).toHaveCount(2);
+});
