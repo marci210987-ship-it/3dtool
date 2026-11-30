@@ -11,11 +11,12 @@ export const MASS_MAX_MM = 1000;
 
 /**
  * - `laenge`: echtes Maß, größer als 0 (mindestens MASS_MIN_MM) und höchstens MASS_MAX_MM.
+ * - `laengeOderNull`: 0 (z. B. Kegelspitze) oder ein gültiges Längenmaß; Werte zwischen 0 und der Mindestgröße sind ungültig.
  * - `nichtnegativ`: 0 ist erlaubt (z. B. Verrundung, Randabstand), negativ nicht.
  * - `faktor`: Skalierungsfaktor, größer als 0 und höchstens 1000.
  * - `frei`: jede endliche Zahl (Position, Drehwinkel).
  */
-export type MassArt = "laenge" | "nichtnegativ" | "faktor" | "frei";
+export type MassArt = "laenge" | "laengeOderNull" | "nichtnegativ" | "faktor" | "frei";
 
 export type MassErgebnis = { ok: true; wert: number } | { ok: false; meldung: string };
 
@@ -41,6 +42,11 @@ export function pruefeZahl(n: number, art: MassArt, name = "Das Maß"): MassErge
   if (art === "frei") return { ok: true, wert: n };
   if (n < 0) return { ok: false, meldung: `${name} darf nicht negativ sein.` };
   if (art === "nichtnegativ") return { ok: true, wert: n };
+  if (art === "laengeOderNull") {
+    if (n === 0) return { ok: true, wert: 0 };
+    if (n < MASS_MIN_MM) return { ok: false, meldung: `${name} muss 0 (Spitze) oder mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm betragen.` };
+    return pruefeZahl(n, "laenge", name);
+  }
   if (art === "faktor") {
     if (n === 0) return { ok: false, meldung: `${name} muss größer als 0 sein.` };
     if (n > 1000) return { ok: false, meldung: `${name} ist zu groß (höchstens 1000).` };
@@ -58,4 +64,20 @@ export function formNummernAusFehler(text: string | undefined): Set<number> {
   if (!text) return menge;
   for (const m of text.matchAll(/\bForm (\d+)\b/g)) menge.add(Number(m[1]));
   return menge;
+}
+
+/**
+ * Maßanzeige mit dynamischer Nachkommastellenzahl (B2-04): Normale Maße behalten `basisStellen` Nachkommastellen
+ * (wie bisher), Maße unter 1 mm zeigen so viele Stellen, dass drei gültige Ziffern sichtbar bleiben. So bleiben
+ * 0,05 und 0,051 mm unterscheidbar. `komma` wählt die deutsche Schreibweise.
+ */
+export function formatMm(n: number, basisStellen = 1, komma = false): string {
+  if (!Number.isFinite(n)) return "–";
+  const betrag = Math.abs(n);
+  let stellen = basisStellen;
+  if (betrag > 0 && betrag < 1) stellen = Math.min(6, Math.max(basisStellen, Math.ceil(-Math.log10(betrag)) + 2));
+  const faktor = 10 ** stellen;
+  const rund = Math.round(n * faktor) / faktor + 0;
+  const text = String(rund);
+  return komma ? text.replace(".", ",") : text;
 }

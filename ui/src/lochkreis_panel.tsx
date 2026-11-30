@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import { aussenBox, bereinigen, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bereinigen, bereinigenFein, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
 
 function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: number; name: string; form?: Form } {
   const gewaehlt = auswahl !== null ? teil.formen[auswahl] : undefined;
@@ -86,7 +86,7 @@ export function LochkreisPanel({
     if (basisFormen.length + nNum > 200) return setFehler("Zu viele Formen im Teil (höchstens 200).");
 
     const lkId = bearbeiteId || `lk-${crypto.randomUUID().slice(0, 8)}`;
-    const rLoch = bereinigen(bdNum / 2);
+    const rLoch = bereinigenFein(bdNum / 2);
     const rKreis = tdNum / 2;
     const formen: Form[] = [...basisFormen];
     for (let k = 0; k < nNum; k++) {

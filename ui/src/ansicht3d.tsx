@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MASS_MIN_MM } from "./masspruefung";
+import { formatMm, MASS_MIN_MM } from "./masspruefung";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -667,7 +667,7 @@ export function Ansicht3D({
   onPlanareFlaeche?: (ergebnis: PlanareFlaeche | { gebogen: true; meldung: string }) => void;
   onFlaecheEntwurf?: (neu: FlaechenEntwurf) => void;
   flaecheKamera?: { key: number; mitte: [number, number, number]; normal: [number, number, number]; oben: [number, number, number] } | null;
-  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }) => void;
+  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; volumenMm3?: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }) => void;
   stlBereich?: {
     teilId: string;
     box: { min: [number, number, number]; max: [number, number, number] };
@@ -3059,7 +3059,7 @@ export function Ansicht3D({
 
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
-    onStatusInfo?.({ status, volumenCm3: status === "fertig" ? Math.round(gesamt / 100) / 10 : 0, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
+    onStatusInfo?.({ status, volumenCm3: status === "fertig" ? Math.round(gesamt / 100) / 10 : 0, volumenMm3: status === "fertig" ? gesamt : 0, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
   }, [status, gesamt, fehler, fertigRevision, keinWebGL, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
@@ -3435,8 +3435,8 @@ export function Ansicht3D({
           )}
           {netze.length > 0 && status !== "fehler" && (
             <p className="leise" data-testid="ansicht3d-info">
-              {netze.map((n) => `${n.name}: ${Math.round((n.bbox_mm[3] - n.bbox_mm[0]) * 10) / 10} × ${Math.round((n.bbox_mm[4] - n.bbox_mm[1]) * 10) / 10} × ${Math.round((n.bbox_mm[5] - n.bbox_mm[2]) * 10) / 10} mm`).join(" · ")}
-              {" · "}Volumen {Math.round(gesamt / 100) / 10} cm³
+              {netze.map((n) => `${n.name}: ${formatMm(n.bbox_mm[3] - n.bbox_mm[0])} × ${formatMm(n.bbox_mm[4] - n.bbox_mm[1])} × ${formatMm(n.bbox_mm[5] - n.bbox_mm[2])} mm`).join(" · ")}
+              {" · "}Volumen {gesamt >= 1000 ? `${Math.round(gesamt / 100) / 10} cm³` : `${formatMm(gesamt, 1)} mm³`}
             </p>
           )}
           {netze.length > 1 && <fieldset><legend>Teile · {umfang}</legend>

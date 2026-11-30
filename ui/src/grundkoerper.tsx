@@ -55,7 +55,7 @@ export function GrundkoerperLeiste({
       dInnenW = pruefe(f, "dInnen", "Der Innendurchmesser", dInnen, "laenge");
       if (!f.d && !f.dInnen && dInnenW >= dW) f.dInnen = "Der Innendurchmesser muss kleiner als der Außendurchmesser sein.";
     } else if (art === "kegel") {
-      dInnenW = pruefe(f, "dInnen", "Der obere Durchmesser", dInnen, "nichtnegativ");
+      dInnenW = pruefe(f, "dInnen", "Der obere Durchmesser", dInnen, "laengeOderNull");
       if (!f.d && !f.dInnen && dW === 0 && dInnenW === 0) f.d = "Mindestens ein Durchmesser muss größer als 0 sein.";
     }
     let axW = 0;

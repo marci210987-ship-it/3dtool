@@ -5,6 +5,7 @@
  * Geraden und Ebenen aus einem CAD-Netz gelten als exakt; importierte STL-Netze als Näherung.
  */
 
+import { formatMm } from "./masspruefung";
 import { messen } from "./schnitt";
 
 export type V3 = [number, number, number];
@@ -158,8 +159,7 @@ function naechsteId(prefix: string): string {
 
 export function fmt(n: number): string {
   if (!Number.isFinite(n)) return "–";
-  const gerundet = Math.round(n * 100) / 100;
-  return String(gerundet);
+  return formatMm(n, 2);
 }
 
 function zahlMitGenau(n: number, genau: Genau): string {

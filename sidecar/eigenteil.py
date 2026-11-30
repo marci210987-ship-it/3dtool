@@ -652,6 +652,12 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
                 if r1 < 0 or r2 < 0 or max(r1, r2) * 2 < MIN_MASS_MM:
                     fehler.append("%s: Kegel ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))
                     continue
+                # Jeder Durchmesser ist entweder 0 (Spitze) oder mindestens die Mindestgröße (B2-01)
+                for seite_kegel, radius_kegel in (("unten", r1), ("oben", r2)):
+                    if 0 < radius_kegel * 2 < MIN_MASS_MM:
+                        fehler.append("%s: Der Durchmesser %s muss 0 (Spitze) oder mindestens %s mm sein." % (marke, seite_kegel, mm_text(MIN_MASS_MM)))
+                if any(0 < r * 2 < MIN_MASS_MM for r in (r1, r2)):
+                    continue
             elif typ == "ellipse":
                 if _zahl(form.get("rx"), "Halbachse x") * 2 < MIN_MASS_MM or _zahl(form.get("ry"), "Halbachse y") * 2 < MIN_MASS_MM:
                     fehler.append("%s: Ellipse ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))

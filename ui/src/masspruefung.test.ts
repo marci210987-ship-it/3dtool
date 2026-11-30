@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formNummernAusFehler, pruefeMass, zahlAusText } from "./masspruefung";
+import { formatMm, formNummernAusFehler, pruefeMass, zahlAusText } from "./masspruefung";
 
 describe("QA-001: zentrale Maßprüfung", () => {
   it("liest deutsche Dezimalkommas und lehnt Unsinn ab", () => {
@@ -59,5 +59,33 @@ describe("QA-001: zentrale Maßprüfung", () => {
       if (r.ok) expect(r.wert).toBeCloseTo(Number(text.replace(",", ".")), 12);
       else expect(r.meldung, text).toMatch(/zu klein \(mindestens 0,05 mm\)|zu groß/);
     }
+  });
+
+  it("laengeOderNull: Spitze (0) gültig, 0 < Ø < 0,05 ungültig, Ø 0,05 und 0,051 gültig", () => {
+    expect(pruefeMass("0", "laengeOderNull")).toEqual({ ok: true, wert: 0 });
+    expect(pruefeMass("0,049", "laengeOderNull").ok).toBe(false);
+    expect(pruefeMass("0,05", "laengeOderNull")).toEqual({ ok: true, wert: 0.05 });
+    expect(pruefeMass("0,051", "laengeOderNull")).toEqual({ ok: true, wert: 0.051 });
+    expect(pruefeMass("-1", "laengeOderNull").ok).toBe(false);
+    expect(pruefeMass("abc", "laengeOderNull").ok).toBe(false);
+    const meldung = pruefeMass("0,049", "laengeOderNull", "Der obere Durchmesser");
+    expect(!meldung.ok && meldung.meldung).toMatch(/0 \(Spitze\) oder mindestens 0,05 mm/);
+  });
+
+  it("formatMm: dynamische Nachkommastellen, 0,05 und 0,051 bleiben unterscheidbar", () => {
+    expect(formatMm(0.05)).toBe("0.05");
+    expect(formatMm(0.051)).toBe("0.051");
+    expect(formatMm(0.0505)).toBe("0.0505");
+    expect(formatMm(0.1)).toBe("0.1");
+    expect(formatMm(0.4)).toBe("0.4");
+    expect(formatMm(0.049, 1, true)).toBe("0,049");
+    // normale Maße bleiben übersichtlich wie bisher
+    expect(formatMm(60)).toBe("60");
+    expect(formatMm(42.5)).toBe("42.5");
+    expect(formatMm(12.34)).toBe("12.3");
+    expect(formatMm(12.34, 2)).toBe("12.34");
+    expect(formatMm(-0.0004)).toBe("-0.0004");
+    expect(formatMm(0)).toBe("0");
+    expect(formatMm(Number.NaN)).toBe("–");
   });
 });

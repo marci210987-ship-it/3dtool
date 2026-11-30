@@ -54,6 +54,8 @@ export function Zahlfeld({ label, wert, onChange, testid, art }: { label: string
           if (art) {
             const p = pruefeMass(roh, art, "Dieses Maß");
             if (!p.ok) return setMeldung(null);
+            // Beim Tippen von „0,051“ ist „0“ nur ein Zwischenstand: Die Null (z. B. Kegelspitze) gilt erst beim Verlassen des Feldes.
+            if (art === "laengeOderNull" && zahl === 0) return;
           }
           onChange(zahl);
         }}

@@ -1,0 +1,210 @@
+# -*- coding: utf-8 -*-
+"""Maßmatrix 0.9.4-beta.3: alle Grundkörper über die gesamte Verarbeitungskette.
+
+Läuft nativ in FreeCADCmd (`scripts/windows-freecad-tests.py`, Gruppe NATIVE_MODULES). Je Körper und Prüfmaß wird
+die Kette Eingabe → Prüfung → gespeicherte Projektdatei → Wiederöffnen → FreeCAD-Geometrie → STL/STEP/3MF/FCStd
+durchlaufen und die exportierte Geometrie UNABHÄNGIG vermessen (STEP und FCStd neu gelesen, STL und 3MF als Netz).
+
+Numerische Toleranzen (Begründung in `docs/qa/massaudit-0.9.4-beta.3.md`):
+- STEP/FCStd (exakte BRep): Länge 1e-6 mm, Volumen relativ 1e-6 (OpenCascade rechnet mit 1e-7 mm).
+- STL/3MF (Netz): Hüllmaß höchstens um die Tesselierungstoleranz (`_tess_toleranz`) kleiner als das exakte Maß,
+  Volumen höchstens um den Sehnenfehler kleiner (gekrümmt 3 %, ebene Körper 1e-6 relativ).
+"""
+
+from __future__ import annotations
+
+import math
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+try:
+    import FreeCAD  # noqa: F401
+    import Mesh
+    import Part
+
+    MIT_FREECAD = True
+except ImportError:  # normaler Python-Lauf: nur im nativen Lauf in FreeCADCmd ausführen
+    MIT_FREECAD = False
+
+from sidecar.eigenteil import MIN_MASS_MM, Eigenteil, eigenteil_pruefen
+from sidecar.layout import Projekt, auftrag_bauen, projekt_laden, projekt_speichern
+
+MASSE = [0.049, 0.05, 0.051, 0.1, 0.4, 1.0, 10.0, 100.0]
+TOL_LAENGE = 1e-6
+TOL_VOL_REL = 1e-6
+SEHNEN_REL = 0.03
+NS = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
+
+
+def _rechteck(x, y, b, t, h=None, z=0.0, loch=False):
+    form = {"typ": "rechteck", "x": x, "y": y, "b": b, "t": t, "loch": loch}
+    if h is not None:
+        form["h_mm"] = h
+        form["z_mm"] = z
+    return form
+
+
+def fall_liste(d):
+    """(Name, Formen, Teilhöhe, erwartete Hülle (x, y, z), erwartetes Volumen, gekrümmtes Volumen, kleinstes Maß)
+
+    „gekrümmtes Volumen“ ist das Volumen der gekrümmten Geometrie (Körper selbst oder Loch): Nur dort darf das Netz um den
+    Sehnenfehler abweichen (Körper: Netz kleiner, Loch: Netz größer)."""
+    r = d / 2.0
+    pi = math.pi
+    f = []
+    f.append(("Quader", [_rechteck(0, 0, d, d, d)], d, (d, d, d), d ** 3, 0.0, d))
+    f.append(("Zylinder", [{"typ": "kreis", "x": r, "y": r, "r": r, "h_mm": d, "loch": False}], d, (d, d, d), pi * r * r * d, pi * r * r * d, d))
+    f.append(("Kugel", [{"typ": "kugel", "x": r, "y": r, "r": r, "loch": False}], d, (d, d, d), 4.0 / 3.0 * pi * r ** 3, 4.0 / 3.0 * pi * r ** 3, d))
+    f.append(("Kegel mit Spitze oben", [{"typ": "kegel", "x": r, "y": r, "r": r, "r2": 0, "h_mm": d, "loch": False}], d, (d, d, d), pi * r * r * d / 3.0, pi * r * r * d / 3.0, d))
+    f.append(("Kegel mit Spitze unten", [{"typ": "kegel", "x": r, "y": r, "r": 0, "r2": r, "h_mm": d, "loch": False}], d, (d, d, d), pi * r * r * d / 3.0, pi * r * r * d / 3.0, d))
+    rg = d  # größerer Radius: Ø = 2 d (passt für d = 100 in den Bauraum)
+    f.append((
+        "Kegelstumpf (oberer Ø = Prüfmaß)",
+        [{"typ": "kegel", "x": rg, "y": rg, "r": rg, "r2": r, "h_mm": d, "loch": False}],
+        d, (2 * d, 2 * d, d), pi * d / 3.0 * (rg * rg + rg * r + r * r), pi * d / 3.0 * (rg * rg + rg * r + r * r), d,
+    ))
+    f.append((
+        "Kegelstumpf (unterer Ø = Prüfmaß)",
+        [{"typ": "kegel", "x": r, "y": r, "r": r, "r2": rg, "h_mm": d, "loch": False}],
+        d, (2 * d, 2 * d, d), pi * d / 3.0 * (rg * rg + rg * r + r * r), pi * d / 3.0 * (rg * rg + rg * r + r * r), d,
+    ))
+    f.append(("Ellipse (x = Prüfmaß)", [{"typ": "ellipse", "x": r, "y": d, "rx": r, "ry": d, "h_mm": d, "loch": False}], d, (d, 2 * d, d), pi * r * d * d, pi * r * d * d, d))
+    f.append(("Ellipse (y = Prüfmaß)", [{"typ": "ellipse", "x": d, "y": r, "rx": d, "ry": r, "h_mm": d, "loch": False}], d, (2 * d, d, d), pi * r * d * d, pi * r * d * d, d))
+    # Bohrung in einer großen Platte
+    pb = max(20.0, 1.5 * d)
+    ph = max(10.0, 2 * d)
+    f.append((
+        "Bohrung in großer Platte",
+        [_rechteck(0, 0, pb, pb, ph), {"typ": "kreis", "x": pb / 2, "y": pb / 2, "r": r, "loch": True}],
+        ph, (pb, pb, ph), pb * pb * ph - pi * r * r * ph, pi * r * r * ph, d,
+    ))
+    # kleines Detail auf großem Körper
+    f.append((
+        "Detail auf großem Körper",
+        [_rechteck(0, 0, 100, 100, 10), _rechteck(20, 20, d, d, d, z=10)],
+        10, (max(100, 20 + d), max(100, 20 + d), 10 + d), 1e5 + d ** 3, 0.0, d,
+    ))
+    # kleiner Ausschnitt in großem Körper
+    gh = 120.0
+    f.append((
+        "Kleiner Ausschnitt in großem Körper",
+        [_rechteck(0, 0, 150, 150, gh), _rechteck(20, 20, d, d, d, z=gh - d, loch=True)],
+        gh, (150, 150, gh), 150 * 150 * gh - d ** 3, 0.0, d,
+    ))
+    return f
+
+
+def _mesh_volumen_und_hoehe(punkte, dreiecke):
+    vol = 0.0
+    for a, b, c in dreiecke:
+        p, q, s = punkte[a], punkte[b], punkte[c]
+        vol += (
+            p[0] * (q[1] * s[2] - q[2] * s[1])
+            + q[0] * (s[1] * p[2] - s[2] * p[1])
+            + s[0] * (p[1] * q[2] - p[2] * q[1])
+        )
+    xs, ys, zs = zip(*punkte)
+    return abs(vol) / 6.0, (max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs))
+
+
+@unittest.skipUnless(MIT_FREECAD, "läuft nativ in FreeCADCmd")
+class MassMatrixNativ(unittest.TestCase):
+    def _kette(self, name, formen, hoehe, huelle, volumen, gekruemmt_vol, d):
+        from sidecar.fc_worker import _tess_toleranz, baue_teil
+
+        teil = Eigenteil(id="M1", name=name, hoehe_mm=hoehe, formen=formen)
+        fehler = eigenteil_pruefen(teil)
+        self.assertEqual(fehler, [], "%s %s: %s" % (name, d, fehler))
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            # gespeicherte Projektdatei und Wiederöffnen: Maße bleiben bit-identisch
+            pfad = tmp / "p.cadstudio.json"
+            projekt_speichern(Projekt(nur_eigene=True, eigene=[teil]), pfad)
+            geladen = projekt_laden(pfad)
+            self.assertEqual(geladen.eigene[0].formen, formen, "Projektdatei verändert Maße (%s %s)" % (name, d))
+            auftrag = auftrag_bauen(geladen)
+            self.assertTrue(auftrag.get("teile"), auftrag.get("fehler"))
+            ergebnis = baue_teil(auftrag["teile"][0], tmp)
+            self.assertTrue(ergebnis["ok"], "%s %s: %s" % (name, d, ergebnis.get("fehler")))
+            datei = ergebnis["dateien"][0]
+            for art in ("stl", "step", "fcstd"):
+                self.assertTrue(Path(datei[art]).is_file(), art)
+            threemf = next(tmp.glob("*.3mf"), None)
+            self.assertIsNotNone(threemf, "3MF fehlt")
+
+            # STEP: unabhängig neu gelesen, exakte BRep
+            shape = Part.read(datei["step"])
+            self.assertTrue(shape.isValid() and len(shape.Solids) == 1, "STEP kein gültiger Solid (%s %s)" % (name, d))
+            bb = shape.optimalBoundingBox()
+            for ist, soll, achse in zip((bb.XLength, bb.YLength, bb.ZLength), huelle, "XYZ"):
+                self.assertAlmostEqual(ist, soll, delta=TOL_LAENGE + 1e-7 * soll, msg="STEP %s %s %s" % (name, d, achse))
+            self.assertLessEqual(abs(shape.Volume - volumen), TOL_VOL_REL * volumen + 1e-12, "STEP-Volumen %s %s" % (name, d))
+
+            # FCStd: neu geöffnet, neu berechnet
+            import FreeCAD as App
+
+            doc = App.openDocument(datei["fcstd"])
+            try:
+                doc.recompute()
+                koerper = [o.Shape for o in doc.Objects if hasattr(o, "Shape") and o.Shape.Solids]
+                self.assertEqual(len(koerper), 1, "FCStd-Körper")
+                self.assertLessEqual(abs(koerper[0].Volume - volumen), TOL_VOL_REL * volumen + 1e-12, "FCStd-Volumen %s %s" % (name, d))
+            finally:
+                App.closeDocument(doc.Name)
+
+            # STL: geschlossenes Netz, Hülle und Volumen
+            mesh = Mesh.Mesh(datei["stl"])
+            self.assertTrue(mesh.isSolid() and not mesh.hasNonManifolds(), "STL nicht geschlossen (%s %s)" % (name, d))
+            tess = _tess_toleranz(shape)
+            sehne_abs = SEHNEN_REL * gekruemmt_vol + 1e-6 * volumen + 1e-12
+            stl_bb = mesh.BoundBox
+            for ist, soll in zip((stl_bb.XLength, stl_bb.YLength, stl_bb.ZLength), huelle):
+                self.assertLessEqual(ist, soll + 1e-6, "STL-Hülle zu groß (%s %s)" % (name, d))
+                self.assertGreaterEqual(ist, soll - (tess + 1e-6), "STL-Hülle zu klein (%s %s): %s < %s" % (name, d, ist, soll))
+            self.assertLessEqual(abs(mesh.Volume - volumen), sehne_abs, "STL-Volumen (%s %s): %s vs %s" % (name, d, mesh.Volume, volumen))
+            if datei.get("mesh_unabhaengig"):
+                self.assertTrue(datei["mesh_unabhaengig"]["ok"], datei["mesh_unabhaengig"])
+
+            # 3MF: Einheit, Indizes, geschlossen, Hülle und Volumen wie STL
+            with zipfile.ZipFile(threemf) as zf:
+                modell = ET.fromstring(zf.read("3D/3dmodel.model"))
+            self.assertEqual(modell.attrib["unit"], "millimeter")
+            punkte = [tuple(float(v.attrib[a]) for a in "xyz") for v in modell.findall(".//m:vertex", NS)]
+            dreiecke = [tuple(int(t.attrib["v%d" % i]) for i in (1, 2, 3)) for t in modell.findall(".//m:triangle", NS)]
+            self.assertTrue(all(len({a, b, c}) == 3 and max(a, b, c) < len(punkte) for a, b, c in dreiecke), "3MF: ungültige Dreiecke")
+            kanten = {}
+            for a, b, c in dreiecke:
+                for u, w in ((a, b), (b, c), (c, a)):
+                    kanten[(min(u, w), max(u, w))] = kanten.get((min(u, w), max(u, w)), 0) + 1
+            self.assertEqual(set(kanten.values()), {2}, "3MF nicht geschlossen (%s %s)" % (name, d))
+            vol3, huell3 = _mesh_volumen_und_hoehe(punkte, dreiecke)
+            self.assertLessEqual(abs(vol3 - volumen), sehne_abs, "3MF-Volumen (%s %s): %s vs %s" % (name, d, vol3, volumen))
+            for ist, soll in zip(huell3, huelle):
+                self.assertLessEqual(ist, soll + 1e-6)
+                self.assertGreaterEqual(ist, soll - (tess + 1e-6), "3MF-Hülle (%s %s)" % (name, d))
+            return ergebnis
+
+    def test_matrix_gueltige_masse(self):
+        anzahl = 0
+        for d in MASSE:
+            if d < MIN_MASS_MM:
+                continue
+            for name, formen, hoehe, huelle, volumen, gekruemmt, klein in fall_liste(d):
+                with self.subTest(form=name, mass=d):
+                    self._kette(name, formen, hoehe, huelle, volumen, gekruemmt, d)
+                    anzahl += 1
+        self.assertGreaterEqual(anzahl, 7 * 11 - 0)
+
+    def test_matrix_mass_unter_der_grenze_wird_abgewiesen(self):
+        for name, formen, hoehe, huelle, volumen, gekruemmt, klein in fall_liste(0.049):
+            with self.subTest(form=name):
+                fehler = eigenteil_pruefen(Eigenteil(id="M1", name=name, hoehe_mm=hoehe, formen=formen))
+                self.assertTrue(fehler, "0,049 mm muss abgewiesen werden: %s" % name)
+                self.assertIn("0,05 mm", " ".join(fehler))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,7 +9,7 @@ import type { AusrichtVorschau } from "./ausrichten_kern";
 import { AusrichtenPanel } from "./ausrichten_panel";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
-import { formNummernAusFehler, MASS_MIN_MM } from "./masspruefung";
+import { formatMm, formNummernAusFehler, MASS_MIN_MM } from "./masspruefung";
 import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
 import { neueLeereSkizze, SkizzePanel } from "./skizze_panel";
@@ -247,7 +247,7 @@ export function Zeichnen({
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
   const [vollbild, setVollbild] = useState(false);
   const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
-  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }>({ status: "leer", volumenCm3: 0 });
+  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; volumenMm3?: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }>({ status: "leer", volumenCm3: 0 });
   const fehlerFormen = status3d.status === "fehler" ? formNummernAusFehler(status3d.fehlerText) : new Set<number>();
   const [historieFehler, setHistorieFehler] = useState("");
   const [gewaehlteKanten, setGewaehlteKanten] = useState<KantenSignatur[]>([]);
@@ -2158,7 +2158,7 @@ export function Zeichnen({
                 </div>
                 <p className="leise" data-testid="zeigerinfo">
                   {zeiger ? `Zeiger: ${zeiger[0]} / ${zeiger[1]} mm` : "Mausrad zoomt · Alt+Ziehen / mittlere Taste verschiebt · Maße in mm."}
-                  {entwurf?.typ === "rechteck" && ` · ${Math.abs(entwurf.b[0] - entwurf.a[0]).toFixed(1)} × ${Math.abs(entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm`}
+                  {entwurf?.typ === "rechteck" && ` · ${formatMm(Math.abs(entwurf.b[0] - entwurf.a[0]))} × ${formatMm(Math.abs(entwurf.b[1] - entwurf.a[1]))} mm`}
                   {entwurf?.typ === "langloch" && ` · Länge ${Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm, Breite ${langlochBreite} mm`}
                   {entwurf?.typ === "kreis" && ` · Ø ${(2 * Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1])).toFixed(1)} mm`}
                 </p>
@@ -3484,7 +3484,7 @@ export function Zeichnen({
                 <Zahlfeld art="laenge" label="Dicke / Standardhöhe (mm)" wert={teil.hoehe_mm} testid="teil-hoehe" onChange={(v) => aendereTeil((t) => ({ ...t, hoehe_mm: v }), "tippen")} />
                 <p className="leise" data-testid="teil-mass">
                   {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${massHoehe} mm${mass3d ? " (gedreht, geschätzt)" : ""}` : "Noch keine Form, die Material hinzufügt."}
-                  {status3d.volumenCm3 > 0 ? ` · ${status3d.volumenCm3} cm³` : ""}
+                  {volumenAnzeige(status3d) ? ` · ${volumenAnzeige(status3d)}` : ""}
                   {maß && (maß.breite > 256 || maß.tiefe > 256 || massHoehe > 256) && " · passt nicht aufs Druckbett (256 mm)"}
                 </p>
                 <div className="prop-gruppe">
@@ -3776,7 +3776,7 @@ export function Zeichnen({
                   {gewaehlt.typ === "kegel" && (
                     <>
                       <Zahlfeld art="laenge" label="Unten-Ø (mm)" wert={bereinigenFein(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigenFein(v / 2) })} />
-                      <Zahlfeld art="nichtnegativ" label="Oben-Ø (mm, 0 = spitz)" wert={bereinigenFein((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
+                      <Zahlfeld art="laengeOderNull" label="Oben-Ø (mm, 0 = spitz)" wert={bereinigenFein((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigenFein(v / 2) })} />
                     </>
                   )}
                   {gewaehlt.typ === "ellipse" && (
@@ -4301,12 +4301,19 @@ export function Zeichnen({
         <span>Geometrie: <strong>{status3d.status === "fertig" ? "Aktuell" : status3d.status === "rechnet" ? "Rechnet …" : status3d.status === "fehler" ? "Prüfen" : "Bereit"}</strong></span>
         <span>Einheit: <strong>mm</strong></span>
         <span>Maße: <strong>{maß ? `${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil!)} mm` : "—"}</strong></span>
-        <span>Volumen: <strong>{status3d.volumenCm3 > 0 ? `${status3d.volumenCm3} cm³` : "—"}</strong></span>
+        <span>Volumen: <strong>{volumenAnzeige(status3d) || "—"}</strong></span>
         <span>Zeiger: <strong>{zeiger ? `${zeiger[0]} / ${zeiger[1]} mm` : "—"}</strong></span>
         <span>Raster: <strong>{raster} mm</strong></span>
       </footer>
     </div>
   );
+}
+
+/** Volumen für die Anzeige: ab 1 cm³ in cm³, darunter in mm³ (kleine Körper dürfen nicht als „0 cm³“ erscheinen). */
+function volumenAnzeige(s: { volumenCm3: number; volumenMm3?: number }): string {
+  const mm3 = s.volumenMm3 ?? 0;
+  if (mm3 > 0 && mm3 < 1000) return `${formatMm(mm3, 1)} mm³`;
+  return s.volumenCm3 > 0 ? `${s.volumenCm3} cm³` : "";
 }
 
 function formElement(f: Form) {

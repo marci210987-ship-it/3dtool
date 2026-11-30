@@ -3,7 +3,7 @@
 import { drehungKopie, drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
 
 import { punktBox, quaderWeltEcken } from "./drehung";
-import { MASS_MIN_MM } from "./masspruefung";
+import { formatMm, MASS_MIN_MM } from "./masspruefung";
 
 export type Punkt = [number, number];
 
@@ -448,8 +448,7 @@ export type MassFeld = "b" | "t" | "d" | "h";
 
 /** Zahl für die Anzeige: deutsch, höchstens eine Nachkommastelle, ohne ",0". */
 export function zahlText(wert: number): string {
-  const rund = Math.round(wert * 10) / 10;
-  return String(rund).replace(".", ",");
+  return formatMm(wert, 1, true);
 }
 
 /**
@@ -780,7 +779,11 @@ function kleinsteAbmessung(form: Form, faktor: number): number | null {
     case "rechteck": return Math.min(form.b, form.t) * faktor;
     case "kreis":
     case "kugel": return form.r * 2 * faktor;
-    case "kegel": return Math.max(form.r, form.r2 ?? 0) * 2 * faktor;
+    case "kegel": {
+      // Kegelspitze (Ø 0) bleibt gültig; jeder von 0 verschiedene Durchmesser muss die Mindestgröße einhalten
+      const durchmesser = [form.r * 2, (form.r2 ?? 0) * 2].filter((d) => d > 0);
+      return durchmesser.length ? Math.min(...durchmesser) * faktor : null;
+    }
     case "ellipse": return Math.min(form.rx, form.ry) * 2 * faktor;
     case "polygon": {
       const [x0, y0, x1, y1] = formBox(form);

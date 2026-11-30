@@ -1,5 +1,6 @@
 /** Panels für Senkungen, Schrauben, Text, Seitenlöcher und Drehprofil im Zeichenblatt. */
 
+import { formatMm } from "./masspruefung";
 import { useState } from "react";
 
 import { OptZahlfeld, Zahlfeld } from "./felder";
@@ -384,13 +385,17 @@ export function SchraubenPanel({ form, onChange }: { form: KreisForm; onChange: 
           onChange(patch);
         }}
       >
-        Auf dieses Loch anwenden (jetzt Ø {Math.round(form.r * 2 * 100) / 100} mm)
+        Auf dieses Loch anwenden (jetzt Ø {formatMm(form.r * 2, 2)} mm)
       </button>
     </details>
   );
 }
 
 /** Schraubdom: Zylinder mit Schraubenloch auf der Platte. */
+/** Generatorregeln des Schraubdoms (Druckbarkeit, keine Geometriegrenzen). */
+const DOM_MIN_WAND_MM = 0.8;
+const DOM_MIN_HOEHE_MM = 1;
+
 export function DomPanel({ teil, onAdd }: { teil: Eigenteil; onAdd: (formen: Form[]) => void }) {
   const box = aussenBox(teil);
   const [groesse, setGroesse] = useState<Schraube>("M3");
@@ -404,6 +409,24 @@ export function DomPanel({ teil, onAdd }: { teil: Eigenteil; onAdd: (formen: For
   const px = x ?? (box ? Math.round((box[0] + box[2]) / 2) : 10);
   const py = y ?? (box ? Math.round((box[1] + box[3]) / 2) : 10);
   const fuss = traghoehe(teil, [px, py]);
+  // Generatorregeln des Schraubdoms (Druckbarkeit): nichts wird still geändert, der Anwender bestätigt die Korrektur.
+  const domProbleme: Array<{ text: string; knopf: string; testid: string; korrigieren: () => void }> = [];
+  if (wand < DOM_MIN_WAND_MM) {
+    domProbleme.push({
+      text: `Die Wand um das Loch muss mindestens ${String(DOM_MIN_WAND_MM).replace(".", ",")} mm betragen (Druckregel des Schraubdoms).`,
+      knopf: `Auf ${String(DOM_MIN_WAND_MM).replace(".", ",")} mm setzen`,
+      testid: "dom-wand-korrigieren",
+      korrigieren: () => setWand(DOM_MIN_WAND_MM),
+    });
+  }
+  if (hoehe < DOM_MIN_HOEHE_MM) {
+    domProbleme.push({
+      text: `Der Dom muss mindestens ${DOM_MIN_HOEHE_MM} mm hoch sein.`,
+      knopf: `Auf ${DOM_MIN_HOEHE_MM} mm setzen`,
+      testid: "dom-hoehe-korrigieren",
+      korrigieren: () => setHoehe(DOM_MIN_HOEHE_MM),
+    });
+  }
   return (
     <details className="dom" data-testid="dom-panel">
       <summary>Schraubdom hinzufügen</summary>
@@ -411,11 +434,23 @@ export function DomPanel({ teil, onAdd }: { teil: Eigenteil; onAdd: (formen: For
       <SchraubenWahl groesse={groesse} zweck={zweck} einst={einst} onGroesse={setGroesse} onZweck={setZweck} onEinst={setEinst} testPrefix="dom" />
       <Zahlfeld label="Mitte x (mm)" wert={px} testid="dom-x" onChange={setX} />
       <Zahlfeld label="Mitte y (mm)" wert={py} testid="dom-y" onChange={setY} />
-      <Zahlfeld label="Höhe des Doms (mm)" wert={hoehe} testid="dom-hoehe" onChange={(v) => setHoehe(Math.max(1, v))} />
-      <Zahlfeld label="Wand um das Loch (mm)" wert={wand} testid="dom-wand" onChange={(v) => setWand(Math.max(0.8, v))} />
+      <Zahlfeld art="laenge" label="Höhe des Doms (mm)" wert={hoehe} testid="dom-hoehe" onChange={setHoehe} />
+      <Zahlfeld art="laenge" label="Wand um das Loch (mm)" wert={wand} testid="dom-wand" onChange={setWand} />
+      {domProbleme.length > 0 && (
+        <div className="feld-fehler" role="alert" data-testid="dom-meldung">
+          {domProbleme.map((p) => (
+            <p key={p.text}>
+              {p.text}{" "}
+              <button type="button" data-testid={p.testid} onClick={p.korrigieren}>
+                {p.knopf}
+              </button>
+            </p>
+          ))}
+        </div>
+      )}
       <OptZahlfeld art="laenge" label="Lochtiefe (mm, leer = ganze Domhöhe)" wert={tiefe} testid="dom-tiefe" onChange={setTiefe} />
-      <p className="leise" data-testid="dom-masse">Fußhöhe {fuss} mm, Außendurchmesser {Math.round((lochDurchmesser(groesse, zweck, einst) + 2 * wand) * 100) / 100} mm.</p>
-      <button type="button" data-testid="dom-hinzu" onClick={() => onAdd(schraubdom({ x: px, y: py, groesse, zweck, hoehe, fuss, wand, tiefe }, einst))}>
+      <p className="leise" data-testid="dom-masse">Fußhöhe {fuss} mm, Außendurchmesser {formatMm(lochDurchmesser(groesse, zweck, einst) + 2 * wand, 2)} mm.</p>
+      <button type="button" data-testid="dom-hinzu" disabled={domProbleme.length > 0} onClick={() => onAdd(schraubdom({ x: px, y: py, groesse, zweck, hoehe, fuss, wand, tiefe }, einst))}>
         Dom hinzufügen
       </button>
     </details>

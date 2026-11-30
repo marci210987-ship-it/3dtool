@@ -64,7 +64,11 @@ describe("Zeichnen", () => {
   it("liefert Maßangaben mit deutscher Zahlenschreibweise", () => {
     expect(zahlText(12)).toBe("12");
     expect(zahlText(12.54)).toBe("12,5");
-    expect(zahlText(0.04)).toBe("0");
+    // B2-04: kleine Maße behalten drei gültige Ziffern (früher auf eine Stelle gerundet: 0,04 → 0)
+    expect(zahlText(0.04)).toBe("0,04");
+    expect(zahlText(0.05)).toBe("0,05");
+    expect(zahlText(0.051)).toBe("0,051");
+    expect(zahlText(0.4)).toBe("0,4");
     const rechteck = massangaben({ typ: "rechteck", x: 10, y: 5, b: 40, t: 30, loch: false }, 4);
     expect(rechteck.map((m) => m.text)).toEqual(["40", "30"]);
     expect(rechteck[0]).toMatchObject({ x: 30, y: 39 });

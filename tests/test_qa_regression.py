@@ -377,7 +377,7 @@ class DurchmesserRadiusKette(unittest.TestCase):
             {"typ": "kreis", "x": 5, "y": 5, "r": 0.025, "h_mm": 5, "loch": False},
             {"typ": "kugel", "x": 5, "y": 5, "r": 0.025, "loch": False},
             {"typ": "kegel", "x": 5, "y": 5, "r": 0.025, "r2": 0, "h_mm": 5, "loch": False},
-            {"typ": "kegel", "x": 5, "y": 5, "r": 0.025, "r2": 0.0125, "h_mm": 5, "loch": False},
+            {"typ": "kegel", "x": 5, "y": 5, "r": 0.025, "r2": 0.025, "h_mm": 5, "loch": False},
             {"typ": "ellipse", "x": 5, "y": 5, "rx": 0.025, "ry": 0.025, "h_mm": 5, "loch": False},
         ]
         for form in formen:
@@ -406,6 +406,19 @@ class DurchmesserRadiusKette(unittest.TestCase):
         schlecht = " ".join(features_pruefen(f(0.049), "Teil"))
         self.assertIn("0,05 mm", schlecht)
         self.assertEqual([x for x in features_pruefen(f(0.05), "Teil") if "mindestens" in x or "kürzer" in x], [])
+
+    def test_kegel_oberer_durchmesser_b2_01(self):
+        """B2-01: oben Ø 0 (Spitze) und Ø >= 0,05 gültig, 0 < Ø < 0,05 ungültig, auch bei größerem unterem Ø."""
+        for oben, gueltig in ((0.0, True), (0.049, False), (0.05, True), (0.051, True), (1.0, True)):
+            for unten in (6.0, 0.4):
+                form = {"typ": "kegel", "x": 5, "y": 5, "r": unten / 2, "r2": oben / 2, "h_mm": 5, "loch": False}
+                fehler = eigenteil_pruefen(teil([form], hoehe=5))
+                self.assertEqual(fehler == [], gueltig, "unten %s oben %s: %s" % (unten, oben, fehler))
+                if not gueltig:
+                    self.assertIn("0 (Spitze) oder mindestens 0,05 mm", " ".join(fehler))
+        # unten Ø 0 (Spitze unten) und oben Ø 0,049: ebenfalls ungültig
+        form = {"typ": "kegel", "x": 5, "y": 5, "r": 0, "r2": 0.0245, "h_mm": 5, "loch": False}
+        self.assertNotEqual(eigenteil_pruefen(teil([form], hoehe=5)), [])
 
     def test_kleines_vieleck_ist_gueltig(self):
         dreieck = {"typ": "polygon", "punkte": [[0, 0], [0.1, 0], [0, 0.1]], "h_mm": 2, "loch": False}

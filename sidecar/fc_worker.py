@@ -106,6 +106,58 @@ def _solid_info(shape) -> dict:
     }
 
 
+# Tesselierung: Standardabweichung (mm) der Netze für STL und 3MF. Kleine gekrümmte Flächen bekommen eine
+# größenabhängig feinere Toleranz, sonst bestünde ein Ø-0,05-mm-Zylinder nur aus wenigen, gröberen Facetten als er selbst.
+TESS_STANDARD_MM = 0.08
+# Abweichung höchstens ein Viertel der kleinsten Abmessung einer gekrümmten Fläche. Gemessen mit OpenCascade: Ab etwa einem
+# Fünftel des Radius ist die Auflösung gesättigt (Kugel 8000 Dreiecke); eine feinere Toleranz kostet nur Zeit (Ø 0,05 mm
+# mit Toleranz 0,002 mm: 358 000 Dreiecke, 38 s, ohne bessere Genauigkeit). Bei Ø 0,05 mm ergibt 0,0125 mm 17 500 Dreiecke
+# und 0,08 % Volumenfehler statt 800 Dreiecke und 1,7 % bei der Standardtoleranz.
+TESS_ANTEIL_KLEINSTE_FLAECHE = 0.25
+TESS_MINIMUM_MM = 0.005               # nie feiner: Geometriegrenze 0,05 mm, darunter nur Rechenzeit ohne Gewinn
+# Selbstschnitt-Prüfung von FreeCAD rechnet mit absoluten Toleranzen: sehr kleine Netze werden dafür vergrößert
+MESH_PRUEF_MINDESTGROESSE_MM = 20.0
+
+
+def _tess_toleranz(shape, standard: float = TESS_STANDARD_MM) -> float:
+    """Größenabhängige Tesselierungstoleranz: `standard`, solange alle gekrümmten Flächen groß genug sind."""
+    kleinste = None
+    try:
+        flaechen = shape.Faces
+    except Exception:
+        return standard
+    for flaeche in flaechen:
+        try:
+            if flaeche.Surface.TypeId == "Part::GeomPlane":
+                continue
+            bb = flaeche.BoundBox
+            masse = [m for m in (bb.XLength, bb.YLength, bb.ZLength) if m > 1e-9]
+            if not masse:
+                continue
+            klein = min(masse)
+            kleinste = klein if kleinste is None else min(kleinste, klein)
+        except Exception:
+            continue
+    if kleinste is None:
+        return standard
+    return max(TESS_MINIMUM_MM, min(standard, TESS_ANTEIL_KLEINSTE_FLAECHE * kleinste))
+
+
+def _selbstschnitt(mesh) -> bool:
+    """Selbstüberschneidung des Netzes. Sehr kleine Netze werden vorher vergrößert (absolute Toleranzen in FreeCAD)."""
+    groesse = max(mesh.BoundBox.XLength, mesh.BoundBox.YLength, mesh.BoundBox.ZLength)
+    if 0 < groesse < MESH_PRUEF_MINDESTGROESSE_MM:
+        import FreeCAD as App
+
+        faktor = MESH_PRUEF_MINDESTGROESSE_MM / groesse
+        matrix = App.Matrix()
+        matrix.scale(faktor, faktor, faktor)
+        gross = mesh.copy()
+        gross.transform(matrix)
+        return bool(gross.hasSelfIntersections())
+    return bool(mesh.hasSelfIntersections())
+
+
 def _mesh_info(Mesh, pfad: Path) -> dict:
     mesh = Mesh.Mesh(str(pfad))
     bb = mesh.BoundBox
@@ -120,7 +172,7 @@ def _mesh_info(Mesh, pfad: Path) -> dict:
     if hasattr(mesh, "hasNonManifolds"):
         info["nicht_mannigfaltig"] = bool(mesh.hasNonManifolds())
     if hasattr(mesh, "hasSelfIntersections"):
-        info["selbstschnitt"] = bool(mesh.hasSelfIntersections())
+        info["selbstschnitt"] = _selbstschnitt(mesh)
     ok = info.get("is_solid", False) and not info.get("nicht_mannigfaltig", False)
     if info.get("selbstschnitt"):
         ok = False
@@ -1283,10 +1335,16 @@ def _shapes_fuer(teil: dict):
 def _passt_soll(ist, soll, tol=0.6) -> str:
     if not soll:
         return ""
+    # Die Toleranz darf nie größer sein als die halbe kleinste Soll-Abmessung (sonst prüft sie bei kleinen Teilen nichts)
+    positiv = [float(v) for v in soll if float(v) > 0]
+    if positiv:
+        tol = min(tol, 0.5 * min(positiv))
     diffs = [abs(float(ist[i]) - float(soll[i])) for i in range(3)]
     if any(d > tol for d in diffs):
-        return "BREP-Mass %.2f×%.2f×%.2f mm weicht vom Soll %.2f×%.2f×%.2f mm ab." % (
-            ist[0], ist[1], ist[2], soll[0], soll[1], soll[2]
+        from sidecar.eigenteil import mm_text
+
+        return "BREP-Maß %s×%s×%s mm weicht vom Soll %s×%s×%s mm ab." % (
+            mm_text(ist[0]), mm_text(ist[1]), mm_text(ist[2]), mm_text(soll[0]), mm_text(soll[1]), mm_text(soll[2])
         )
     return ""
 
@@ -1474,8 +1532,9 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
             fehler.append(bauraum or soll_fehler)
             dateien.append({"id": datei_id, "name": name, "ok": False, "solid": info, "fehler": bauraum or soll_fehler})
             continue
-        export_stl(shape, stl)
-        punkte_3mf, dreiecke_3mf = shape.tessellate(0.08)
+        tess = _tess_toleranz(shape)
+        export_stl(shape, stl, deflection=tess)
+        punkte_3mf, dreiecke_3mf = shape.tessellate(tess)
         schreibe_3mf(threemf, [(name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf)])
         export_step(shape, step)
         if teil["rolle"] in ("eigen", "ersatzteil", "kabel", "gehaeuse"):
@@ -1639,7 +1698,7 @@ def baue_alles(payload: dict) -> dict:
                             z -= bb.ZMin
                         shape = shape.copy()
                         shape.translate(App.Vector(x, y, z))
-                    punkte_3mf, dreiecke_3mf = shape.tessellate(0.08)
+                    punkte_3mf, dreiecke_3mf = shape.tessellate(_tess_toleranz(shape))
                     objekte_3mf.append((name or s_name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
             if objekte_3mf:
                 ziel_3mf = out_dir / "projekt.3mf"
@@ -1701,31 +1760,31 @@ def vorschau_netze(anfrage: dict) -> dict:
             punkte, dreiecke = m.Topology
             bb = m.BoundBox
             try:
-                vol = round(float(m.Volume), 1)
+                vol = round(float(m.Volume), 3)
             except Exception:
                 vol = 0.0
             netze.append(
                 {
                     "teil": teil.get("id"),
                     "name": teil.get("name") or teil.get("id"),
-                    "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
+                    "punkte": [round(c, 6) for v in punkte for c in (v.x, v.y, v.z)],
                     "dreiecke": [i for d in dreiecke for i in d],
-                    "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
+                    "bbox_mm": [round(bb.XMin, 6), round(bb.YMin, 6), round(bb.ZMin, 6), round(bb.XMax, 6), round(bb.YMax, 6), round(bb.ZMax, 6)],
                     "volumen_mm3": vol,
                 }
             )
             continue
         shapes, meta = _shapes_fuer(teil)
         for name, shape in shapes.items():
-            punkte, dreiecke = shape.tessellate(toleranz)
+            punkte, dreiecke = shape.tessellate(_tess_toleranz(shape, toleranz))
             bb = _genaue_bbox(shape)
             netz_eintrag = {
                 "teil": teil.get("id"),
                 "name": "%s%s" % (teil.get("name") or teil.get("id"), "" if len(shapes) == 1 else " (%s)" % name),
-                "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
+                "punkte": [round(c, 6) for v in punkte for c in (v.x, v.y, v.z)],
                 "dreiecke": [i for d in dreiecke for i in d],
-                "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
-                "volumen_mm3": round(shape.Volume, 1),
+                "bbox_mm": [round(bb.XMin, 6), round(bb.YMin, 6), round(bb.ZMin, 6), round(bb.XMax, 6), round(bb.YMax, 6), round(bb.ZMax, 6)],
+                "volumen_mm3": round(shape.Volume, 6),
             }
             netz_eintrag["versatz_z_mm"] = float(meta.get("versatz_z_mm") or 0.0)
             if meta.get("lage"):

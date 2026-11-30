@@ -73,6 +73,20 @@ describe("QA-FINAL-001: Durchmesser und Radius bleiben maßtreu", () => {
     expect((letzterStand[0].formen[0] as { r2: number }).r2).toBe(0);
     await tippe(benutzer, "form-durchmesser-oben", "0,05");
     expect((letzterStand[0].formen[0] as { r2: number }).r2).toBeCloseTo(0.025, 9);
+    // B2-01: Ø 0,051 mm bleibt unverändert, Ø 0,049 mm wird abgewiesen und das letzte gültige Maß bleibt
+    await tippe(benutzer, "form-durchmesser-oben", "0,051");
+    expect((letzterStand[0].formen[0] as { r2: number }).r2).toBeCloseTo(0.0255, 9);
+    await tippe(benutzer, "form-durchmesser-oben", "0,049");
+    expect((letzterStand[0].formen[0] as { r2: number }).r2).toBeCloseTo(0.0255, 9);
+    expect(screen.getByTestId("form-durchmesser-oben").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByRole("alert").textContent).toMatch(/0 \(Spitze\) oder mindestens 0,05 mm/);
+  });
+
+  it("Skalieren eines Kegels: Spitze bleibt, ein oberer Durchmesser unter 0,05 mm wird gemeldet", () => {
+    const kegel: Form = { typ: "kegel", x: 0, y: 0, r: 2, r2: 0.04, h_mm: 5, loch: false };
+    expect(skalierungFehler(kegel, 0.5)).toMatch(/Skalieren nicht möglich/);
+    expect(skalierungFehler({ ...kegel, r2: 0 }, 0.025)).toBeNull();
+    expect(skalierungFehler(kegel, 1)).toBeNull();
   });
 
   it("Maßeingabe im Blatt (masseSetzen) rundet nicht auf 0,001 mm", () => {

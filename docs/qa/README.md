@@ -180,3 +180,37 @@ Nicht geprüft: Slicebarkeit (auf dem Prüfrechner ist weder Bambu Studio noch e
 | Sechs QA-Projekte und drei Codex-Projekte | alle neun Praxisfälle exportiert (STL, STEP, 3MF, FCStd); unabhängige FreeCAD-Prüfung (`final_geometrie.py`) ohne Abweichung: geschlossene Netze, gültige STEP-Solids, 3MF gegen STL, Volumen gegen Sollwerte (Adapter 10 043,65 mm³, Sensoraufnahme 31 883,96 mm³, Gegenkörper 1 980 mm³, Kalibrierplättchen 1 514 mm³, 0,05-mm-Rippe an der erwarteten Stelle). |
 
 Nicht geprüft: Slicebarkeit (kein Slicer installiert), physischer Druck.
+
+## Fehlerkorrektur 0.9.4-beta.3 (nach `docs/qa/0.9.4-beta.2-nachpruefung.md`)
+
+Ausführliche Dokumentation aller Grenzen, Rundungen und Toleranzen: [massaudit-0.9.4-beta.3.md](massaudit-0.9.4-beta.3.md).
+
+| Befund | Ursache | Behebung | Nachweis |
+|---|---|---|---|
+| B2-01 · P1 | Oberer Kegel-Ø: Eingabefeld ohne Mindestgrenze, Radius auf 3 Stellen gerundet, Backend ließ 0 < Ø < 0,05 zu. | Jeder Kegel-Ø ist 0 oder ≥ 0,05 mm (`laengeOderNull`, Backend je Ø), `bereinigenFein`, Skalierprüfung. | `qa_094_beta2.spec.ts` (Codex, unverändert), `qa_final_durchmesser.test.tsx`, `massmatrix.test.tsx`, `test_qa_regression.py` |
+| B2-02 · P1 | Pauschale STL-Volumenschwelle 1 mm³, absolute Prüftoleranzen (Rasterpunkte, FreeCAD-Selbstschnitt, Sollmaß 0,6/0,75 mm), 3MF-Rundung, Tesselierung. | Geometrisch begründete Prüfungen, größenabhängige Tesselierung, 3MF 1 nm (siehe Audit 3.5/3.6). | `qa_094_beta2.spec.ts` (Codex, unverändert), `test_massmatrix_native.py`, `test_stlcheck_klein.py`, `qa_094_beta3.spec.ts` |
+| B2-03 · P2 | `Math.max(0.8, v)`/`Math.max(1, v)` hob Domwand und -höhe still an. | Meldung, Hinzufügen gesperrt, Korrektur nur nach Bestätigung. | `qa_094_beta3.spec.ts`, `qa_094_beta2.spec.ts` |
+| B2-04 · P2 | Anzeigen rundeten auf eine (bzw. zwei) Nachkommastellen. | `formatMm` mit dynamischen Stellen, Volumen in mm³ bei kleinen Körpern. | `masspruefung.test.ts`, `zeichnen.test.ts`, `qa_094_beta3.spec.ts` |
+
+### Geänderte bestehende Tests (beabsichtigtes Verhalten)
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `ui/src/zeichnen.test.ts` (`zahlText`) | `zahlText(0,04)` erwartet „0,04“ (vorher „0“), zusätzlich 0,05 / 0,051 / 0,4 | B2-04: keine Rundung kleiner Maße auf eine Stelle |
+| `tests/test_qa_regression.py` (`test_runde_formen_mit_durchmesser_0_05`) | Kegel oben r2 = 0,025 mm (Ø 0,05) statt 0,0125 mm (Ø 0,025) | B2-01: Ø 0,025 mm liegt unter der Grenze |
+| `tests/e2e/qa_094_beta2.spec.ts` (Schraubdom-Teil) | Erwartet Meldung, gesperrten Knopf und bestätigte Korrektur | B2-03: keine stille Maßänderung |
+
+Die beiden P1-Tests von Codex (`Beta-2-Audit: obere Kegel-Ø …`, `eigenständiger 0,05-mm-Würfel …`) laufen ohne Expected-Failure; ihre Sollwerte sind unverändert.
+
+### Testergebnisse 0.9.4-beta.3 (lokal)
+
+| Lauf | Ergebnis |
+|---|---|
+| TypeScript und Produktionsbuild | sauber |
+| Vitest | 362 von 362 in 36 Dateien |
+| Python mit FreeCAD 1.1.4 | 279 Tests (1 übersprungen) bestanden |
+| Native FreeCAD-Tests (in FreeCADCmd) | 18 von 18, darunter Maßmatrix (88 Fälle) und 36 Schnittvolumenfälle |
+| Playwright gesamt | 124 von 124 (ohne Expected-Failure) |
+| Neun Praxisprojekte (A–I) | Aus den unveränderten Projektdateien exportiert: alle Volumina stimmen mit der Referenz (`geometrie.json`, `final-geometrie.json`) überein; unabhängige FreeCAD-Prüfung der elf Exporte (`final_geometrie.py`) ohne Abweichung. Die UI-konstruierte Variante von F weicht klickbedingt in der Lage der zweiten Fläche ab (65 229,76 statt 65 229,72 mm³); das Projekt aus der Datei ist identisch. |
+
+Nicht geprüft: Slicebarkeit und physischer Druck (kein FDM-Slicer auf dem Prüfrechner).
