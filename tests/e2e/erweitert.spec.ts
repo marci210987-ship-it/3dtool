@@ -179,9 +179,14 @@ test("3D-Ansicht zeigt die echte Geometrie beim Zeichnen", async ({ page }) => {
   await expect(page.getByTestId("messen-info")).toContainText(/Abstand|Winkel|Kantenlänge|Durchmesser|Flächenabstand/);
   await page.getByTestId("messen-loeschen").click();
   await page.getByTestId("messen-an").click();
-  // Ungültige Eingabe: die Meldung steht statt eines Körpers
+  // Ungültige Eingabe (QA-001): das Feld wird markiert und erklärt den Fehler, die Geometrie
+  // bleibt im letzten gültigen Zustand. Früher erreichte die 0 das Backend und die 3D-Ansicht meldete den Fehler.
   await page.getByTestId("teil-hoehe").fill("0");
-  await expect(page.getByTestId("ansicht3d-fehler")).toBeVisible({ timeout: 60000 });
+  await page.getByTestId("teil-hoehe").press("Tab");
+  await expect(page.getByTestId("teil-hoehe")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("muss größer als 0 sein")).toBeVisible();
+  await expect(page.getByTestId("ansicht3d-fehler")).toHaveCount(0);
+  await expect(info).toContainText("× 25 mm");
 });
 
 test("Wunschliste: Seite links und rechts", async ({ page }) => {

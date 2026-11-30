@@ -9,7 +9,7 @@ import type { AusrichtVorschau } from "./ausrichten_kern";
 import { AusrichtenPanel } from "./ausrichten_panel";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
-import { formNummernAusFehler } from "./masspruefung";
+import { formNummernAusFehler, MASS_MIN_MM } from "./masspruefung";
 import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
 import { neueLeereSkizze, SkizzePanel } from "./skizze_panel";
@@ -2667,12 +2667,12 @@ export function Zeichnen({
               const box = aussenBox(teil) ?? [0, 0, 40, 40];
               const hTeil = gesamthoehe(teil);
               let skFehler: string | null = null;
-              if (sk.kontur === "kreis" && (!Number.isFinite(sk.d_mm) || sk.d_mm < MIN_MM)) {
-                skFehler = "Durchmesser muss mindestens 0,4 mm betragen.";
-              } else if (sk.kontur === "rechteck" && (!Number.isFinite(sk.b_mm) || sk.b_mm < MIN_MM || !Number.isFinite(sk.h_mm) || sk.h_mm < MIN_MM)) {
-                skFehler = "Breite und Höhe der Kontur müssen mindestens 0,4 mm betragen.";
-              } else if (sk.operation === "aufbauen" && (!Number.isFinite(sk.tiefe_mm) || sk.tiefe_mm < MIN_MM)) {
-                skFehler = "Extrusionshöhe muss mindestens 0,4 mm betragen.";
+              if (sk.kontur === "kreis" && (!Number.isFinite(sk.d_mm) || sk.d_mm < MASS_MIN_MM)) {
+                skFehler = "Durchmesser muss mindestens 0,05 mm betragen.";
+              } else if (sk.kontur === "rechteck" && (!Number.isFinite(sk.b_mm) || sk.b_mm < MASS_MIN_MM || !Number.isFinite(sk.h_mm) || sk.h_mm < MASS_MIN_MM)) {
+                skFehler = "Breite und Höhe der Kontur müssen mindestens 0,05 mm betragen.";
+              } else if (sk.operation === "aufbauen" && (!Number.isFinite(sk.tiefe_mm) || sk.tiefe_mm < MASS_MIN_MM)) {
+                skFehler = "Extrusionshöhe muss mindestens 0,05 mm betragen.";
               } else if (sk.flaeche !== "oben") {
                 const [uMin, uMax] = sk.flaeche === "vorne" || sk.flaeche === "hinten" ? [box[0], box[2]] : [box[1], box[3]];
                 const wHalb = (sk.kontur === "kreis" ? sk.d_mm : sk.b_mm) / 2;

@@ -1,5 +1,7 @@
 # CAD Studio · unabhängige Abnahme 0.9.4
 
+> **Stand 0.9.4-beta.1:** Die beiden P1-Befunde QA-001 und QA-002 sind auf `integration/0.9.4-beta` behoben, siehe Abschnitt „Fehlerbehebung und Nachweise 0.9.4-beta.1“ am Ende. Die Abschnitte „Befunde“ und „Automatisierte Abnahme“ beschreiben den ursprünglichen Prüfstand `4efe831`.
+
 Prüfgrundlage ist der Entwicklungscommit `4efe831c4789fde0c2cb0f2f76843be8bc89fb03` aus PR #12 mit der Integrationsbasis `5f22666d061d56cf0aa91162868f84778063e501`. Die Funktionsbezeichnung „0.9.4“ bezeichnet PR #12. Die Paketversion im geprüften Baum ist weiterhin 0.9.3-beta.1. Der QA-Branch enthält ausschließlich Tests, Dokumentation und Nachweise. `edfea08` (lokal 0.9.1) war über GitHub nicht abrufbar. Eine Aussage zur Kompatibilität mit diesem Stand ist offen. [PR #12](https://github.com/marci210987-ship-it/3dtool/pull/12) · [Integration](https://github.com/marci210987-ship-it/3dtool/pull/11)
 
 ## Verfahren
@@ -117,3 +119,42 @@ FreeCAD 1.1.4 hat jeden STL-Export als geschlossenes Netz erkannt und jede nativ
 | F-geneigte-flaeche-1 | 64,00 × 50,75 × 36,41 | 65229,7 |
 
 Das Skript verifiziert im Dock drei Öffnungen und 20° Neigung, in B alle 30 Ausschnitte an je drei Höhen, in C Wandstärke, Bodenstärke, Kabelöffnung, acht Lüftungsschlitze und vier Pilotbohrungen, in D zwei durchgehende Bohrungen und in F die 20° Neigung. In E stimmen die Breite von 128 mm und die Volumenänderung mit dem Skalierungsfaktor 0,8 überein. Der Soll-Ist-Abgleich zwischen UI und Export erfasst diese Merkmale und kann visuelle Pixel- oder Messfehler an anderen Stellen nicht ausschließen.
+
+## Fehlerbehebung und Nachweise 0.9.4-beta.1
+
+Branch `integration/0.9.4-beta` (Draft-PR #13), Basis PR #12 (`4efe831`). Prüfung lokal unter Windows 11 mit FreeCAD 1.1.4.
+
+| Befund | Ursache | Behebung | Nachweis |
+|---|---|---|---|
+| QA-001 · P1 | `ui/src/grundkoerper.tsx`: `zahl(text, fallback)` ersetzte ungültige Werte (negativ, 0, leer, Text) durch Standardwerte (Breite 80 mm). | Zentrale Maßprüfung `ui/src/masspruefung.ts` in `Zahlfeld`/`OptZahlfeld`, Schnell-Einfügen (alle Körperarten) und Bohrungs-Panel: Feld markiert (`aria-invalid`), Meldung, keine Geometrieänderung, letzter gültiger Zustand bleibt. Backend prüft unabhängig (`eigenteil_pruefen`). Negative Positionen, Winkel und Versätze bleiben erlaubt. | `tests/e2e/qa_094_praxis.spec.ts` (QA-001, regulär), `ui/src/qa001_grundkoerper.test.tsx`, `ui/src/masspruefung.test.ts`, `tests/test_qa_regression.py` (Teil A). |
+| QA-002 · P1 | `fc_worker._form_schneiden` prüfte nur bei Text, ob Material entfernt wurde; ein Ausschnitt ohne Kontakt wurde übersprungen und der Export meldete Erfolg. | `fc_worker._formen_abziehen` prüft jede abziehende Form an der echten FreeCAD-Geometrie (Toleranz `max(1e-4, 1e-8·V)`), ebenso Seitenausschnitte und abziehende Boolesche Gruppen. Meldung „Form N (Art): Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe.“, Markierung in der Formliste mit „Ausschalten“, Export blockiert. | `tests/e2e/qa_094_praxis.spec.ts` (QA-002 und Ausschalten), `tests/test_qa_regression.py` (Teil B: außerhalb, tangential, über dem Körper, ganzer Körper, Bohrung, Gravur, Tasche, geneigter Körper, Seitenausschnitt, Boolesche Gruppe, Vorschau, deaktivierte Form, winziger echter Abtrag). |
+
+Die beiden Regressionstests laufen ohne „erwarteter Fehlschlag“.
+
+### Geometrische Mindestgröße (Entscheidung)
+
+Die frühere Grenze von 0,4 mm ist die Düsenbreite aus Phase C und keine FreeCAD-Grenze. Prüfung mit der echten Pipeline: Platte 20 × 20 × 10 mm mit Erhebungen, Nuten und Bohrungen von 0,4; 0,2; 0,1; 0,05 und 0,01 mm ergibt jeweils einen gültigen Körper, ein wasserdichtes STL-Netz und das erwartete Volumen. Daraus folgt: `MIN_MASS_MM` = 0,05 mm (technische Grenze, Frontend `MASS_MIN_MM` und Backend einheitlich). `DRUCK_MIN_MM` = 0,4 mm ist nur noch ein Druckhinweis (`kleine_details_hinweise`), der weder Konstruktion noch Export blockiert. Mindestwände der Generatoren (1,2 mm) und der Rauschfilter beim Aufziehen mit der Maus (0,4 mm) bleiben unverändert.
+
+**Bekannte Einschränkung, späterer Optimierungspunkt:** Das 3MF wird mit einer Tesselierungstoleranz von 0,08 mm erzeugt (`shape.tessellate(0.08)`). Gekrümmte Details unter etwa 0,2 mm werden im 3MF daher grob angenähert; STEP, FCStd und STL sind davon nicht betroffen. Der Exportalgorithmus wurde bewusst nicht geändert.
+
+### Absichtlich geänderte Tests
+
+| Test | Änderung | Grund |
+|---|---|---|
+| `tests/test_eigenteil.py`, `tests/test_flaeche.py`, `ui/src/zeichnen.test.ts` | Ungültige Beispielwerte 0,1 mm → 0,01 mm (bzw. „0,2“ → „0,04“) | Neue Untergrenze 0,05 mm. |
+| `tests/e2e/erweitert.spec.ts` („3D-Ansicht zeigt die echte Geometrie“) | Eingabe „0“ bei der Teilhöhe wird jetzt im Feld abgelehnt statt in der 3D-Ansicht gemeldet. | QA-001: ungültige Eingaben erreichen die Geometrie nicht mehr. |
+| `tests/e2e/qa_094_praxis.spec.ts` (Randfall) | Unverändert 0,1 × 0,2 × 0,3 mm als positiver Test, zusätzlich Detail-Export mit Druckhinweis und Ablehnung unter 0,05 mm. | Neue Mindestgrenze. |
+
+### Testergebnisse
+
+| Lauf | Ergebnis |
+|---|---|
+| Vitest | 284 von 284 in 34 Dateien |
+| TypeScript-Typecheck | sauber |
+| Python mit FreeCAD 1.1.4 (`scripts/windows-freecad-tests.py`) | 255 Tests, 1 übersprungen, alle bestanden |
+| Native FreeCAD-Tests (in FreeCADCmd) | 14 von 14 |
+| Playwright gesamt | 95 von 95 (nach Anpassung des einen Tests oben) |
+| Rotation, `--repeat-each=8` (Gizmo-Ring, Geneigtes Bauteil) | 16 von 16, der sporadische Fehler trat nicht auf |
+| Unabhängige FreeCAD-Prüfung (`freecad_check.py`) der sechs UI-Exporte | alle Zusicherungen erfüllt, 0 Abweichungen gegen `geometrie.json` (Maße, Volumina, 30 Ausschnitte in B, Wandstärken in C, 20° in F, Skalierung in E) |
+
+Nicht geprüft: Slicebarkeit (auf dem Prüfrechner ist weder Bambu Studio noch ein anderer Slicer installiert) und jeder physische Druck.

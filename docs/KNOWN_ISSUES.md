@@ -12,3 +12,7 @@
    - Fasen und Rundungen werden über die echte FreeCAD-B-Rep-Vorschau berechnet; eine rein clientseitige Live-Vorschau vor der FreeCAD-Berechnung existiert nicht, da der B-Rep-Kern die Kantenauflösung durchführt.
 5. **Schriftarten & physische Drucktests:**
    - Textextrusion nutzt die robuste 5×7-Pixelschrift (`sidecar/pixelschrift.py`). Physische Druck- und Passungstests neuer 1.1-Konstruktionen auf dem Bambu Lab P2S stehen noch aus (`nicht ausgeführt`).
+6. **3MF-Tesselierungstoleranz (späterer Optimierungspunkt, 0.9.4-beta.1):**
+   - Das 3MF wird mit 0,08 mm Toleranz tesselliert (`shape.tessellate(0.08)` in `fc_worker.py`). Gekrümmte Details unter etwa 0,2 mm werden dort grob angenähert. STEP, FCStd und STL sind nicht betroffen. Der Exportalgorithmus wurde bewusst nicht geändert.
+7. **Geometrische Mindestgröße 0,05 mm, Druckempfehlung 0,4 mm:**
+   - Kleinere Details sind konstruierbar und exportierbar (`MIN_MASS_MM`), Maße unter dem Düsendurchmesser erzeugen nur einen Druckhinweis (`DRUCK_MIN_MM`). Ob solche Details gedruckt werden können, ist nicht geprüft.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MASS_MIN_MM } from "./masspruefung";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -1769,7 +1770,7 @@ export function Ansicht3D({
         const delta = (curT - formHandleDrag.startT) * formHandleDrag.vor * formHandleDrag.faktor;
         const schritt = e.altKey ? 0.1 : rasterRef.current > 0 ? rasterRef.current : 1;
         const gerastet = Math.round((formHandleDrag.startWert + delta) / schritt) * schritt;
-        const neuWert = bereinigen(Math.max(MIN_MM, Math.min(500, gerastet)));
+        const neuWert = bereinigen(Math.max(MASS_MIN_MM, Math.min(500, gerastet)));
         if (neuWert !== formHandleDrag.aktWert) {
           formHandleDrag.aktWert = neuWert;
           onFormMasseRef.current?.(formHandleDrag.formIndex, formHandleDrag.feld, String(neuWert), "zug");
@@ -3324,7 +3325,7 @@ export function Ansicht3D({
                           onChange={(ev) => {
                             const txt = ev.target.value;
                             const z = Number(txt.trim().replace(",", "."));
-                            const ungueltig = txt.trim() !== "" && (!Number.isFinite(z) || z < MIN_MM || z > 500);
+                            const ungueltig = txt.trim() !== "" && (!Number.isFinite(z) || z < MASS_MIN_MM || z > 500);
                             setDimEdit({ ...dimEdit, text: txt, fehler: ungueltig });
                           }}
                           onKeyDown={(ev) => {

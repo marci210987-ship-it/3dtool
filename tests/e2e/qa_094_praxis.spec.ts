@@ -341,9 +341,36 @@ test("QA-002 · die fehlerhafte Operation lässt sich ausschalten und der Export
   await expect(page.getByTestId("export-erfolg")).toBeVisible({ timeout: 90000 });
 });
 
+test("Kleine Details unter 0,4 mm sind konstruierbar und blockieren den Export nicht (nur Druckhinweis)", async ({ page }) => {
+  test.skip(!process.env.FREECADCMD, "Benötigt FreeCADCmd 1.1.x");
+  await neu(page);
+  await quader(page, 40, 30, 12);
+  await quader(page, 0.1, 5, 0.1, 5, 5, 12);
+  await expect(page.locator(".formliste li")).toHaveCount(2);
+  await expect(page.getByTestId("gk-fehler")).toHaveCount(0);
+  await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 90000 });
+  await page.getByTestId("weiter-export").click();
+  await page.getByTestId("erzeugen").click();
+  await expect(page.getByTestId("export-erfolg")).toBeVisible({ timeout: 90000 });
+  await expect(page.getByTestId("export-fehler")).toHaveCount(0);
+});
+
+test("Unter der geometrischen Grenze von 0,05 mm wird abgelehnt", async ({ page }) => {
+  await neu(page);
+  await page.getByTestId("gk-b").fill("0,04");
+  await page.getByTestId("gk-t").fill("10");
+  await page.getByTestId("gk-h").fill("5");
+  await page.getByTestId("gk-hinzu").click();
+  await expect(page.getByTestId("gk-fehler")).toContainText("zu klein");
+  await expect(page.locator(".formliste li")).toHaveCount(0);
+  await page.getByTestId("gk-b").fill("0,05");
+  await page.getByTestId("gk-hinzu").click();
+  await expect(page.locator(".formliste li")).toHaveCount(1);
+});
+
 test("Randfälle: klein und groß, schnelle Maßänderung, Undo-Redo und offener Entwurf", async ({ page }) => {
   await neu(page);
-  await quader(page, 0.4, 0.5, 0.6);
+  await quader(page, 0.1, 0.2, 0.3);
   await quader(page, 250, 240, 200);
   await expect(page.locator(".formliste li")).toHaveCount(2);
   await expect(page.getByTestId("teil-mass")).toContainText("250 × 240 × 200 mm");
@@ -351,7 +378,7 @@ test("Randfälle: klein und groß, schnelle Maßänderung, Undo-Redo und offener
   for (let i = 0; i < 2; i++) {
     await page.getByTestId("rueckgaengig").click();
     await expect(page.locator(".formliste li")).toHaveCount(1);
-    await expect(page.getByTestId("teil-mass")).toContainText("0.4 × 0.5 × 0.6 mm");
+    await expect(page.getByTestId("teil-mass")).toContainText("0.1 × 0.2 × 0.3 mm");
     await page.getByTestId("wiederholen").click();
     await expect(page.locator(".formliste li")).toHaveCount(2);
   }

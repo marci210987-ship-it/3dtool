@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { pruefeMass, type MassArt } from "./masspruefung";
+import { MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
 import { aussenBox, bereinigen, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
 
@@ -55,7 +55,7 @@ export function LochkreisPanel({
 
   useEffect(() => {
     if (!onVorschau) return;
-    if (Number.isFinite(nNum) && nNum >= 2 && Number.isFinite(bdNum) && bdNum >= 0.4 && Number.isFinite(tdNum) && tdNum > 0) {
+    if (Number.isFinite(nNum) && nNum >= 2 && Number.isFinite(bdNum) && bdNum >= MASS_MIN_MM && Number.isFinite(tdNum) && tdNum > 0) {
       onVorschau({ mx: bezug.x, my: bezug.y, anzahl: nNum, bohrungD: bdNum, teilkreisD: tdNum, startWinkel: swNum });
     } else {
       onVorschau(null);
@@ -79,7 +79,7 @@ export function LochkreisPanel({
 
   function erzeugen() {
     if (!Number.isFinite(nNum) || nNum < 2 || nNum > 100) return setFehler("Anzahl muss zwischen 2 und 100 liegen.");
-    if (!Number.isFinite(bdNum) || bdNum < 0.4) return setFehler("Bohrungsdurchmesser muss mindestens 0,4 mm sein.");
+    if (!Number.isFinite(bdNum) || bdNum < MASS_MIN_MM) return setFehler("Bohrungsdurchmesser muss mindestens 0,05 mm sein.");
     if (!Number.isFinite(tdNum) || tdNum <= 0) return setFehler("Teilkreisdurchmesser muss größer als 0 mm sein.");
 
     const basisFormen = bearbeiteId ? teil.formen.filter((f) => f.lochkreis_id !== bearbeiteId) : [...teil.formen];
@@ -299,7 +299,7 @@ export function BohrungPanel({
   useEffect(() => {
     if (!onVorschau) return;
     const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : Number(durchmesser.replace(",", "."));
-    if (!Number.isFinite(effD) || effD < 0.4) {
+    if (!Number.isFinite(effD) || effD < MASS_MIN_MM) {
       onVorschau(null);
       return;
     }
@@ -355,7 +355,7 @@ export function BohrungPanel({
       return p.wert;
     };
     const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : gepr("d", "Der Durchmesser", durchmesser, "laenge");
-    if (bohrArt !== "schraube" && !f.d && effD < 0.4) f.d = "Der Durchmesser muss mindestens 0,4 mm betragen.";
+    if (bohrArt !== "schraube" && !f.d && effD < MASS_MIN_MM) f.d = "Der Durchmesser muss mindestens 0,05 mm betragen.";
     const tiefeW = bohrArt === "sackloch" ? gepr("tiefe", "Die Tiefe", tiefe, "laenge") : 0;
     const senkW = bohrArt === "senkung" ? gepr("senkD", "Der Senkungsdurchmesser", senkD, "laenge") : 0;
     if (bohrArt === "senkung" && !f.senkD && !f.d && senkW <= effD) f.senkD = "Der Senkungsdurchmesser muss größer als der Bohrungsdurchmesser sein.";

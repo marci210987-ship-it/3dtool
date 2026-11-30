@@ -7,6 +7,7 @@
  * Ausschneiden entgegen der Normalen; „umkehren“ dreht die Richtung um.
  * Die Rechnung hier ist dieselbe wie in sidecar/flaeche.py. Die Körper baut FreeCAD.
  */
+import { MASS_MIN_MM } from "./masspruefung";
 import { transformation, type Dreh3d, type Matrix, type Vek } from "./drehung";
 import { hatDrehung } from "./dreh3d";
 import { einrasten, polygonSelbstschnitt, type FangHalt, type Punkt } from "./zeichnen";
@@ -75,7 +76,7 @@ export interface LageKontext {
   dreh3d?: Dreh3d | null;
 }
 
-const MIN_MM = 0.4;
+const MIN_MM = 0.4; // Mindestgröße einer gezogenen Skizze (Maus-Rauschen); geometrische Grenze: MASS_MIN_MM
 const COS_WACHSEN = Math.cos((2 * Math.PI) / 180);
 const ABSTAND_WACHSEN = 0.08;
 
@@ -554,13 +555,13 @@ export function rechteckAusZug(a: Punkt, b: Punkt): { x: number; y: number; b: n
   const y = Math.min(a[1], b[1]);
   const breite = Math.abs(b[0] - a[0]);
   const hoehe = Math.abs(b[1] - a[1]);
-  if (breite < MIN_MM || hoehe < MIN_MM) return null;
+  if (breite < MASS_MIN_MM || hoehe < MASS_MIN_MM) return null;
   return { x: runde(x), y: runde(y), b: runde(breite), t: runde(hoehe) };
 }
 
 export function kreisAusZug(mitte: Punkt, rand: Punkt): { x: number; y: number; r: number } | null {
   const r = Math.hypot(rand[0] - mitte[0], rand[1] - mitte[1]);
-  if (r * 2 < MIN_MM) return null;
+  if (r * 2 < MASS_MIN_MM) return null;
   return { x: runde(mitte[0]), y: runde(mitte[1]), r: runde(r) };
 }
 
@@ -586,9 +587,9 @@ export function entwurfFehler(entwurf: FlaechenEntwurf): string {
     return "Zuerst eine geschlossene Kontur zeichnen oder die Maße eingeben.";
   }
   if (kontur.typ === "polygon" && polygonSelbstschnitt(kontur.punkte)) return "Die Kontur schneidet sich selbst.";
-  if (entwurf.operation === "hinzufuegen" && entwurf.tiefe_mm < MIN_MM) return `Die Höhe muss mindestens ${MIN_MM} mm sein.`;
-  if (entwurf.operation === "ausschneiden" && !entwurf.durchgehend && (entwurf.tiefe_mm <= 0 || entwurf.tiefe_mm < MIN_MM)) {
-    return `Die Tiefe muss mindestens ${MIN_MM} mm sein oder der Ausschnitt ist durchgehend.`;
+  if (entwurf.operation === "hinzufuegen" && entwurf.tiefe_mm < MASS_MIN_MM) return `Die Höhe muss mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm sein.`;
+  if (entwurf.operation === "ausschneiden" && !entwurf.durchgehend && (entwurf.tiefe_mm <= 0 || entwurf.tiefe_mm < MASS_MIN_MM)) {
+    return `Die Tiefe muss mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm sein oder der Ausschnitt ist durchgehend.`;
   }
   return "";
 }
@@ -619,7 +620,7 @@ export function featureName(operation: "hinzufuegen" | "ausschneiden", kontur: F
 
 /** Dreieckspunkte des Werkzeugs im Vorschaunetz, für die Live-Anzeige. Kein Ersatz für die FreeCAD-Geometrie. */
 export function vorschauDreiecke(feature: FlaechenFeature, lage: LageKontext, segmente = 24): number[] {
-  const tiefe = feature.operation === "ausschneiden" && feature.tiefe_mm <= 0 ? 20 : Math.max(feature.tiefe_mm, MIN_MM);
+  const tiefe = feature.operation === "ausschneiden" && feature.tiefe_mm <= 0 ? 20 : Math.max(feature.tiefe_mm, MASS_MIN_MM);
   const richtung = richtungFeature(feature);
   const kontur = feature.kontur;
   let boden: V3[] = [];

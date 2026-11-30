@@ -269,7 +269,7 @@ export function meshStlBox(teil: Pick<Eigenteil, "mesh_stl">): [number, number, 
 /** Höchste Oberkante aller Formen, die Material hinzufügen (sonst die Standardhöhe). */
 export function gesamthoehe(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "mesh_stl">): number {
   const mb = meshStlBox(teil);
-  let hoechste = mb ? Math.max(MIN_MM, bereinigen(mb[5] - mb[2])) : 0;
+  let hoechste = mb ? Math.max(MASS_MIN_MM, bereinigen(mb[5] - mb[2])) : 0;
   for (const f of teil.formen) {
     if (f.loch) continue;
     hoechste = Math.max(hoechste, formOberkante(f, teil.hoehe_mm));
@@ -770,8 +770,8 @@ export const MAX_FORMEN = 200;
 export function skalierenForm(form: Form, faktor: number): Form {
   if (!(faktor > 0) || !Number.isFinite(faktor)) return form;
   if (form.typ === "rechteck") {
-    const nb = Math.max(MIN_MM, bereinigen(form.b * faktor));
-    const nt = Math.max(MIN_MM, bereinigen(form.t * faktor));
+    const nb = Math.max(MASS_MIN_MM, bereinigen(form.b * faktor));
+    const nt = Math.max(MASS_MIN_MM, bereinigen(form.t * faktor));
     const [mx, my] = rechteckMitte(form);
     return {
       ...form,
@@ -783,20 +783,20 @@ export function skalierenForm(form: Form, faktor: number): Form {
     };
   }
   if (form.typ === "kreis" || form.typ === "kugel") {
-    return { ...form, r: Math.max(MIN_MM / 2, bereinigen(form.r * faktor)) };
+    return { ...form, r: Math.max(MASS_MIN_MM / 2, bereinigen(form.r * faktor)) };
   }
   if (form.typ === "kegel") {
     return {
       ...form,
-      r: Math.max(MIN_MM / 2, bereinigen(form.r * faktor)),
+      r: Math.max(MASS_MIN_MM / 2, bereinigen(form.r * faktor)),
       r2: form.r2 !== undefined ? bereinigen(form.r2 * faktor) : undefined,
     };
   }
   if (form.typ === "ellipse") {
     return {
       ...form,
-      rx: Math.max(MIN_MM / 2, bereinigen(form.rx * faktor)),
-      ry: Math.max(MIN_MM / 2, bereinigen(form.ry * faktor)),
+      rx: Math.max(MASS_MIN_MM / 2, bereinigen(form.rx * faktor)),
+      ry: Math.max(MASS_MIN_MM / 2, bereinigen(form.ry * faktor)),
     };
   }
   if (form.typ === "polygon") {
@@ -1339,7 +1339,7 @@ export function verloreneFormBezuege(teil: Eigenteil): Array<{ fid: string; name
 }
 
 export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): Eigenteil {
-  const tiefe = skizze.operation === "aufbauen" ? Math.max(MIN_MM, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
+  const tiefe = skizze.operation === "aufbauen" ? Math.max(MASS_MIN_MM, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
   if (skizze.flaeche === "oben") {
     const trag = obersteTragForm(teil);
     const basisFormen = trag ? trag.formen : teil.formen;
@@ -1366,7 +1366,7 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
             fid: crypto.randomUUID(),
             x: bereinigen(skizze.u_mm),
             y: bereinigen(skizze.v_mm),
-            r: bereinigen(Math.max(MIN_MM / 2, skizze.d_mm / 2)),
+            r: bereinigen(Math.max(MASS_MIN_MM / 2, skizze.d_mm / 2)),
             z_mm: z0,
             ...(h0 !== undefined ? { h_mm: h0 } : {}),
             ...bezugOpt,
@@ -1378,8 +1378,8 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
             fid: crypto.randomUUID(),
             x: bereinigen(skizze.u_mm - skizze.b_mm / 2),
             y: bereinigen(skizze.v_mm - skizze.h_mm / 2),
-            b: bereinigen(Math.max(MIN_MM, skizze.b_mm)),
-            t: bereinigen(Math.max(MIN_MM, skizze.h_mm)),
+            b: bereinigen(Math.max(MASS_MIN_MM, skizze.b_mm)),
+            t: bereinigen(Math.max(MASS_MIN_MM, skizze.h_mm)),
             z_mm: z0,
             ...(h0 !== undefined ? { h_mm: h0 } : {}),
             ...bezugOpt,
@@ -1396,7 +1396,7 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
           operation: skizze.operation,
           pos_mm: bereinigen(skizze.u_mm),
           z_mm: bereinigen(skizze.v_mm),
-          d_mm: bereinigen(Math.max(MIN_MM, skizze.d_mm)),
+          d_mm: bereinigen(Math.max(MASS_MIN_MM, skizze.d_mm)),
           tiefe_mm: tiefe,
         }
       : {
@@ -1405,8 +1405,8 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
           operation: skizze.operation,
           pos_mm: bereinigen(skizze.u_mm),
           z_mm: bereinigen(skizze.v_mm),
-          b_mm: bereinigen(Math.max(MIN_MM, skizze.b_mm)),
-          h_mm: bereinigen(Math.max(MIN_MM, skizze.h_mm)),
+          b_mm: bereinigen(Math.max(MASS_MIN_MM, skizze.b_mm)),
+          h_mm: bereinigen(Math.max(MASS_MIN_MM, skizze.h_mm)),
           tiefe_mm: tiefe,
         };
   return { ...teil, seitenloecher: [...(teil.seitenloecher ?? []), sl] };
