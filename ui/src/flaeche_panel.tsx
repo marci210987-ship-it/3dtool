@@ -1,3 +1,4 @@
+import { MASS_MIN_MM } from "./masspruefung";
 import { useRef, useState } from "react";
 import { Zahlfeld } from "./felder";
 import {
@@ -312,8 +313,8 @@ function masseSetzen(
     rechteck: {
       x: teil.x ?? basis.x,
       y: teil.y ?? basis.y,
-      b: Math.max(0.4, teil.b ?? basis.b),
-      t: Math.max(0.4, teil.t ?? basis.t),
+      b: Math.max(MASS_MIN_MM, teil.b ?? basis.b),
+      t: Math.max(MASS_MIN_MM, teil.t ?? basis.t),
     },
   });
 }

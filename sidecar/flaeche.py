@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 
 from sidecar import drehung as dreh
-from sidecar.eigenteil import MIN_MASS_MM, polygon_selbstschnitt
+from sidecar.eigenteil import MIN_MASS_MM, mm_text, polygon_selbstschnitt
 
 V3 = tuple
 MAX_FEATURES = 40
@@ -177,13 +177,13 @@ def kontur_pruefen(kontur, marke: str) -> list[str]:
             _v_uv(kontur.get("x"), kontur.get("y"))
             r = float(kontur.get("r"))
             if not math.isfinite(r) or r * 2 < MIN_MASS_MM:
-                fehler.append("%s: Der Kreisdurchmesser muss mindestens %.1f mm sein." % (marke, MIN_MASS_MM))
+                fehler.append("%s: Der Kreisdurchmesser muss mindestens %s mm sein." % (marke, mm_text(MIN_MASS_MM)))
         elif typ == "rechteck":
             _v_uv(kontur.get("x"), kontur.get("y"))
             b = float(kontur.get("b"))
             t = float(kontur.get("t"))
             if not math.isfinite(b) or not math.isfinite(t) or b < MIN_MASS_MM or t < MIN_MASS_MM:
-                fehler.append("%s: Rechteckbreite und -höhe müssen mindestens %.1f mm sein." % (marke, MIN_MASS_MM))
+                fehler.append("%s: Rechteckbreite und -höhe müssen mindestens %s mm sein." % (marke, mm_text(MIN_MASS_MM)))
         elif typ == "polygon":
             roh = kontur.get("punkte")
             if not isinstance(roh, list) or len(roh) < 3:
@@ -199,7 +199,7 @@ def kontur_pruefen(kontur, marke: str) -> list[str]:
                 fehler.append("%s: Die Kontur schneidet sich selbst." % marke)
             _art, kleinste = _kontur_masse(kontur)
             if kleinste < MIN_MASS_MM:
-                fehler.append("%s: Eine Kante der Kontur ist kürzer als %.1f mm." % (marke, MIN_MASS_MM))
+                fehler.append("%s: Eine Kante der Kontur ist kürzer als %s mm." % (marke, mm_text(MIN_MASS_MM)))
         else:
             fehler.append("%s: Unbekannte Kontur „%s“. Erlaubt sind Rechteck, Kreis und geschlossenes Vieleck." % (marke, typ))
     except (TypeError, ValueError):
@@ -231,9 +231,9 @@ def feature_pruefen(feature, marke: str) -> list[str]:
     if not math.isfinite(tiefe) or tiefe < 0:
         fehler.append("%s: Tiefe bzw. Höhe darf nicht negativ sein." % marke)
     elif op == "hinzufuegen" and tiefe < MIN_MASS_MM:
-        fehler.append("%s: Die Höhe muss mindestens %.1f mm sein." % (marke, MIN_MASS_MM))
+        fehler.append("%s: Die Höhe muss mindestens %s mm sein." % (marke, mm_text(MIN_MASS_MM)))
     elif op == "ausschneiden" and 0 < tiefe < MIN_MASS_MM:
-        fehler.append("%s: Die Tiefe muss 0 (durchgehend) oder mindestens %.1f mm sein." % (marke, MIN_MASS_MM))
+        fehler.append("%s: Die Tiefe muss 0 (durchgehend) oder mindestens %s mm sein." % (marke, mm_text(MIN_MASS_MM)))
     fehler.extend(ebene_pruefen(feature.get("ebene"), marke))
     fehler.extend(kontur_pruefen(feature.get("kontur"), marke))
     return fehler

@@ -22,6 +22,19 @@ MIN_MASS_MM = 0.05
 # Empfehlung für den 3D-Druck: kleiner als der Düsendurchmesser lässt sich meist nicht sauber drucken.
 # Nur ein Hinweis, kein Fehler (siehe kleine_details_hinweise).
 DRUCK_MIN_MM = 0.4
+
+
+# Kleinste Fläche eines Vielecks (mm²): entartete (gerade) Vielecke, nicht kleine gültige Formen
+MIN_FLAECHE_MM2 = (MIN_MASS_MM / 2.0) ** 2
+
+
+def mm_text(wert) -> str:
+    """Maß in deutscher Schreibweise ohne Rundung auf eine Stelle: 0,05 / 12,5 / 40."""
+    try:
+        text = ("%.4f" % float(wert)).rstrip("0").rstrip(".")
+    except (TypeError, ValueError):
+        return str(wert)
+    return (text or "0").replace(".", ",")
 MAX_FORMEN = 200
 TYPEN = ("rechteck", "kreis", "kugel", "kegel", "ellipse", "polygon", "text")
 SENK_ARTEN = ("keine", "senkung", "gegenbohrung", "sechskant")
@@ -239,20 +252,20 @@ def form_zusatz_pruefen(form: dict, marke: str, hoehe_form: float | None) -> lis
         fehler.append("%s: Für die Kante ist keine Art gewählt." % marke)
     if art != "keine" and kante > 0:
         if kante > klein / 2.0 + 1e-9:
-            fehler.append("%s: Kante darf höchstens die halbe kleinste Seite (%.1f mm) betragen." % (marke, klein / 2.0))
+            fehler.append("%s: Kante darf höchstens die halbe kleinste Seite (%s mm) betragen." % (marke, mm_text(klein / 2.0)))
         if hoehe_form is not None and kante > hoehe_form / 2.0 + 1e-9:
-            fehler.append("%s: Kante darf höchstens die halbe Höhe der Form (%.1f mm) betragen." % (marke, hoehe_form / 2.0))
+            fehler.append("%s: Kante darf höchstens die halbe Höhe der Form (%s mm) betragen." % (marke, mm_text(hoehe_form / 2.0)))
         if schraege > 0:
             fehler.append("%s: Kante und Schräge lassen sich an einer Form nicht kombinieren." % marke)
         if keil != 0:
             fehler.append("%s: Kante und Keil lassen sich an einer Form nicht kombinieren." % marke)
     if schraege > 0:
         if not loch and schraege >= klein / 2.0 - 1e-9:
-            fehler.append("%s: Die Schräge muss kleiner als die halbe kleinste Seite (%.1f mm) sein, sonst läuft die Form spitz zu." % (marke, klein / 2.0))
+            fehler.append("%s: Die Schräge muss kleiner als die halbe kleinste Seite (%s mm) sein, sonst läuft die Form spitz zu." % (marke, mm_text(klein / 2.0)))
         if loch and schraege > 100:
             fehler.append("%s: Die Aufweitung des Lochs ist zu groß." % marke)
         if typ == "polygon" and not loch and schraege >= klein / 4.0:
-            fehler.append("%s: Bei einem Vieleck darf die Schräge höchstens ein Viertel der kleinsten Seite (%.1f mm) betragen." % (marke, klein / 4.0))
+            fehler.append("%s: Bei einem Vieleck darf die Schräge höchstens ein Viertel der kleinsten Seite (%s mm) betragen." % (marke, mm_text(klein / 4.0)))
     if keil != 0:
         if typ != "rechteck" or loch:
             fehler.append("%s: Ein Keil ist nur an einem Rechteck möglich, das Material hinzufügt." % marke)
@@ -412,14 +425,14 @@ def _senkung_pruefen(form: dict, marke: str, gesamt: float) -> list[str]:
         return ["%s: Die Seite der Senkung muss oben oder unten sein." % marke]
     fehler = []
     if gross <= d + 0.2:
-        fehler.append("%s: Der Durchmesser der Senkung (%.1f mm) muss größer als das Loch (%.1f mm) sein." % (marke, gross, d))
+        fehler.append("%s: Der Durchmesser der Senkung (%s mm) muss größer als das Loch (%s mm) sein." % (marke, mm_text(gross), mm_text(d)))
         return fehler
     if art == "senkung":
         tief = (gross - d) / 2.0  # 90° Senkwinkel
     elif tief < MIN_MASS_MM:
         fehler.append("%s: Die Tiefe der Senkung ist zu klein." % marke)
     if tief >= gesamt - 0.4:
-        fehler.append("%s: Die Senkung (%.1f mm tief) lässt kein Material von der Teilhöhe %.1f mm übrig." % (marke, tief, gesamt))
+        fehler.append("%s: Die Senkung (%s mm tief) lässt kein Material von der Teilhöhe %s mm übrig." % (marke, mm_text(tief), mm_text(gesamt)))
     return fehler
 
 
@@ -464,7 +477,7 @@ def _profil_pruefen(teil: "Eigenteil", name: str, bauraum_mm) -> list[str]:
         return ["%s: Radius und Höhe dürfen nicht negativ sein." % marke]
     if polygon_selbstschnitt(punkte):
         return ["%s: Das Profil überschneidet sich selbst." % marke]
-    if abs(_flaeche_polygon(punkte)) < 0.1:
+    if abs(_flaeche_polygon(punkte)) < MIN_FLAECHE_MM2:
         return ["%s: Das Profil hat keine Fläche." % marke]
     if max(r for r, _ in punkte) * 2 > min(bauraum_mm[0], bauraum_mm[1]) + 1e-6:
         return ["%s: Der Durchmesser passt nicht in den Bauraum." % marke]
@@ -508,20 +521,20 @@ def _seitenloecher_pruefen(teil: "Eigenteil", name: str, bbox, gesamt: float) ->
             fehler.append("%s: Unbekannte Seite „%s“." % (marke, seite))
             continue
         if b < MIN_MASS_MM or h < MIN_MASS_MM:
-            fehler.append("%s: Das Maß ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+            fehler.append("%s: Das Maß ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))
             continue
         laenge_wand = (x1 - x0) if seite in ("vorne", "hinten") else (y1 - y0)
         anfang = x0 if seite in ("vorne", "hinten") else y0
         tief_max = (y1 - y0) if seite in ("vorne", "hinten") else (x1 - x0)
         if pos - b / 2 < anfang - 1e-9 or pos + b / 2 > anfang + laenge_wand + 1e-9:
-            fehler.append("%s: Die Position liegt nicht an der Wand (%.1f bis %.1f mm)." % (marke, anfang, anfang + laenge_wand))
+            fehler.append("%s: Die Position liegt nicht an der Wand (%s bis %s mm)." % (marke, mm_text(anfang), mm_text(anfang + laenge_wand)))
         if z - h / 2 < -1e-9 or z + h / 2 > gesamt + 1e-9:
-            fehler.append("%s: Die Kontur liegt nicht innerhalb der Teilhöhe (0 bis %.1f mm)." % (marke, gesamt))
+            fehler.append("%s: Die Kontur liegt nicht innerhalb der Teilhöhe (0 bis %s mm)." % (marke, mm_text(gesamt)))
         if op == "aufbauen":
             if tiefe < MIN_MASS_MM or tiefe > 256.0:
-                fehler.append("%s: Extrusionshöhe muss zwischen %.1f und 256 mm liegen." % (marke, MIN_MASS_MM))
+                fehler.append("%s: Extrusionshöhe muss zwischen %s und 256 mm liegen." % (marke, mm_text(MIN_MASS_MM)))
         elif tiefe < 0 or tiefe > tief_max + 1e-9:
-            fehler.append("%s: Tiefe muss zwischen 0 (durchgehend) und %.1f mm liegen." % (marke, tief_max))
+            fehler.append("%s: Tiefe muss zwischen 0 (durchgehend) und %s mm liegen." % (marke, mm_text(tief_max)))
     return fehler
 
 
@@ -565,7 +578,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
     except (TypeError, ValueError):
         return ["%s: Höhe oder Boden ist keine Zahl." % name]
     if not (MIN_MASS_MM <= hoehe <= float(bauraum_mm[2])):
-        fehler.append("%s: Höhe muss zwischen %.1f und %.0f mm liegen." % (name, MIN_MASS_MM, bauraum_mm[2]))
+        fehler.append("%s: Höhe muss zwischen %s und %.0f mm liegen." % (name, mm_text(MIN_MASS_MM), bauraum_mm[2]))
     if boden < 0 or boden >= hoehe:
         fehler.append("%s: Boden muss kleiner als die Höhe sein." % name)
     if int(teil.anzahl) < 1:
@@ -584,7 +597,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
         except (TypeError, ValueError, IndexError):
             return fehler + ["%s: Ungültige Abmessungen oder Skalierung am STL-Modell." % name]
         if min(b, t, h) < MIN_MASS_MM or any(float(s) <= 0 for s in sk):
-            fehler.append("%s: Das skalierte STL-Modell ist zu klein (mindestens %.1f mm)." % (name, MIN_MASS_MM))
+            fehler.append("%s: Das skalierte STL-Modell ist zu klein (mindestens %s mm)." % (name, mm_text(MIN_MASS_MM)))
         if b > bauraum_mm[0] + 1e-6 or t > bauraum_mm[1] + 1e-6 or h > bauraum_mm[2] + 1e-6:
             fehler.append("%s: %.1f × %.1f × %.1f mm passt nicht in den Druck-Bauraum %.0f × %.0f × %.0f mm." % (name, b, t, h, bauraum_mm[0], bauraum_mm[1], bauraum_mm[2]))
         if not teil.formen and not teil.profil and not teil.seitenloecher and not teil.kanten_ops and float(teil.kante_oben_mm) == 0 and float(teil.kante_unten_mm) == 0:
@@ -601,7 +614,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
         fehler.append("%s: Für die obere Kante ist keine Art gewählt." % name)
     gesamt = eigenteil_hoehe(teil)
     if oben + unten > gesamt / 2.0 + 1e-9 and (oben > 0 or unten > 0):
-        fehler.append("%s: Obere und untere Kante zusammen dürfen höchstens die halbe Höhe (%.1f mm) betragen." % (name, gesamt / 2.0))
+        fehler.append("%s: Obere und untere Kante zusammen dürfen höchstens die halbe Höhe (%s mm) betragen." % (name, mm_text(gesamt / 2.0)))
     if len(teil.formen) > MAX_FORMEN:
         return fehler + ["%s: Zu viele Formen (höchstens %d)." % (name, MAX_FORMEN)]
     additiv = 0
@@ -616,32 +629,32 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
                 continue
             if typ == "rechteck":
                 if _zahl(form.get("b"), "Breite") < MIN_MASS_MM or _zahl(form.get("t"), "Tiefe") < MIN_MASS_MM:
-                    fehler.append("%s: Rechteck ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+                    fehler.append("%s: Rechteck ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))
                     continue
                 _zahl(form.get("winkel") or 0, "Drehwinkel")
                 radius = _zahl(form.get("radius") or 0, "Eckenradius")
                 grenze = min(_zahl(form.get("b"), "Breite"), _zahl(form.get("t"), "Tiefe")) / 2.0
                 if radius < 0 or radius > grenze + 1e-9:
-                    fehler.append("%s: Eckenradius muss zwischen 0 und %.1f mm liegen." % (marke, grenze))
+                    fehler.append("%s: Eckenradius muss zwischen 0 und %s mm liegen." % (marke, mm_text(grenze)))
                     continue
             elif typ == "kreis":
                 if _zahl(form.get("r"), "Radius") * 2 < MIN_MASS_MM:
-                    fehler.append("%s: Kreis ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+                    fehler.append("%s: Kreis ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))
                     continue
                 fehler.extend(_senkung_pruefen(form, marke, gesamt))
             elif typ == "kugel":
                 if _zahl(form.get("r"), "Radius") * 2 < MIN_MASS_MM:
-                    fehler.append("%s: Kugel ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+                    fehler.append("%s: Kugel ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))
                     continue
             elif typ == "kegel":
                 r1 = _zahl(form.get("r"), "Unterer Radius")
                 r2 = _zahl(form.get("r2") or 0, "Oberer Radius")
                 if r1 < 0 or r2 < 0 or max(r1, r2) * 2 < MIN_MASS_MM:
-                    fehler.append("%s: Kegel ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+                    fehler.append("%s: Kegel ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))
                     continue
             elif typ == "ellipse":
                 if _zahl(form.get("rx"), "Halbachse x") * 2 < MIN_MASS_MM or _zahl(form.get("ry"), "Halbachse y") * 2 < MIN_MASS_MM:
-                    fehler.append("%s: Ellipse ist kleiner als %.1f mm." % (marke, MIN_MASS_MM))
+                    fehler.append("%s: Ellipse ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))
                     continue
                 _zahl(form.get("winkel") or 0, "Drehwinkel")
             elif typ == "text":
@@ -655,7 +668,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
                 if polygon_selbstschnitt(koords):
                     fehler.append("%s: Das Vieleck überschneidet sich selbst." % marke)
                     continue
-                if abs(_flaeche_polygon(koords)) < 0.1:
+                if abs(_flaeche_polygon(koords)) < MIN_FLAECHE_MM2:
                     fehler.append("%s: Das Vieleck hat keine Fläche." % marke)
                     continue
                 eckenradius = _zahl(form.get("radius") or 0, "Eckenradius")
@@ -667,7 +680,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
                         fehler.append("%s: Abgerundete Ecken lassen sich nicht mit Fase oder Rundung der Kante kombinieren." % marke)
                     kuerzeste = min(math.dist(koords[i], koords[(i + 1) % len(koords)]) for i in range(len(koords)))
                     if eckenradius > kuerzeste / 2.0 + 1e-9:
-                        fehler.append("%s: Eckenradius darf höchstens die halbe kürzeste Seite (%.1f mm) betragen." % (marke, kuerzeste / 2.0))
+                        fehler.append("%s: Eckenradius darf höchstens die halbe kürzeste Seite (%s mm) betragen." % (marke, mm_text(kuerzeste / 2.0)))
             bx0, by0, bx1, by1 = form_bbox(form)
         except (ValueError, TypeError, IndexError) as exc:
             fehler.append("%s: %s" % (marke, exc))
@@ -680,7 +693,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
             elif not form.get("loch"):
                 z0, hh = form_hoehen(form, hoehe)
                 if hh < MIN_MASS_MM:
-                    fehler.append("%s: Die Höhe der Form (%.1f mm) ist zu klein; Starthöhe und Höhe prüfen." % (marke, hh))
+                    fehler.append("%s: Die Höhe der Form (%s mm) ist zu klein; Starthöhe und Höhe prüfen." % (marke, mm_text(hh)))
                 elif not dreh.hat_drehung(form.get("dreh3d")) and form_oberkante(form, hoehe) > float(bauraum_mm[2]) + 1e-6:
                     fehler.append("%s: Oberkante bei %.1f mm liegt über dem Bauraum." % (marke, form_oberkante(form, hoehe)))
             elif hh not in (None, "") and float(hh) < MIN_MASS_MM:

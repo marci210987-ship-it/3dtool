@@ -262,5 +262,157 @@ class AusschnittOhneKontaktFreeCAD(unittest.TestCase):
         self.assertIn("Form 2", " ".join(res.get("fehler") or []))
 
 
+class KleinerAbtragFreeCAD(unittest.TestCase):
+    """QA-FINAL-004: Die Abtragsprüfung darf kleine gültige Ausschnitte nicht wegen des großen Körpers ablehnen."""
+
+    MELDUNG = "berührt den Körper nicht"
+
+    def modi(self):
+        return ("", "chronologisch")
+
+    def test_original_reproduktion_0_05_wuerfel_in_100x100x10(self):
+        for modus in self.modi():
+            formen = [platte(b=100, t=100, h=10), loch_quader(20, 20, b=0.05, t=0.05, z_mm=9.95, h_mm=0.05)]
+            res = _export(teil(formen, hoehe=10, auswertung_modus=modus))
+            self.assertTrue(res["ok"], _text(res))
+            self.assertAlmostEqual(res["_volumen"], 100000 - 0.000125, places=5, msg=modus)
+
+    def test_groessenverhaeltnisse(self):
+        # (Körper b, t, h) und Würfelkante des Ausschnitts, jeweils an der Oberkante
+        for b, t, h, k in ((20, 20, 5, 0.05), (250, 250, 20, 0.05), (250, 250, 20, 0.1), (60, 40, 12, 0.5)):
+            formen = [platte(b=b, t=t, h=h), loch_quader(b / 3, t / 3, b=k, t=k, z_mm=h - k, h_mm=k)]
+            res = _export(teil(formen, hoehe=h))
+            self.assertTrue(res["ok"], "%sx%sx%s k=%s: %s" % (b, t, h, k, _text(res)))
+            self.assertAlmostEqual(res["_volumen"], b * t * h - k ** 3, places=4)
+
+    def test_tangential_bleibt_ein_fehler_auch_bei_kleinen_werkzeugen(self):
+        # 0,05-mm-Würfel liegt genau auf der Oberkante (z = 10): reine Flächenberührung
+        formen = [platte(b=100, t=100, h=10), loch_quader(20, 20, b=0.05, t=0.05, z_mm=10, h_mm=0.05)]
+        res = _export(teil(formen, hoehe=10))
+        self.assertFalse(res["ok"])
+        self.assertIn(self.MELDUNG, res["fehler"][0])
+        # seitlich bündig an der Kante x = 100
+        formen = [platte(b=100, t=100, h=10), loch_quader(100, 20, b=0.05, t=0.05, z_mm=2, h_mm=0.05)]
+        self.assertFalse(_export(teil(formen, hoehe=10))["ok"])
+
+    def test_kontaktlos_und_ganzer_koerper_bleiben_fehler(self):
+        formen = [platte(b=100, t=100, h=10), loch_quader(200, 200, b=0.05, t=0.05, z_mm=2, h_mm=0.05)]
+        res = _export(teil(formen, hoehe=10))
+        self.assertFalse(res["ok"])
+        self.assertIn(self.MELDUNG, res["fehler"][0])
+        res = _export(teil([platte(b=10, t=10, h=5), loch_quader(-1, -1, b=12, t=12, z_mm=0, h_mm=8)], hoehe=5))
+        self.assertFalse(res["ok"])
+        self.assertIn("gesamten Körper", res["fehler"][0])
+
+    def test_mehrere_aufeinanderfolgende_kleine_schnitte(self):
+        k = 0.05
+        formen = [platte(b=200, t=200, h=10)] + [
+            loch_quader(20 + 30 * i, 20, b=k, t=k, z_mm=10 - k, h_mm=k) for i in range(3)
+        ]
+        for modus in self.modi():
+            res = _export(teil(formen, hoehe=10, auswertung_modus=modus))
+            self.assertTrue(res["ok"], _text(res))
+            self.assertAlmostEqual(res["_volumen"], 200 * 200 * 10 - 3 * k ** 3, places=5)
+        # der zweite von drei Schnitten liegt daneben: genau diese Form wird genannt
+        formen[2] = loch_quader(500, 500, b=k, t=k, z_mm=10 - k, h_mm=k)
+        res = _export(teil(formen, hoehe=10, auswertung_modus="chronologisch"))
+        self.assertFalse(res["ok"])
+        self.assertIn("Form 3", res["fehler"][0])
+
+    def test_gedrehter_koerper(self):
+        dreh3d = {"schritte": [{"art": "euler", "x": 20, "y": 0, "z": 30, "drehpunkt": "mitte"}]}
+        formen = [platte(b=100, t=100, h=10), loch_quader(40, 40, b=0.05, t=0.05, z_mm=9.95, h_mm=0.05)]
+        res = _export(teil(formen, hoehe=10, dreh3d=dreh3d))
+        self.assertTrue(res["ok"], _text(res))
+        self.assertAlmostEqual(res["_volumen"], 100000 - 0.000125, places=5)
+        daneben = [platte(b=100, t=100, h=10), loch_quader(400, 40, b=0.05, t=0.05, z_mm=9.95, h_mm=0.05)]
+        self.assertFalse(_export(teil(daneben, hoehe=10, dreh3d=dreh3d))["ok"])
+
+    def test_verschachtelte_gruppe(self):
+        gruppe = {"typ": "rechteck", "fid": "g1", "x": 30, "y": 30, "b": 0.05, "t": 0.05, "h_mm": 0.05, "z_mm": 9.95,
+                  "loch": False, "bool_gruppe": "grp", "bool_op": "abziehen", "operation": "vereinigen"}
+        res = _export(teil([platte(b=100, t=100, h=10), gruppe], hoehe=10, auswertung_modus="chronologisch"))
+        self.assertTrue(res["ok"], _text(res))
+        self.assertAlmostEqual(res["_volumen"], 100000 - 0.000125, places=5)
+        gruppe["x"] = 150
+        res = _export(teil([platte(b=100, t=100, h=10), gruppe], hoehe=10, auswertung_modus="chronologisch"))
+        self.assertFalse(res["ok"])
+        self.assertIn(self.MELDUNG, res["fehler"][0])
+
+    def _feature(self, operation, x, y, kante, tiefe, z_oben=10.0):
+        return {
+            "id": "f1", "name": "Fläche", "operation": operation, "tiefe_mm": tiefe,
+            "ebene": {"ursprung": [x, y, z_oben], "normal": [0, 0, 1], "u": [1, 0, 0], "v": [0, 1, 0]},
+            "kontur": {"typ": "rechteck", "x": 0, "y": 0, "b": kante, "t": kante},
+        }
+
+    def test_flaechenausschnitt_klein(self):
+        f = self._feature("ausschneiden", 40, 40, 0.05, 0.05)
+        res = _export(teil([platte(b=100, t=100, h=10)], hoehe=10, flaechen_features=[f]))
+        self.assertTrue(res["ok"], _text(res))
+        self.assertAlmostEqual(res["_volumen"], 100000 - 0.000125, places=5)
+        daneben = self._feature("ausschneiden", 400, 40, 0.05, 0.05)
+        res = _export(teil([platte(b=100, t=100, h=10)], hoehe=10, flaechen_features=[daneben]))
+        self.assertFalse(res["ok"])
+        self.assertIn("trifft den Körper nicht", _text(res))
+
+    def test_flaechenaufbau_klein(self):
+        f = self._feature("hinzufuegen", 40, 40, 0.05, 0.05)
+        res = _export(teil([platte(b=100, t=100, h=10)], hoehe=10, flaechen_features=[f]))
+        self.assertTrue(res["ok"], _text(res))
+        self.assertAlmostEqual(res["_volumen"], 100000 + 0.000125, places=5)
+
+    def test_seitenausschnitt_klein(self):
+        gut = {"id": "s1", "seite": "vorne", "art": "rechteck", "pos_mm": 50, "z_mm": 5, "b_mm": 0.05, "h_mm": 0.05, "tiefe_mm": 0.05}
+        res = _export(teil([platte(b=100, t=100, h=10)], hoehe=10, seitenloecher=[gut]))
+        self.assertTrue(res["ok"], _text(res))
+        self.assertAlmostEqual(res["_volumen"], 100000 - 0.000125, places=5)
+
+
+class DurchmesserRadiusKette(unittest.TestCase):
+    """QA-FINAL-001 im Backend: Ein gültiger Durchmesser von 0,05 mm (Radius 0,025 mm) bleibt erhalten."""
+
+    def test_runde_formen_mit_durchmesser_0_05(self):
+        formen = [
+            {"typ": "kreis", "x": 5, "y": 5, "r": 0.025, "h_mm": 5, "loch": False},
+            {"typ": "kugel", "x": 5, "y": 5, "r": 0.025, "loch": False},
+            {"typ": "kegel", "x": 5, "y": 5, "r": 0.025, "r2": 0, "h_mm": 5, "loch": False},
+            {"typ": "kegel", "x": 5, "y": 5, "r": 0.025, "r2": 0.0125, "h_mm": 5, "loch": False},
+            {"typ": "ellipse", "x": 5, "y": 5, "rx": 0.025, "ry": 0.025, "h_mm": 5, "loch": False},
+        ]
+        for form in formen:
+            self.assertEqual(eigenteil_pruefen(teil([form], hoehe=5)), [], form)
+
+    def test_grenzwerte_durchmesser(self):
+        for d, gueltig in ((0.049, False), (0.05, True), (0.051, True), (0.1, True), (0.4, True), (60, True)):
+            form = {"typ": "kreis", "x": 40, "y": 40, "r": d / 2, "h_mm": 5, "loch": False}
+            self.assertEqual(eigenteil_pruefen(teil([form], hoehe=5)) == [], gueltig, "Ø %s" % d)
+
+    def test_grenzwerte_rechteck_meldung_ohne_rundungsfehler(self):
+        for b, gueltig in ((0.049, False), (0.05, True), (0.051, True), (0.1, True), (0.4, True)):
+            fehler = eigenteil_pruefen(teil([platte(b=b, t=2, h=2)], hoehe=2))
+            self.assertEqual(fehler == [], gueltig, "b=%s %s" % (b, fehler))
+            if not gueltig:
+                self.assertIn("0,05 mm", " ".join(fehler))
+                self.assertNotIn("0.1", " ".join(fehler))
+
+    def test_flaechenkontur_meldung(self):
+        from sidecar.flaeche import features_pruefen
+
+        def f(b):
+            return [{"operation": "ausschneiden", "tiefe_mm": 1, "ebene": {"ursprung": [0, 0, 0], "normal": [0, 0, 1], "u": [1, 0, 0], "v": [0, 1, 0]},
+                     "kontur": {"typ": "rechteck", "x": 0, "y": 0, "b": b, "t": 2}}]
+
+        schlecht = " ".join(features_pruefen(f(0.049), "Teil"))
+        self.assertIn("0,05 mm", schlecht)
+        self.assertEqual([x for x in features_pruefen(f(0.05), "Teil") if "mindestens" in x or "kürzer" in x], [])
+
+    def test_kleines_vieleck_ist_gueltig(self):
+        dreieck = {"typ": "polygon", "punkte": [[0, 0], [0.1, 0], [0, 0.1]], "h_mm": 2, "loch": False}
+        self.assertEqual(eigenteil_pruefen(teil([dreieck], hoehe=2)), [])
+        gerade = {"typ": "polygon", "punkte": [[0, 0], [1, 0], [2, 0]], "h_mm": 2, "loch": False}
+        self.assertNotEqual(eigenteil_pruefen(teil([gerade], hoehe=2)), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2606,11 +2606,11 @@ export function Ansicht3D({
       flaecheGruppe.add(ebeneMesh);
 
       // Kontur + Extrusions-/Taschen-Vorschau
-      const tiefe = sk.operation === "aufbauen" ? Math.max(0.4, sk.tiefe_mm) : sk.tiefe_mm > 0 ? sk.tiefe_mm : sk.flaeche === "oben" ? hTeil : Math.max(box[2] - box[0], box[3] - box[1]);
+      const tiefe = sk.operation === "aufbauen" ? Math.max(MASS_MIN_MM, sk.tiefe_mm) : sk.tiefe_mm > 0 ? sk.tiefe_mm : sk.flaeche === "oben" ? hTeil : Math.max(box[2] - box[0], box[3] - box[1]);
       const meshGeo =
         sk.kontur === "kreis"
-          ? new THREE.CylinderGeometry(Math.max(0.2, sk.d_mm / 2), Math.max(0.2, sk.d_mm / 2), Math.max(0.4, tiefe), 24)
-          : new THREE.BoxGeometry(Math.max(0.4, sk.b_mm), Math.max(0.4, sk.h_mm), Math.max(0.4, tiefe));
+          ? new THREE.CylinderGeometry(Math.max(MASS_MIN_MM / 2, sk.d_mm / 2), Math.max(MASS_MIN_MM / 2, sk.d_mm / 2), Math.max(MASS_MIN_MM, tiefe), 24)
+          : new THREE.BoxGeometry(Math.max(MASS_MIN_MM, sk.b_mm), Math.max(MASS_MIN_MM, sk.h_mm), Math.max(MASS_MIN_MM, tiefe));
       const mesh = new THREE.Mesh(
         meshGeo,
         new THREE.MeshBasicMaterial({

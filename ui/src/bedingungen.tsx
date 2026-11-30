@@ -1,3 +1,4 @@
+import { MASS_MIN_MM } from "./masspruefung";
 import { useState } from "react";
 import type { Eigenteil, Form } from "./zeichnen";
 
@@ -76,11 +77,11 @@ export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
         } else throw new Error("Gleiche Größe benötigt zwei Kreise oder zwei Rechtecke.");
       } else if (r.art === "breite_gleich") {
         if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Breite koppeln benötigt zwei Rechtecke.");
-        ziel.b = Math.max(0.4, Math.round((quelle.b + (r.dx ?? 0)) * 1000) / 1000);
+        ziel.b = Math.max(MASS_MIN_MM, Math.round((quelle.b + (r.dx ?? 0)) * 1000) / 1000);
         if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
       } else if (r.art === "tiefe_gleich") {
         if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Tiefe koppeln benötigt zwei Rechtecke.");
-        ziel.t = Math.max(0.4, Math.round((quelle.t + (r.dy ?? 0)) * 1000) / 1000);
+        ziel.t = Math.max(MASS_MIN_MM, Math.round((quelle.t + (r.dy ?? 0)) * 1000) / 1000);
         if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
       } else if (r.art === "verteilt_x" || r.art === "verteilt_y") {
         const [qx0, qy0, qx1, qy1] = box(quelle);

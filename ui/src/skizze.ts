@@ -1,3 +1,4 @@
+import { MASS_MIN_MM } from "./masspruefung";
 import { bereinigen, polygonSelbstschnitt, type Eigenteil, type Form, type Punkt, type Seite } from "./zeichnen";
 
 export type SkizzeElement =
@@ -100,7 +101,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
   const segmente: Array<{ start: Punkt; ende: Punkt; punkte: Punkt[]; id: string }> = [];
   for (const el of elemente) {
     if (el.typ === "rechteck") {
-      if (el.b >= 0.4 && el.t >= 0.4) {
+      if (el.b >= MASS_MIN_MM && el.t >= MASS_MIN_MM) {
         polygone.push({
           key: `rect:${el.id}`,
           punkte: [
@@ -111,13 +112,13 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
           ],
         });
       } else {
-        fehler.push("Rechteck ist kleiner als 0,4 mm.");
+        fehler.push(`Rechteck ist kleiner als ${String(MASS_MIN_MM).replace(".", ",")} mm.`);
       }
     } else if (el.typ === "kreis") {
-      if (el.r * 2 >= 0.4) {
+      if (el.r * 2 >= MASS_MIN_MM) {
         kreise.push({ cx: bereinigen(el.cx), cy: bereinigen(el.cy), r: bereinigen(el.r), key: `kreis:${el.id}` });
       } else {
-        fehler.push("Kreisdurchmesser ist kleiner als 0,4 mm.");
+        fehler.push(`Kreisdurchmesser ist kleiner als ${String(MASS_MIN_MM).replace(".", ",")} mm.`);
       }
     } else if (el.typ === "linie") {
       if (dist(el.x1, el.y1, el.x2, el.y2) < 0.05) {
@@ -201,7 +202,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
       if (bereinigt.length >= 3) {
         if (polygonSelbstschnitt(bereinigt)) {
           fehler.push("Selbstüberschneidung in der Kontur erkannt.");
-        } else if (polyFlaeche(bereinigt) < 0.1) {
+        } else if (polyFlaeche(bereinigt) < (MASS_MIN_MM / 2) ** 2) {
           fehler.push("Geschlossene Kontur hat keine gültige Fläche.");
         } else {
           polygone.push({ punkte: bereinigt, key: `poly:${[...ketteIds].sort().join(",")}` });
@@ -365,7 +366,7 @@ export function skizzeLoesen(
     if (b.art === "zusammenfallend" && (!byId.has(b.a) || !byId.has(b.b))) {
       fehler.push("Fehlende Referenz bei Punkt-Verbindung.");
     }
-    if ((b.art === "laenge" || b.art === "radius" || b.art === "durchmesser" || b.art === "abstand") && (!Number.isFinite(b.wert) || b.wert < 0.4)) {
+    if ((b.art === "laenge" || b.art === "radius" || b.art === "durchmesser" || b.art === "abstand") && (!Number.isFinite(b.wert) || b.wert < MASS_MIN_MM)) {
       fehler.push(`Ungültiger Maßwert (${b.wert} mm).`);
     }
     if (b.art === "winkel" && !Number.isFinite(b.wert)) {
@@ -612,7 +613,10 @@ export function skizzeZuFormen(
   const prof = profileErkennen(geloest.elemente);
   if (prof.fehler.length > 0) return { ok: false, formen: [], zielFormMap: {}, fehler: prof.fehler };
 
-  const tiefe = skizze.operation === "aufbauen" ? Math.max(0.4, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
+  if (skizze.operation === "aufbauen" && !(skizze.tiefe_mm >= MASS_MIN_MM)) {
+    return { ok: false, formen: [], zielFormMap: {}, fehler: [`Die Extrusionshöhe muss mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm betragen.`] };
+  }
+  const tiefe = skizze.operation === "aufbauen" ? bereinigen(skizze.tiefe_mm) : Math.max(0, bereinigen(skizze.tiefe_mm));
   const z0 = skizze.operation === "aufbauen" ? teilHoehe : tiefe <= 0 ? 0 : Math.max(0, bereinigen(teilHoehe - tiefe));
   const h0 = skizze.operation === "aufbauen" ? tiefe : tiefe <= 0 ? undefined : bereinigen(tiefe + 1);
   const op = skizze.operation === "aufbauen" ? "vereinigen" : "abziehen";

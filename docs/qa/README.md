@@ -158,3 +158,25 @@ Die frühere Grenze von 0,4 mm ist die Düsenbreite aus Phase C und keine FreeCA
 | Unabhängige FreeCAD-Prüfung (`freecad_check.py`) der sechs UI-Exporte | alle Zusicherungen erfüllt, 0 Abweichungen gegen `geometrie.json` (Maße, Volumina, 30 Ausschnitte in B, Wandstärken in C, 20° in F, Skalierung in E) |
 
 Nicht geprüft: Slicebarkeit (auf dem Prüfrechner ist weder Bambu Studio noch ein anderer Slicer installiert) und jeder physische Druck.
+
+## Fehlerkorrektur 0.9.4-beta.2 (nach der Abschlussprüfung `docs/qa/0.9.4-beta.1-abschluss.md`)
+
+| Befund | Ursache | Behebung | Nachweis |
+|---|---|---|---|
+| QA-FINAL-001 · P1 | Feste Radiusuntergrenze `Math.max(0.2, v / 2)` in den Durchmesserfeldern (Zylinder, Bohrung, Kegel, Ellipse); gleiche Klemmung beim Skalieren, in Flächenskizzen und Kopplungen; Rundung auf 0,001 mm. | Radius = Ø / 2 ohne Klemmung (`bereinigenFein`), zentrale Grenze `MASS_MIN_MM`, Skalieren meldet statt zu klemmen (`skalierungFehler`). | `tests/e2e/qa_094_abschluss.spec.ts` (ohne Expected-Failure, Sollwert 0,025 unverändert), `ui/src/qa_final_durchmesser.test.tsx`. |
+| QA-FINAL-004 · P1 | Abtragsschwelle `max(1e-4, 1e-8·V)` auf der Volumendifferenz: bei V = 100 000 mm³ 1·10⁻³ mm³, der gültige Abtrag ist 1,25·10⁻⁴ mm³. | Entscheidung über das Volumen der Durchdringung (`common`) und eine Dickentoleranz von 1e-5 mm; Berührung, Kontaktlosigkeit und vollständiges Entfernen bleiben Fehler. | `tests/e2e/qa_094_abschluss.spec.ts` (ohne Expected-Failure), `tests/test_qa_regression.py` (`KleinerAbtragFreeCAD`). |
+| QA-FINAL-002 · P2 | Backend-Meldungen mit `%.1f` rundeten 0,05 auf 0,1. | `mm_text()`, Meldungen und Vieleck-Mindestfläche an die Grenze gekoppelt. | `tests/test_qa_regression.py` (`DurchmesserRadiusKette`). |
+| QA-FINAL-003 · P3 | `AGENTS.md` nannte 0,4 mm. | Dokumentation aktualisiert, geometrische Grenze und Druckempfehlung getrennt. | `AGENTS.md`, `CLAUDE.md`, `CHANGELOG.md`. |
+
+### Testergebnisse 0.9.4-beta.2 (lokal)
+
+| Lauf | Ergebnis |
+|---|---|
+| TypeScript und Produktionsbuild | sauber |
+| Vitest | 300 von 300 in 35 Dateien |
+| Python mit FreeCAD 1.1.4 | 270 Tests, 1 übersprungen, alle bestanden |
+| Native FreeCAD-Tests (in FreeCADCmd) | 14 von 14 |
+| Playwright gesamt | 106 von 106, darunter die beiden P1-Tests ohne Expected-Failure |
+| Sechs QA-Projekte und drei Codex-Projekte | alle neun Praxisfälle exportiert (STL, STEP, 3MF, FCStd); unabhängige FreeCAD-Prüfung (`final_geometrie.py`) ohne Abweichung: geschlossene Netze, gültige STEP-Solids, 3MF gegen STL, Volumen gegen Sollwerte (Adapter 10 043,65 mm³, Sensoraufnahme 31 883,96 mm³, Gegenkörper 1 980 mm³, Kalibrierplättchen 1 514 mm³, 0,05-mm-Rippe an der erwarteten Stelle). |
+
+Nicht geprüft: Slicebarkeit (kein Slicer installiert), physischer Druck.

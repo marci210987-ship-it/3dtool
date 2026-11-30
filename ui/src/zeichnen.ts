@@ -150,6 +150,14 @@ export function runden(wert: number, raster: number): number {
   return Math.round(wert / raster) * raster;
 }
 
+/**
+ * Rundet nur Gleitkommarauschen weg (9 Stellen). Für Maße, die der Benutzer eingibt und die nicht auf 0,001 mm
+ * gerundet werden dürfen, etwa Durchmesser und Radius kleiner Formen (QA-FINAL-001).
+ */
+export function bereinigenFein(wert: number): number {
+  return Math.round(wert * 1e9) / 1e9 + 0;
+}
+
 export function bereinigen(wert: number): number {
   // "+ 0" macht aus -0 eine 0
   return Math.round(wert * 1000) / 1000 + 0;
@@ -766,12 +774,38 @@ export function ausrichten(form: Form, modus: AusrichtModus, rahmen: [number, nu
 /** Höchstzahl an Formen je Teil (wie im Sidecar). */
 export const MAX_FORMEN = 200;
 
-/** Skaliert eine Form gleichmäßig um ihren Mittelpunkt. */
+/** Kleinste Abmessung einer Form (mm) nach dem Skalieren, `null` wenn die Form kein Längenmaß hat. */
+function kleinsteAbmessung(form: Form, faktor: number): number | null {
+  switch (form.typ) {
+    case "rechteck": return Math.min(form.b, form.t) * faktor;
+    case "kreis":
+    case "kugel": return form.r * 2 * faktor;
+    case "kegel": return Math.max(form.r, form.r2 ?? 0) * 2 * faktor;
+    case "ellipse": return Math.min(form.rx, form.ry) * 2 * faktor;
+    case "polygon": {
+      const [x0, y0, x1, y1] = formBox(form);
+      return Math.min(x1 - x0, y1 - y0) * faktor;
+    }
+    default: return null;
+  }
+}
+
+/** Meldung, wenn die Skalierung ein Maß unter die geometrische Mindestgröße bringen würde, sonst `null`. */
+export function skalierungFehler(form: Form, faktor: number): string | null {
+  if (!(faktor > 0) || !Number.isFinite(faktor)) return "Der Skalierungsfaktor muss größer als 0 sein.";
+  const klein = kleinsteAbmessung(form, faktor);
+  if (klein !== null && klein < MASS_MIN_MM - 1e-12) {
+    return `Skalieren nicht möglich: Das kleinste Maß würde ${String(bereinigenFein(klein)).replace(".", ",")} mm betragen (mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm).`;
+  }
+  return null;
+}
+
+/** Skaliert eine Form gleichmäßig um ihren Mittelpunkt. Maße werden nie stillschweigend geklemmt: `skalierungFehler` vorher prüfen. */
 export function skalierenForm(form: Form, faktor: number): Form {
   if (!(faktor > 0) || !Number.isFinite(faktor)) return form;
   if (form.typ === "rechteck") {
-    const nb = Math.max(MASS_MIN_MM, bereinigen(form.b * faktor));
-    const nt = Math.max(MASS_MIN_MM, bereinigen(form.t * faktor));
+    const nb = bereinigenFein(form.b * faktor);
+    const nt = bereinigenFein(form.t * faktor);
     const [mx, my] = rechteckMitte(form);
     return {
       ...form,
@@ -779,31 +813,31 @@ export function skalierenForm(form: Form, faktor: number): Form {
       y: bereinigen(my - nt / 2),
       b: nb,
       t: nt,
-      ...(form.radius !== undefined ? { radius: Math.min(bereinigen(form.radius * faktor), Math.min(nb, nt) / 2) } : {}),
+      ...(form.radius !== undefined ? { radius: Math.min(bereinigenFein(form.radius * faktor), Math.min(nb, nt) / 2) } : {}),
     };
   }
   if (form.typ === "kreis" || form.typ === "kugel") {
-    return { ...form, r: Math.max(MASS_MIN_MM / 2, bereinigen(form.r * faktor)) };
+    return { ...form, r: bereinigenFein(form.r * faktor) };
   }
   if (form.typ === "kegel") {
     return {
       ...form,
-      r: Math.max(MASS_MIN_MM / 2, bereinigen(form.r * faktor)),
-      r2: form.r2 !== undefined ? bereinigen(form.r2 * faktor) : undefined,
+      r: bereinigenFein(form.r * faktor),
+      r2: form.r2 !== undefined ? bereinigenFein(form.r2 * faktor) : undefined,
     };
   }
   if (form.typ === "ellipse") {
     return {
       ...form,
-      rx: Math.max(MASS_MIN_MM / 2, bereinigen(form.rx * faktor)),
-      ry: Math.max(MASS_MIN_MM / 2, bereinigen(form.ry * faktor)),
+      rx: bereinigenFein(form.rx * faktor),
+      ry: bereinigenFein(form.ry * faktor),
     };
   }
   if (form.typ === "polygon") {
     const [mx, my] = formMitte(form);
     return {
       ...form,
-      punkte: form.punkte.map(([x, y]) => [bereinigen(mx + (x - mx) * faktor), bereinigen(my + (y - my) * faktor)] as Punkt),
+      punkte: form.punkte.map(([x, y]) => [bereinigenFein(mx + (x - mx) * faktor), bereinigenFein(my + (y - my) * faktor)] as Punkt),
     };
   }
   return { ...form, schrift_mm: Math.max(MIN_MM * 7, bereinigen(form.schrift_mm * faktor)) };
@@ -1339,7 +1373,7 @@ export function verloreneFormBezuege(teil: Eigenteil): Array<{ fid: string; name
 }
 
 export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): Eigenteil {
-  const tiefe = skizze.operation === "aufbauen" ? Math.max(MASS_MIN_MM, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
+  const tiefe = skizze.operation === "aufbauen" ? bereinigenFein(skizze.tiefe_mm) : Math.max(0, bereinigen(skizze.tiefe_mm));
   if (skizze.flaeche === "oben") {
     const trag = obersteTragForm(teil);
     const basisFormen = trag ? trag.formen : teil.formen;
@@ -1366,7 +1400,7 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
             fid: crypto.randomUUID(),
             x: bereinigen(skizze.u_mm),
             y: bereinigen(skizze.v_mm),
-            r: bereinigen(Math.max(MASS_MIN_MM / 2, skizze.d_mm / 2)),
+            r: bereinigenFein(skizze.d_mm / 2),
             z_mm: z0,
             ...(h0 !== undefined ? { h_mm: h0 } : {}),
             ...bezugOpt,
@@ -1378,8 +1412,8 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
             fid: crypto.randomUUID(),
             x: bereinigen(skizze.u_mm - skizze.b_mm / 2),
             y: bereinigen(skizze.v_mm - skizze.h_mm / 2),
-            b: bereinigen(Math.max(MASS_MIN_MM, skizze.b_mm)),
-            t: bereinigen(Math.max(MASS_MIN_MM, skizze.h_mm)),
+            b: bereinigenFein(skizze.b_mm),
+            t: bereinigenFein(skizze.h_mm),
             z_mm: z0,
             ...(h0 !== undefined ? { h_mm: h0 } : {}),
             ...bezugOpt,
@@ -1396,7 +1430,7 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
           operation: skizze.operation,
           pos_mm: bereinigen(skizze.u_mm),
           z_mm: bereinigen(skizze.v_mm),
-          d_mm: bereinigen(Math.max(MASS_MIN_MM, skizze.d_mm)),
+          d_mm: bereinigenFein(skizze.d_mm),
           tiefe_mm: tiefe,
         }
       : {
@@ -1405,8 +1439,8 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
           operation: skizze.operation,
           pos_mm: bereinigen(skizze.u_mm),
           z_mm: bereinigen(skizze.v_mm),
-          b_mm: bereinigen(Math.max(MASS_MIN_MM, skizze.b_mm)),
-          h_mm: bereinigen(Math.max(MASS_MIN_MM, skizze.h_mm)),
+          b_mm: bereinigenFein(skizze.b_mm),
+          h_mm: bereinigenFein(skizze.h_mm),
           tiefe_mm: tiefe,
         };
   return { ...teil, seitenloecher: [...(teil.seitenloecher ?? []), sl] };
@@ -1589,10 +1623,10 @@ export function masseSetzen(form: Form, feld: MassFeld, text: string): Form | nu
   if (text.trim() === "" || !Number.isFinite(wert) || wert < MASS_MIN_MM || wert > 500) return null;
   if (feld === "h") {
     if (form.typ === "kugel") return null;
-    return { ...form, h_mm: bereinigen(wert) };
+    return { ...form, h_mm: bereinigenFein(wert) };
   }
   if (form.typ === "rechteck" && (feld === "b" || feld === "t")) {
-    const neu = bereinigen(wert);
+    const neu = bereinigenFein(wert);
     // Eckenradius darf nicht größer werden als die halbe kürzere Seite
     const b = feld === "b" ? neu : form.b;
     const t = feld === "t" ? neu : form.t;
@@ -1600,11 +1634,11 @@ export function masseSetzen(form: Form, feld: MassFeld, text: string): Form | nu
     return { ...form, b, t, ...(form.radius !== undefined ? { radius } : {}) };
   }
   if (form.typ === "ellipse" && (feld === "b" || feld === "t")) {
-    const rNeu = bereinigen(wert / 2);
+    const rNeu = bereinigenFein(wert / 2);
     return feld === "b" ? { ...form, rx: rNeu } : { ...form, ry: rNeu };
   }
-  if (form.typ === "kreis" && feld === "d") return { ...form, r: bereinigen(wert / 2) };
-  if (form.typ === "kugel" && feld === "d") return { ...form, r: bereinigen(wert / 2) };
+  if (form.typ === "kreis" && feld === "d") return { ...form, r: bereinigenFein(wert / 2) };
+  if (form.typ === "kugel" && feld === "d") return { ...form, r: bereinigenFein(wert / 2) };
   return null;
 }
 

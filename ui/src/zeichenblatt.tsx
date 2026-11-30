@@ -80,6 +80,8 @@ import {
   MAX_FORMEN,
   reihe,
   skalierenForm,
+  skalierungFehler,
+  bereinigenFein,
   spiegeln,
   type Seite,
   type Form as FormTyp,
@@ -204,6 +206,7 @@ export function Zeichnen({
   const [ziehen, setZiehen] = useState<Ziehen | null>(null);
   const [masseAn, setMasseAn] = useState(true);
   const [musterMeldung, setMusterMeldung] = useState("");
+  const [skalierMeldung, setSkalierMeldung] = useState("");
   const [vorlagenName, setVorlagenName] = useState("");
   const [vorlagenMeldung, setVorlagenMeldung] = useState("");
   const [masseEdit, setMasseEdit] = useState<{ index: number; feld: MassFeld; text: string; x: number; y: number } | null>(null);
@@ -1130,6 +1133,15 @@ export function Zeichnen({
       formen(teil.formen.filter((_, i) => i !== auswahl));
       setAuswahl(null);
     }
+  }
+
+  /** Skaliert die gewählte Form. Würde ein Maß unter die geometrische Mindestgröße fallen, bleibt alles unverändert und eine Meldung erscheint. */
+  function skaliere(faktor: number) {
+    if (!teil || auswahl === null || !teil.formen[auswahl]) return;
+    const fehler = skalierungFehler(teil.formen[auswahl], faktor);
+    setSkalierMeldung(fehler ?? "");
+    if (fehler) return;
+    formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, faktor) : f)));
   }
 
   function setzeFeld(index: number, patch: Record<string, number | boolean | string | undefined>) {
@@ -3069,9 +3081,9 @@ export function Zeichnen({
               const altB = mb ? bereinigen(mb[3] - mb[0]) : 0;
               const altT = mb ? bereinigen(mb[4] - mb[1]) : 0;
               const altH = mb ? bereinigen(mb[5] - mb[2]) : 0;
-              const neuB = ai === 0 ? bereinigen(Math.max(0.4, altB + stlBereichDelta)) : altB;
-              const neuT = ai === 1 ? bereinigen(Math.max(0.4, altT + stlBereichDelta)) : altT;
-              const neuH = ai === 2 ? bereinigen(Math.max(0.4, altH + stlBereichDelta)) : altH;
+              const neuB = ai === 0 ? bereinigen(Math.max(MASS_MIN_MM, altB + stlBereichDelta)) : altB;
+              const neuT = ai === 1 ? bereinigen(Math.max(MASS_MIN_MM, altT + stlBereichDelta)) : altT;
+              const neuH = ai === 2 ? bereinigen(Math.max(MASS_MIN_MM, altH + stlBereichDelta)) : altH;
               const beendenOhneAenderung = () => {
                 setStlBereichBox(null);
                 setStlAuswahlTris([]);
@@ -3416,7 +3428,7 @@ export function Zeichnen({
                               x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
                               y_mm: bereinigen((t.y_mm ?? 0) + verschobenBasis[1]),
                               z_mm: bereinigen((t.z_mm ?? 0) + verschobenBasis[2]),
-                              hoehe_mm: bereinigen(Math.max(0.4, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
+                              hoehe_mm: bereinigen(Math.max(MASS_MIN_MM, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
                               mesh_stl: neuStl,
                             }));
                             const neuMin = [...stlBereichBox.min] as [number, number, number];
@@ -3440,7 +3452,7 @@ export function Zeichnen({
                               x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
                               y_mm: bereinigen((t.y_mm ?? 0) + verschobenBasis[1]),
                               z_mm: bereinigen((t.z_mm ?? 0) + verschobenBasis[2]),
-                              hoehe_mm: bereinigen(Math.max(0.4, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
+                              hoehe_mm: bereinigen(Math.max(MASS_MIN_MM, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
                               mesh_stl: neuStl,
                             }));
                             const neuMax = [...stlBereichBox.max] as [number, number, number];
@@ -3756,21 +3768,21 @@ export function Zeichnen({
                     </>
                   )}
                   {gewaehlt.typ === "kreis" && (
-                    <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigenFein(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigenFein(v / 2) })} />
                   )}
                   {gewaehlt.typ === "kugel" && (
-                    <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigenFein(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigenFein(v / 2) })} />
                   )}
                   {gewaehlt.typ === "kegel" && (
                     <>
-                      <Zahlfeld art="laenge" label="Unten-Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
-                      <Zahlfeld art="nichtnegativ" label="Oben-Ø (mm, 0 = spitz)" wert={bereinigen((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
+                      <Zahlfeld art="laenge" label="Unten-Ø (mm)" wert={bereinigenFein(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigenFein(v / 2) })} />
+                      <Zahlfeld art="nichtnegativ" label="Oben-Ø (mm, 0 = spitz)" wert={bereinigenFein((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
                     </>
                   )}
                   {gewaehlt.typ === "ellipse" && (
                     <>
-                      <Zahlfeld art="laenge" label="Breite Øx (mm)" wert={bereinigen(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigen(Math.max(0.2, v / 2)) })} />
-                      <Zahlfeld art="laenge" label="Tiefe Øy (mm)" wert={bereinigen(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigen(Math.max(0.2, v / 2)) })} />
+                      <Zahlfeld art="laenge" label="Breite Øx (mm)" wert={bereinigenFein(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigenFein(v / 2) })} />
+                      <Zahlfeld art="laenge" label="Tiefe Øy (mm)" wert={bereinigenFein(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigenFein(v / 2) })} />
                     </>
                   )}
                   <OptZahlfeld art="laenge"
@@ -3959,9 +3971,10 @@ export function Zeichnen({
                     <OptZahlfeld label="Drehwinkel (°)" wert={gewaehlt.winkel} testid="form-winkel" onChange={(v) => setzeFeld(auswahl, { winkel: v })} />
                   )}
                   <div className="knopfzeile">
-                    <button type="button" data-testid="skalieren-150" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 1.5) : f)))}>×1,5 skalieren</button>
-                    <button type="button" data-testid="skalieren-050" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 0.5) : f)))}>×0,5 skalieren</button>
+                    <button type="button" data-testid="skalieren-150" onClick={() => skaliere(1.5)}>×1,5 skalieren</button>
+                    <button type="button" data-testid="skalieren-050" onClick={() => skaliere(0.5)}>×0,5 skalieren</button>
                   </div>
+                  {skalierMeldung && <p className="feld-fehler" role="alert" data-testid="skalieren-meldung">{skalierMeldung}</p>}
                   {(gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis") && (
                     <div className="schnell-ausrichten" data-testid="schnell-ausrichten">
                       <span className="leise">Abhängigkeit an Bezugsform:</span>
@@ -4640,7 +4653,7 @@ function ImportPanel({ onEinfuegen }: { onEinfuegen: (neu: Partial<Eigenteil>) =
       const h = bereinigen(stl.bbox_mm[5] - stl.bbox_mm[2]);
       onEinfuegen({
         name: f.name.replace(/\.stl$/i, "").trim() || "STL-Modell",
-        hoehe_mm: Math.max(0.4, h),
+        hoehe_mm: Math.max(MASS_MIN_MM, h),
         formen: [],
         mesh_stl: stl,
         x_mm: 0,
@@ -4676,7 +4689,7 @@ function ImportPanel({ onEinfuegen }: { onEinfuegen: (neu: Partial<Eigenteil>) =
   const faktor = Number(massstab.trim().replace(",", "."));
   const hoeheMm = Number(hoehe.trim().replace(",", "."));
   const vorschau = datei ? zuFormen(datei.ergebnis, faktor) : null;
-  const gueltig = Boolean(vorschau && vorschau.formen.some((f) => !f.loch) && Number.isFinite(hoeheMm) && hoeheMm >= 0.4 && hoeheMm <= 256);
+  const gueltig = Boolean(vorschau && vorschau.formen.some((f) => !f.loch) && Number.isFinite(hoeheMm) && hoeheMm >= MASS_MIN_MM && hoeheMm <= 256);
 
   return (
     <div className="import-panel" data-testid="import-panel">

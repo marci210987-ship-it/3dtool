@@ -118,7 +118,7 @@ export function stlZuEigenteil(stl: MeshStlDaten, vorhandene: Eigenteil[], datei
   return {
     ...basis,
     name: nameBereinigt || basis.name,
-    hoehe_mm: Math.max(0.4, bereinigen(stl.bbox_mm[5] - stl.bbox_mm[2])),
+    hoehe_mm: Math.max(MASS_MIN_MM, bereinigen(stl.bbox_mm[5] - stl.bbox_mm[2])),
     formen: [],
     mesh_stl: stl,
     x_mm: 0,

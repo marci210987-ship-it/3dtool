@@ -46,4 +46,18 @@ describe("QA-001: zentrale Maßprüfung", () => {
     expect([...formNummernAusFehler("Teil, Form 12: kleiner als 0.1 mm. Teil, Form 2: ...")].sort((a, b) => a - b)).toEqual([2, 12]);
     expect(formNummernAusFehler(undefined).size).toBe(0);
   });
+
+  it("Grenzwerte 0,049 / 0,05 / 0,051 / 0,1 / 0,4 / normale Größen (Komma und Punkt)", () => {
+    const erwartet: Array<[string, boolean]> = [
+      ["0,049", false], ["0.049", false], ["0,0499999", false],
+      ["0,05", true], ["0.05", true], ["0,051", true], ["0,1", true], ["0,4", true],
+      ["1", true], ["12,5", true], ["250", true], ["1000", true], ["1000,1", false],
+    ];
+    for (const [text, gueltig] of erwartet) {
+      const r = pruefeMass(text, "laenge", "Das Maß");
+      expect(r.ok, text).toBe(gueltig);
+      if (r.ok) expect(r.wert).toBeCloseTo(Number(text.replace(",", ".")), 12);
+      else expect(r.meldung, text).toMatch(/zu klein \(mindestens 0,05 mm\)|zu groß/);
+    }
+  });
 });

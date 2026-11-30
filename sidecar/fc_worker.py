@@ -411,7 +411,7 @@ def _seitenloch_werkzeug(s: dict, bb):
         a0, a1 = bb.XMin, bb.XMax
     if op == "aufbauen":
         ueber = 0.2
-        eff_tiefe = max(0.4, tiefe)
+        eff_tiefe = tiefe
         if seite in ("vorne", "links"):
             von, bis = a0 - eff_tiefe, a0 + ueber
         else:
@@ -548,9 +548,55 @@ def _form_marke(form: dict) -> str:
     return " ".join(teile)
 
 
+# Geometrische Toleranz für die Kontaktprüfung (mm). OpenCascade rechnet mit 1e-7 mm; 1e-5 mm (10 nm) liegt
+# deutlich darüber und deutlich unter jeder gültigen Konstruktion. Alles darunter ist Berührung, kein Abtrag.
+KONTAKT_TOL_MM = 1e-5
+
+
 def _abtrag_toleranz(volumen: float) -> float:
-    """Kleinster als echter Materialabtrag gewerteter Volumenunterschied (mm³), gegen Rundungsrauschen von OCC."""
+    """Nur Rückfall, falls die Durchdringung nicht berechnet werden kann: Rauschgrenze des Volumenunterschieds."""
     return max(1e-4, 1e-8 * abs(volumen))
+
+
+def _durchdringung(koerper, werkzeug):
+    """Volumen (mm³) der echten Durchdringung von Körper und Werkzeug.
+
+    Gemessen wird das Volumen des Schnittkörpers selbst und nicht die Differenz zweier großer Volumina:
+    Die Differenz geht bei kleinen Ausschnitten in großen Körpern im Rauschen unter (QA-FINAL-004), das Volumen
+    des Schnittkörpers behält seine volle relative Genauigkeit. Reine Berührung (Fläche, Kante, Punkt) ergibt
+    einen leeren oder flachen Schnittkörper ohne Dicke und zählt als 0. Liefert None, wenn die Berechnung fehlschlägt.
+    """
+    try:
+        gemeinsam = koerper.common(werkzeug)
+    except Exception:
+        return None
+    if gemeinsam.isNull() or len(gemeinsam.Solids) == 0:
+        return 0.0
+    volumen = float(sum(s.Volume for s in gemeinsam.Solids))
+    bb = gemeinsam.BoundBox
+    if volumen <= 1e-12 or min(bb.XLength, bb.YLength, bb.ZLength) <= KONTAKT_TOL_MM:
+        return 0.0
+    return volumen
+
+
+def _hat_abtrag(vorher, nachher, werkzeug) -> bool:
+    """Hat das Werkzeug Material aus `vorher` entfernt (`nachher` ist das Ergebnis des Abziehens)?"""
+    durchdringung = _durchdringung(vorher, werkzeug)
+    if durchdringung is not None:
+        return durchdringung > 0.0
+    return float(vorher.Volume) - float(nachher.Volume) > _abtrag_toleranz(float(vorher.Volume))
+
+
+def _hat_zuwachs(vorher, werkzeug) -> bool:
+    """Liegt ein Teil des Werkzeugs außerhalb von `vorher` (das Hinzufügen verändert den Körper)?"""
+    try:
+        aussen = werkzeug.cut(vorher)
+    except Exception:
+        return True
+    if aussen.isNull() or len(aussen.Solids) == 0:
+        return False
+    bb = aussen.BoundBox
+    return float(sum(s.Volume for s in aussen.Solids)) > 1e-12 and min(bb.XLength, bb.YLength, bb.ZLength) > KONTAKT_TOL_MM
 
 
 def _formen_abziehen(shape, liste: list):
@@ -563,15 +609,17 @@ def _formen_abziehen(shape, liste: list):
         else:
             gruppen.append([[(wk, ist_text)], form])
     for tools, form in gruppen:
-        vorher = float(shape.Volume)
         ergebnis = shape
+        abtrag = False
         for wk, _ in tools:
-            ergebnis = ergebnis.cut(wk)
+            davor = ergebnis
+            ergebnis = davor.cut(wk)
+            abtrag = _hat_abtrag(davor, ergebnis, wk) or abtrag
         marke = _form_marke(form) if form else "Ausschnitt"
         nr = form.get("_nr") if form else None
-        if ergebnis.isNull() or len(ergebnis.Solids) == 0 or float(ergebnis.Volume) <= 1e-6:
+        if ergebnis.isNull() or len(ergebnis.Solids) == 0 or float(ergebnis.Volume) <= 1e-9:
             raise FormFehler("%s: Der Ausschnitt entfernt den gesamten Körper. Prüfe Position, Größe und Tiefe." % marke, nr)
-        if vorher - float(ergebnis.Volume) <= _abtrag_toleranz(vorher):
+        if not abtrag:
             if any(t for _, t in tools):
                 raise FormFehler("%s: Die Gravur berührt die Bauteiloberfläche nicht. Prüfe Position und Tiefe." % marke, nr)
             raise FormFehler("%s: Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe." % marke, nr)
@@ -676,12 +724,12 @@ def _seitenloecher_anwenden(plus, seitenloecher: list, chronologisch: bool):
         if chronologisch:
             box = _genaue_bbox(plus)
         wk = _seitenloch_werkzeug(seitenloch, box)
-        vol_vorher = float(plus.Volume)
         if seitenloch.get("operation") == "aufbauen":
             plus = plus.fuse(wk)
         else:
-            plus = plus.cut(wk)
-            if vol_vorher - float(plus.Volume) <= _abtrag_toleranz(vol_vorher):
+            davor = plus
+            plus = davor.cut(wk)
+            if not _hat_abtrag(davor, plus, wk):
                 raise ValueError(
                     "Seitenausschnitt (%s): Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe."
                     % (seitenloch.get("seite") or "Seite")
@@ -798,7 +846,6 @@ def _flaechen_features_anwenden(plus, features: list):
             werkzeug = _flaechen_werkzeug(feature, plus)
         except ValueError as exc:
             raise ValueError("%s: %s" % (bezeichnung, exc))
-        volumen_vorher = float(plus.Volume)
         try:
             if feature.get("operation") == "hinzufuegen":
                 neu = plus.fuse(werkzeug)
@@ -812,9 +859,9 @@ def _flaechen_features_anwenden(plus, features: list):
             raise ValueError("%s: Der Körper zerfällt in mehrere Teile. Bitte eine kleinere Tiefe oder eine andere Kontur wählen." % bezeichnung)
         if not neu.isValid():
             raise ValueError("%s: Die Operation hat eine ungültige Geometrie erzeugt." % bezeichnung)
-        if feature.get("operation") != "hinzufuegen" and abs(volumen_vorher - float(neu.Volume)) <= 1e-4:
+        if feature.get("operation") != "hinzufuegen" and not _hat_abtrag(plus, neu, werkzeug):
             raise ValueError("%s: Der Ausschnitt trifft den Körper nicht. Lage, Tiefe oder Richtung prüfen." % bezeichnung)
-        if feature.get("operation") == "hinzufuegen" and float(neu.Volume) <= volumen_vorher + 1e-4:
+        if feature.get("operation") == "hinzufuegen" and not _hat_zuwachs(plus, werkzeug):
             raise ValueError("%s: Das Hinzufügen verändert den Körper nicht. Die Kontur liegt vielleicht im vorhandenen Material." % bezeichnung)
         plus = neu.removeSplitter()
     return plus
@@ -889,9 +936,9 @@ def _eigen_shape(params: dict):
             grp_solid = _seitenloecher_anwenden(grp_solid, grp_seiten, True)
         bop = grp["op"]
         if bop == "abziehen":
-            vorher = float(plus.Volume)
-            plus = plus.cut(grp_solid)
-            if vorher - float(plus.Volume) <= _abtrag_toleranz(vorher):
+            davor = plus
+            plus = davor.cut(grp_solid)
+            if not _hat_abtrag(davor, plus, grp_solid):
                 erste = grp["formen"][0] if grp["formen"] else {}
                 raise FormFehler(
                     "%s: Die abgezogene Gruppe berührt den Körper nicht. Prüfe Position und Tiefe." % _form_marke(erste),
