@@ -124,4 +124,31 @@ describe("QA-FINAL-001: Durchmesser und Radius bleiben maßtreu", () => {
     expect((letzterStand[0].formen[0] as { r: number }).r).toBeCloseTo(0.045, 9);
     expect(screen.queryByTestId("skalieren-meldung")).toBeNull();
   });
+
+  it("B3-03: Bestandsmaße (Kegelstumpf oben Ø 0,025 mm) bleiben beim Bearbeiten anderer Eigenschaften, Duplizieren und Undo/Redo erhalten", async () => {
+    const benutzer = userEvent.setup();
+    render(<Huelle start={[teilMit({ typ: "kegel", x: 10, y: 10, r: 3, r2: 0.0125, h_mm: 10, loch: false })]} />);
+    await waehleForm(benutzer);
+    // Anzeige: das Bestandsmaß erscheint unverändert, ohne Fehlermarkierung
+    const oben = screen.getByTestId("form-durchmesser-oben") as HTMLInputElement;
+    expect(oben.value).toBe("0.025");
+    expect(oben.getAttribute("aria-invalid")).toBeNull();
+    // andere Eigenschaft ändern
+    await tippe(benutzer, "form-h", "7,5");
+    const kegel = () => letzterStand[0].formen[0] as { r: number; r2: number; h_mm: number };
+    expect([kegel().r, kegel().r2, kegel().h_mm]).toEqual([3, 0.0125, 7.5]);
+    // Duplizieren
+    await benutzer.click(screen.getByTestId("werkzeug-duplizieren"));
+    expect(letzterStand[0].formen.length).toBeGreaterThanOrEqual(2);
+    for (const f of letzterStand[0].formen) expect([(f as { r: number }).r, (f as { r2: number }).r2]).toEqual([3, 0.0125]);
+    // Undo / Redo
+    await benutzer.click(screen.getByTestId("rueckgaengig"));
+    await benutzer.click(screen.getByTestId("wiederholen"));
+    for (const f of letzterStand[0].formen) expect((f as { r2: number }).r2).toBe(0.0125);
+    // Ein neuer Wert für dieses Maß unterliegt dagegen der aktuellen Grenze
+    await benutzer.click(screen.getByTestId("formliste").querySelector("li button") as HTMLButtonElement);
+    await tippe(benutzer, "form-durchmesser-oben", "0,03");
+    expect(screen.getByTestId("form-durchmesser-oben").getAttribute("aria-invalid")).toBe("true");
+    expect((letzterStand[0].formen[0] as { r2: number }).r2).toBe(0.0125);
+  });
 });

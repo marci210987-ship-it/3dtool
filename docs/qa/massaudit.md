@@ -1,6 +1,6 @@
-# Maß- und Toleranz-Audit CAD Studio 0.9.4-beta.3
+# Maß- und Toleranz-Audit CAD Studio 0.9.4-beta.4
 
-Stand: Version 0.9.4-beta.3, Branch `integration/0.9.4-beta`. Anlass: Die Nachprüfung von 0.9.4-beta.2 (B2-01 bis B2-04) fand weitere Stellen, an denen die zugesicherte geometrische Mindestgrenze von 0,05 mm nicht durchgängig galt. Dieses Dokument erfasst deshalb **alle maßrelevanten Verarbeitungsschritte** mit jeder Mindestgrenze, Rundung, Klemmung und Toleranz samt technischer Begründung. Es ist die Referenz für neue Eingabepfade: Neue Grenzen werden nicht verstreut eingeführt, sondern hier eingeordnet.
+Stand: Version 0.9.4-beta.4 (Fortschreibung des Audits von beta.3), Branch `integration/0.9.4-beta`. Anlass: Die Nachprüfung von 0.9.4-beta.2 (B2-01 bis B2-04) fand weitere Stellen, an denen die zugesicherte geometrische Mindestgrenze von 0,05 mm nicht durchgängig galt. Dieses Dokument erfasst deshalb **alle maßrelevanten Verarbeitungsschritte** mit jeder Mindestgrenze, Rundung, Klemmung und Toleranz samt technischer Begründung. Es ist die Referenz für neue Eingabepfade: Neue Grenzen werden nicht verstreut eingeführt, sondern hier eingeordnet.
 
 ## 1. Begriffe: sechs Arten von Grenzen
 
@@ -39,11 +39,12 @@ Spalte „Art“ nach Abschnitt 1. Dateiangaben beziehen sich auf das Repository
 | Frei | `"frei"` | beliebig endlich | G | Positionen, Drehwinkel, Versätze (negativ erlaubt) |
 | Zahlfeld/OptZahlfeld | `felder.tsx`, Prop `art` | Ungültiges: markiert (`aria-invalid`), Meldung, **kein** `onChange`; letzter gültiger Wert bleibt | G | QA-001 |
 | Schnell-Einfügen | `grundkoerper.tsx` | Alle Felder werden geprüft, bei einem Fehler keine Änderung; Ring: Innen < Außen | G | QA-001 |
-| Bohrungs-Panel | `lochkreis_panel.tsx` | Ø ≥ 0,05; Tiefe, Senkung, Abstände geprüft; Lochkreis-Ø ≥ `MASS_MIN_MM` | G | QA-001 |
-| Maß im Blatt | `zeichnen.masseSetzen` | 0,05 ≤ Wert ≤ 500 mm, sonst `null` (Feld bleibt offen) | G / A | 500 mm Oberer Zeichenbereich |
-| Skizzen-/Flächenfelder | `skizze.ts`, `flaeche.ts`, `zeichenblatt.tsx` | Rechteck, Kreis, Höhe, Tiefe ≥ `MASS_MIN_MM`; Extrusionshöhe ≥ 0,05 sonst Fehler (keine Anhebung) | G | B2-01/QA-FINAL-001 |
+| Bohrungs-Panel | `lochkreis_panel.tsx` | Ø ≥ 0,05; Tiefe, Senkung, Abstände geprüft; Lochkreis-Ø ≥ `MASS_MIN_MM`; Sackloch: Radius, Starthöhe `Teilhöhe − Tiefe` und Werkzeughöhe `Tiefe + 1` mit `bereinigenFein` (B3-01) | G | QA-001 |
+| Maß im Blatt | `zeichnen.masseSetzen` | 0,05 ≤ Wert ≤ 500 mm, sonst `null` (Feld bleibt offen); Rundung nur Gleitkommarauschen (`bereinigenFein`) | G / A | 500 mm Oberer Zeichenbereich |
+| Skizzen-/Flächenfelder | `skizze_panel.tsx`, `skizze.ts`, `flaeche.ts`, `zeichenblatt.tsx` | Rechteck, Kreis, Bogen, Höhe, Tiefe ≥ `MASS_MIN_MM`; Extrusionshöhe ≥ 0,05 sonst Fehler (keine Anhebung); Kreis-Ø → Radius ohne Klemmung (B3-02: früher `Math.max(0.2, v/2)`), Skizzenkoordinaten und -maße mit `bereinigenFein`; Flächenkontur und -tiefe mit `rundeFein` (früher auf 0,001 mm gerundet und bei < 0,4 mm als „keine Kontur“ verworfen) | G | B2-01/QA-FINAL-001/B3-02 |
 | Backend-Prüfung | `eigenteil.eigenteil_pruefen`, `flaeche.kontur_pruefen` | Rechteck, Kreis (Ø), Kugel (Ø), Kegel (je Ø 0 oder ≥ 0,05), Ellipse (beide Achsen), Höhen, Tiefen; Meldungen mit `mm_text()` (0,05 statt 0.1) | G | Unabhängige Prüfung auch für Projektdateien |
 | Vieleck-Mindestfläche | `MIN_FLAECHE_MM2` = (0,05/2)² | Fläche kleiner: „keine Fläche“ | G | Entartete (gerade) Vielecke, nicht kleine gültige |
+| Kegeldurchmesser | `eigenteil_pruefen` | **Neue Eingaben:** Ø 0 oder ≥ 0,05 mm. **Bestandsprojekte** (aus Datei geladen, `bestand_mass: true`): Ø ≥ 0,01 mm (`MIN_BESTAND_MM`), siehe Abschnitt 8 | G | B2-01 / B3-03 |
 | Bauraum | `eigenteil_pruefen` (256 mm), `_bauraum_fehler` (+0,2 mm) | Hülle ≤ Bauraum | D / R | Drucker Bambu Lab P2S |
 
 ### 3.2 Radius-/Durchmesserumrechnung und interne Speicherung
@@ -54,7 +55,7 @@ Spalte „Art“ nach Abschnitt 1. Dateiangaben beziehen sich auf das Repository
 | Ø → Radius | `grundkoerper` (`dW / 2`), `Zahlfeld`-Handler (`bereinigenFein(v / 2)`), `masseSetzen`, Flächenskizze (`bereinigenFein`), Lochkreis | Division ohne weitere Klemmung | G |
 | Radius → Ø (Anzeige) | `bereinigenFein(r * 2)` | Anzeige ohne 3-Stellen-Rundung | A |
 | `bereinigenFein` | `zeichnen.ts` | Rundet nur Gleitkommarauschen (9 Stellen) | – |
-| `bereinigen` | `zeichnen.ts` | 3 Stellen (0,001 mm) nur für **Positionen/Koordinaten** und Zeichenrasterwerte | A |
+| `bereinigen` | `zeichnen.ts` | 3 Stellen (0,001 mm) **nur für Positionen/Koordinaten** und Mauswerte (Koordinatenraster); nie für Durchmesser, Radien, Breiten, Tiefen, Höhen, Tiefen von Bohrungen/Ausschnitten | A |
 | Speichern/Laden | `projekt_speichern`, `projekt_laden`, `Eigenteil.to_dict/from_dict` | Keine Rundung; Test: Formen nach Roundtrip identisch (`test_massmatrix_native`) | – |
 
 ### 3.3 Geometrieerzeugung, Skalierung, Transformation
@@ -82,7 +83,7 @@ Spalte „Art“ nach Abschnitt 1. Dateiangaben beziehen sich auf das Repository
 | Volumen | `ansicht3d.tsx`, `zeichenblatt.tsx` | unter 1000 mm³ in mm³, sonst cm³ | A |
 | Darstellungsmindeststärken | `ansicht3d.tsx` (`Math.max(0.4/0.2, …)` in Auswahl- und Griffgeometrie) | Nur Darstellung der Hüllen; ändern keine Daten | A |
 | Messheuristik | `messen_kern.ts` (z. B. Kreiserkennung ab Radius 0,4 mm, Fehlergrenzen relativ 2–3 %) | Näherung für Netzmessung („≈“), keine Konstruktionsgrenze | A |
-| Mausschwellen | `zeichnen.ts`/`flaeche.ts` `MIN_MM` = 0,4 mm, `zeichenblatt.tsx` 0,4 mm | Aufziehen einer Form per Maus unter 0,4 mm gilt als Klick | A |
+| Mausschwellen | `zeichnen.ts` `MIN_MM`, `flaeche.ts` `ZUG_MIN_MM`, `zeichenblatt.tsx` = 0,4 mm | Aufziehen einer Form per Maus unter 0,4 mm gilt als Klick. Getrennt von der Eingabevalidierung: `konturAusEntwurf` und alle numerischen Eingaben prüfen gegen `MASS_MIN_MM` | A |
 | Zeichenraster | `RASTER_AUSWAHL` 0,1 / 0,5 / 1 / 5 / 10 mm | Bedienung | A |
 
 ### 3.5 Tessellierung
@@ -93,6 +94,7 @@ Spalte „Art“ nach Abschnitt 1. Dateiangaben beziehen sich auf das Repository
 | Größenabhängig | `_tess_toleranz` | `min(Standard, 0,25 × kleinste Abmessung einer gekrümmten Fläche)`, Minimum 0,005 mm | N | OpenCascade sättigt ab etwa 1/5 des Radius (Kugel 8000 Dreiecke). Ø 0,05 mm: Toleranz 0,0125 mm = 17 500 Dreiecke, 0,08 % Volumenfehler (Standard: 800 Dreiecke, 1,7 %). 0,002 mm kostete 358 000 Dreiecke und 38 s |
 | Winkel | `export_stl`: `AngularDeflection` 0,174 rad (10°) | unverändert | N | Sehnenfehler großer Rundungen |
 | Normale Teile | unverändert | Faces ≥ 0,32 mm: Toleranz bleibt 0,08 mm | N | keine Änderung bestehender Exporte |
+| Auflösung je Format | – | Die Facettenzahl unterscheidet sich: STL über `meshFromShape` mit Winkelgrenze 10° (Kugel Ø 0,05 mm: 2 648 Facetten, 0,55 % Volumenfehler), 3MF über `tessellate` (17 558 Dreiecke, 0,08 %). Beide liegen unter 1 %. | N | Messung der unabhängigen Prüfung beta.3 |
 
 ### 3.6 Exportvalidierung
 
@@ -103,7 +105,7 @@ Spalte „Art“ nach Abschnitt 1. Dateiangaben beziehen sich auf das Repository
 | Zusammenfallende Eckpunkte | `stlcheck` | Fehler, wenn zwei Eckpunkte einer Facette auf denselben Rasterpunkt fallen | N | erkennt degenerierte Dreiecke |
 | Geschlossenheit | `stlcheck`, `fc_worker._mesh_info` | jede Kante genau 2×, konsistente Orientierung, mannigfaltige Eckpunkte; FreeCAD `isSolid`, `hasNonManifolds` | N | Wasserdichtigkeit |
 | Selbstschnitt | `_selbstschnitt` | FreeCAD-Prüfung mit absoluten Toleranzen: Netze unter 20 mm Größe werden für die Prüfung auf 20 mm vergrößert | N | Die Prüfung meldete bei Ø-0,05-mm-Zylindern fälschlich Selbstüberschneidungen |
-| Hüllmaß-Soll | `stlcheck` (Toleranz 0,75 mm), `_passt_soll` (0,6 mm) | Toleranz höchstens die **halbe kleinste Soll-Abmessung** | N | Bei 0,05-mm-Teilen sonst wirkungslos |
+| Hüllmaß-Soll | `stlcheck` (Toleranz 0,75 mm), `_passt_soll` (0,6 mm), Abgleich BRep gegen STL im Worker (`mesh_bbox_ok`, 0,8 mm) | Toleranz höchstens die **halbe kleinste Soll- bzw. BRep-Abmessung** | N | Bei 0,05-mm-Teilen sonst wirkungslos (beta.4: auch der Worker-Abgleich, früher absolut 0,8 mm) |
 | Lage | `stlcheck` ZMin −0,2 bis +0,6 mm | unverändert | R | Druckbettlage |
 | Bauraum | `_bauraum_fehler`, `engine` | 256 mm (+0,2 mm bzw. +0,01 mm) | D / R | Drucker |
 | 3MF | `cad_kernel/threemf.py` | Koordinaten 6 Nachkommastellen (1 nm), früher 4 (0,1 µm); `pruefe_3mf`: Einheit mm, ≥ 4 Dreiecke | N | 0,05 mm mit 0,1 µm = 0,2 % |
@@ -137,7 +139,7 @@ Spalte „Art“ nach Abschnitt 1. Dateiangaben beziehen sich auf das Repository
 | Gehäuse/Kabel/Ersatzteile Mindestwand | 1,2 mm (Vielfaches von 0,4 mm) | R | Druckbarkeit, vom Generator erklärt und abgelehnt |
 | Schraubdom Mindestwand/-höhe | 0,8 mm / 1 mm | R | Druckregel; jetzt ohne stille Korrektur (B2-03) |
 | Pixelschrift Mindestpixel | 0,4 mm (`MIN_PIXEL_MM`) | R | Lesbarkeit/Druck |
-| Mausschwelle Aufziehen | 0,4 mm | A | verhindert Formen durch Klicks |
+| Mausschwelle Aufziehen | 0,4 mm (`MIN_MM`, `ZUG_MIN_MM`) | A | verhindert Formen durch Klicks; wirkt nur auf Mausbewegungen, nicht auf Eingaben |
 | Darstellungsmindeststärken in der 3D-Ansicht | 0,2 / 0,4 mm | A | nur Hüllen, keine Daten |
 | Messheuristik (Kreiserkennung ab Radius 0,4 mm u. a.) | – | A | Näherung am Netz, „≈“ gekennzeichnet |
 | Druckhinweis Dünne Wand 0,8 mm, Brücke 10 mm | – | D | nur Hinweis |
@@ -169,3 +171,59 @@ Spalte „Art“ nach Abschnitt 1. Dateiangaben beziehen sich auf das Repository
 | Native Schnittvolumen | `tests/test_qa_schnittvolumen_native.py` | 36 Schnittfälle von Codex (Grundkörper 8 / 100 000 / 15 625 000 mm³, Werkzeugkante 0,05 / 0,051 mm, sechs Kontaktarten) und Grenzwerte |
 | E2E | `tests/e2e/qa_094_beta3.spec.ts`, `qa_094_beta2.spec.ts` (Codex, unverändert), `qa_094_abschluss.spec.ts`, `qa_094_praxis.spec.ts` | Oberfläche → gespeicherte Datei → Export; 3D-Info; Schraubdom |
 | Praxisprojekte | `docs/qa/projekte`, `beta2-fixtures` | neun Projekte öffnen, exportieren, unabhängig vermessen (`final_geometrie.py`) |
+
+## 8. Fundstellen der Rundungs- und Klemmungssuche (beta.4) mit Bewertung
+
+Gesucht wurde projektweit nach `Math.round`, `toFixed`, `Math.max`/`Math.min` mit Maßkonstanten, `bereinigen`, Python-`round`, festen Mindestmaßen (0,2 / 0,4 / 1 / 2), versteckten Standardwerten (`|| 4`), Durchmesser-Radius-Umrechnungen und abweichenden Frontend-/Backend-Regeln. Bewertung: **K** Korrigiert (veränderte Eingabe oder Geometrie), **A** Anzeige/Bedienung (korrekt), **P** Positions-/Koordinatenraster 0,001 mm (korrekt, dokumentiert), **D** Druck-/Generatorregel (korrekt, dokumentiert).
+
+| Fundstelle | Befund | Bewertung |
+|---|---|---|
+| `lochkreis_panel.tsx` Sackloch/Bohrung (`r`, `z_mm`, `h_mm`) | `bereinigen` auf 3 Stellen: Ø 0,057 → 0,058, Tiefe 0,0567 → 0,057 (B3-01) | **K** `bereinigenFein` |
+| `lochkreis_panel.tsx` Lochkreis laden (`setBohrungD`) | Beim Bearbeiten eines vorhandenen Lochkreises wurde der Ø auf 3 Stellen gerundet zurückgeschrieben: schleichende Maßänderung | **K** |
+| `lochkreis_panel.tsx` Vorschau (`Math.max(2, …)`, `Math.max(0.4, …)`) | feste Mindesttiefen nur in der Vorschau des Bohrwerkzeugs | **K** (zeigt jetzt die Eingabe; Vorschau ändert keine Daten) |
+| `skizze_panel.tsx` Kreis-Ø (`Math.max(0.2, v / 2)` + `bereinigen`) | Ø 0,057 → 0,4 mm (B3-02) | **K** |
+| `skizze_panel.tsx` Bogenradius (`Math.max(0.4, v)`) | Radius unter 0,4 mm angehoben | **K** |
+| `skizze.ts` Konvertierung (27× `bereinigen`) | Rechteck-/Kreismaße auf 0,001 mm gerundet | **K** `bereinigenFein` |
+| `skizze.ts` Solver (`Math.max(0.4, Länge)`) | kurze Linien wurden beim Parallel-/Rechtwinklig-Lösen auf 0,4 mm verlängert | **K** (nur bei Länge 0 Ersatzwert) |
+| `flaeche.ts` `runde()` | Flächenkontur b, t, r, Tiefe und Ebenenvektoren auf 0,001 gerundet; Vektorrundung ergibt Winkelfehler bis 0,06° | **K** `rundeFein` (Positionen bleiben **P**) |
+| `flaeche.ts` `konturAusEntwurf` (`MIN_MM` 0,4) | getippte Kontur unter 0,4 mm wurde still verworfen („Zuerst eine Kontur zeichnen“) | **K** prüft gegen `MASS_MIN_MM`; Mausschwelle getrennt als `ZUG_MIN_MM` |
+| `fc_worker._flaechen_werkzeug` Aufbau auf Fläche | Der Aufbau startet ohne Überlappung genau in der Ebene; die gespeicherte Ebene (32-Bit-Netz, 3-Stellen-Rundung der Projektdatei) lag um bis zu 0,5 µm daneben. Mit exakt gespeicherten Richtungsvektoren (beta.4, `rundeFein`) zerfiel der Körper in zwei Teile (QA F) | **K** `_ebene_an_flaeche` legt Ursprung und Richtungen auf die tatsächliche ebene Körperfläche (Abstand ≤ 0,02 mm, Winkel ≤ 1°); Konturmaße bleiben unverändert |
+| `bedingungen.tsx`, `sidecar/bedingungen.py` | gekoppelte Breite/Tiefe: Rundung 0,001 und Boden 0,4 mm | **K** 1e-9, Boden `MIN_MASS_MM` |
+| `zeichnen.ts` `masswertText`, Meldungen, `ansicht3d.tsx` Maßfelder | Anzeigetext des Ø auf 3 Stellen, wird beim Bestätigen zurückgeschrieben | **K** `bereinigenFein`/`formatMm` |
+| `zeichenblatt.tsx` Text-Gravur (`z_mm`, `h_mm`) | Gravurtiefe auf 3 Stellen gerundet | **K** |
+| `schrauben.ts` Dom (`r`) | Radius aus Wand + Loch auf 3 Stellen | **K** |
+| `import.ts` SVG/DXF (`r`, `b`, `t`, `radius`) | importierte Maße auf 3 Stellen | **K** (Koordinaten **P**) |
+| `sidecar/eigenteil.py` Sollmaße (`round(…, 3)`) | Sollgröße auf 3 Stellen | **K** 9 Stellen |
+| `sidecar/engine.py` Stückliste (`round(…, 2)`) | Maße unter 1 mm erschienen als „0,05“ für 0,0567 | **K** dynamische Stellen |
+| `sidecar/fc_worker.py` Abgleich BRep gegen STL (0,8 mm) | absolute Toleranz | **K** relativ begrenzt |
+| `stl_import.ts`, `stl_bereich.ts`, `zeichenblatt.tsx` STL-Bereichsfelder | Mindestmaß 0,4 → `MASS_MIN_MM` (beta.3); Bereichsränder ±0,5 mm um den Klickpunkt | Mindestmaß **K**, Klickränder **A** |
+| `zeichnen.ts` `snap`/`raster` (`Math.round(wert / raster) * raster`) | Einrasten auf das Zeichenraster | **A** (abschaltbar, Bedienung) |
+| `zeichnen.ts` `kreisAus`, `rechteckAus`, `langlochAus` (`bereinigen`) | aus Mauszügen erzeugte Maße | **P/A** (numerische Eingaben laufen über `masseSetzen`) |
+| `zeichenblatt.tsx` `toFixed(1)` Live-Maße beim Aufziehen | Anzeige | **K** `formatMm` |
+| `ansicht3d.tsx` `Math.round(…)` (Gizmo-Pixel, Schrittraster, Vorschau-Schlüssel) | Interaktion und Cache-Schlüssel | **A** |
+| `ansicht3d.tsx` `Math.max(0.4/0.2, …)` in Hüllgeometrie | Darstellungsmindeststärke der Auswahlhüllen | **A** |
+| `messen_kern.ts` Kreiserkennung ab Radius 0,4 mm, relative Fehlergrenzen | Näherung am Netz (STL-Messung, „≈“) | **A** |
+| `drehen.tsx`, `drehung.py` Winkelrundung 0,001° | Winkel, keine Längenmaße | **P** |
+| `zeichenblatt.tsx` Kantenwert-Schlüssel (`Math.round(w * 1000)`) | nur Cache-Revision der Vorschau | **A** |
+| `erweitert.tsx` Dom: Wand ≥ 0,8 mm, Höhe ≥ 1 mm | Generatorregel, jetzt mit Bestätigung (beta.3) | **D** |
+| `druckpruefung_geom.py`, `eigenteil.kleine_details_hinweise` | Druckhinweise (0,4 mm Düse, 0,8 mm Wand) | **D** |
+| `fc_worker.py` Kanten-/Messdaten (`round(…, 3/4)`) | Koordinaten der Kantenauswahl (Positionen) | **P** |
+| `layout.py`, `montage.py`, `autofill.py` Rundungen (3 Stellen) | Schubladen-Planung in Rasterzellen | **P/D** |
+| Generatoren (`ersatzteil`, `kabel`, `gehaeuse`) | Mindestwände 1,2 mm u. a. mit Meldung | **D** |
+
+Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS_MM`, Rundung `bereinigenFein`, Anzeige `formatMm` bzw. `mm_text`. Keine werkzeugspezifische Eigenregel für Mindestmaße außer den hier genannten.
+
+## 9. Kompatibilitätsstrategie für Bestandsprojekte (B3-03)
+
+**Problem.** Beta 3 verschärfte für Kegel die Regel auf „Ø 0 oder ≥ 0,05 mm“ (B2-01). Ein in Beta 2 gespeichertes und exportiertes Projekt mit einem Kegelstumpf (oben Ø 0,025 mm) wurde dadurch beim Export gesperrt.
+
+**Prinzip.** Die Mindestmaße gelten für **neue Eingaben**. Ein bestehendes Projekt wird nach seiner **geometrischen Gültigkeit** beurteilt; die Geometrie wird nie verändert, nicht vergrößert und nicht stillschweigend neu bewertet.
+
+**Umsetzung (ohne neue Projektformatversion, Format v2).**
+1. Beim Laden (`Eigenteil.from_dict`) markiert das Backend jeden Kegel, dessen Durchmesser zwischen `MIN_BESTAND_MM` (0,01 mm) und `MIN_MASS_MM` (0,05 mm) liegt, mit dem **optionalen** Feld `bestand_mass: true` (Kopie der Formdaten, Originale bleiben unverändert). Alte Programmversionen ignorieren das Feld.
+2. `eigenteil_pruefen` wendet für markierte Kegel die Untergrenze 0,01 mm an, für alle anderen die aktuelle 0,05 mm. Unter 0,01 mm bleibt der Kegel ungültig (nicht als zuverlässig konstruierbar nachgewiesen; Messung in beta.1: 0,01 mm gültig).
+3. Direkt konstruierte Teile (Tests, neue Eingaben über die Oberfläche) tragen die Markierung nicht und unterliegen der aktuellen Grenze. Die Oberfläche prüft jedes **geänderte** Maß gegen `pruefeMass`: Ø 0,03 mm im Feld „Oben-Ø“ wird abgewiesen, der gespeicherte Bestandswert bleibt.
+4. Bearbeiten anderer Eigenschaften, Duplizieren, Undo/Redo, Speichern und Wiederöffnen lassen das Bestandsmaß unverändert (getestet). Skalieren mit Faktor ≥ 1 ist erlaubt, weil es kein kleineres Maß erzeugt; Verkleinern unter 0,05 mm wird gemeldet.
+5. Die Geometrievalidierung wird **nicht pauschal umgangen**: Bauraum, Mindestwerte aller anderen Formen, Gültigkeit des Volumenkörpers, Kontaktprüfung und Exportprüfungen gelten unverändert.
+
+**Historisch zulässige Maße.** Verglichen wurden die Prüfregeln aller Betas: Alle übrigen Mindestmaße wurden mit beta.1 (0,4 → 0,05 mm) und beta.3 (Vieleck-Mindestfläche) **großzügiger**, nicht strenger. Bestandsprojekte mit Maßen ≥ 0,4 mm bleiben daher unverändert gültig; der Kegel war die einzige Verschärfung. Tests: `BestandsprojekteB3` (Python), `test_bestandskegel_aus_frueheren_betas_bleiben_exportierbar` (nativ, Ø 0,01 bis 0,049 mm unten und oben, Volumen gegen die Kegelstumpfformel), `qa_final_durchmesser.test.tsx` (Bearbeiten, Duplizieren, Undo/Redo), Codex `Kegelstumpf-Alt.cadstudio.json` (Playwright).

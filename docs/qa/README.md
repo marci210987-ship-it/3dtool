@@ -183,7 +183,7 @@ Nicht geprüft: Slicebarkeit (kein Slicer installiert), physischer Druck.
 
 ## Fehlerkorrektur 0.9.4-beta.3 (nach `docs/qa/0.9.4-beta.2-nachpruefung.md`)
 
-Ausführliche Dokumentation aller Grenzen, Rundungen und Toleranzen: [massaudit-0.9.4-beta.3.md](massaudit-0.9.4-beta.3.md).
+Ausführliche Dokumentation aller Grenzen, Rundungen und Toleranzen: [massaudit.md](massaudit.md).
 
 | Befund | Ursache | Behebung | Nachweis |
 |---|---|---|---|

@@ -1,0 +1,216 @@
+{
+  "tessellation": [
+    {
+      "diameter_mm": 0.05,
+      "adaptive": false,
+      "deflection_mm": 0.08,
+      "triangles": 800,
+      "bytes": 40084,
+      "meshing_s": 0.012516,
+      "3mf_triangles": 800,
+      "3mf_bytes": 8779,
+      "3mf_tessellation_s": 0.008003,
+      "volume_error_percent": 1.7437267253997852,
+      "maximum_extent_error_mm": 0.0003468312323093442
+    },
+    {
+      "diameter_mm": 0.05,
+      "adaptive": true,
+      "deflection_mm": 0.0125,
+      "triangles": 2648,
+      "bytes": 132484,
+      "meshing_s": 0.020619,
+      "3mf_triangles": 17558,
+      "3mf_bytes": 190926,
+      "3mf_tessellation_s": 0.344416,
+      "volume_error_percent": 0.553468434294764,
+      "maximum_extent_error_mm": 9.122043848037997e-05
+    },
+    {
+      "diameter_mm": 0.057,
+      "adaptive": false,
+      "deflection_mm": 0.08,
+      "triangles": 942,
+      "bytes": 47184,
+      "meshing_s": 0.044408,
+      "3mf_triangles": 942,
+      "3mf_bytes": 9389,
+      "3mf_tessellation_s": 0.005276,
+      "volume_error_percent": 1.4917541807878631,
+      "maximum_extent_error_mm": 2.980232033378272e-11
+    },
+    {
+      "diameter_mm": 0.057,
+      "adaptive": true,
+      "deflection_mm": 0.01425,
+      "triangles": 2648,
+      "bytes": 132484,
+      "meshing_s": 0.06886,
+      "3mf_triangles": 13714,
+      "3mf_bytes": 143850,
+      "3mf_tessellation_s": 0.489759,
+      "volume_error_percent": 0.554035126410322,
+      "maximum_extent_error_mm": 0.00010399517416954246
+    },
+    {
+      "diameter_mm": 0.073,
+      "adaptive": false,
+      "deflection_mm": 0.08,
+      "triangles": 1626,
+      "bytes": 81384,
+      "meshing_s": 0.011308,
+      "3mf_triangles": 1626,
+      "3mf_bytes": 17483,
+      "3mf_tessellation_s": 0.047558,
+      "volume_error_percent": 0.872315966638769,
+      "maximum_extent_error_mm": 0.00030201408267020724
+    },
+    {
+      "diameter_mm": 0.073,
+      "adaptive": true,
+      "deflection_mm": 0.01825,
+      "triangles": 2648,
+      "bytes": 132484,
+      "meshing_s": 0.014406,
+      "3mf_triangles": 8726,
+      "3mf_bytes": 89635,
+      "3mf_tessellation_s": 0.126488,
+      "volume_error_percent": 0.5532921935459333,
+      "maximum_extent_error_mm": 0.00013318765163421176
+    },
+    {
+      "diameter_mm": 0.177,
+      "adaptive": false,
+      "deflection_mm": 0.08,
+      "triangles": 2644,
+      "bytes": 132284,
+      "meshing_s": 0.14105,
+      "3mf_triangles": 7902,
+      "3mf_bytes": 81641,
+      "3mf_tessellation_s": 0.139094,
+      "volume_error_percent": 0.5515379701887364,
+      "maximum_extent_error_mm": 0.0003229219913482573
+    },
+    {
+      "diameter_mm": 0.177,
+      "adaptive": true,
+      "deflection_mm": 0.04425,
+      "triangles": 2648,
+      "bytes": 132484,
+      "meshing_s": 0.040549,
+      "3mf_triangles": 8000,
+      "3mf_bytes": 82676,
+      "3mf_tessellation_s": 0.25148,
+      "volume_error_percent": 0.5526365769929995,
+      "maximum_extent_error_mm": 0.0003229219913482573
+    },
+    {
+      "diameter_mm": 0.357,
+      "adaptive": false,
+      "deflection_mm": 0.08,
+      "triangles": 2648,
+      "bytes": 132484,
+      "meshing_s": 0.07499,
+      "3mf_triangles": 8000,
+      "3mf_bytes": 83142,
+      "3mf_tessellation_s": 0.216505,
+      "volume_error_percent": 0.55362125799753,
+      "maximum_extent_error_mm": 0.0006513364315032799
+    },
+    {
+      "diameter_mm": 0.357,
+      "adaptive": true,
+      "deflection_mm": 0.08,
+      "triangles": 2648,
+      "bytes": 132484,
+      "meshing_s": 0.057662,
+      "3mf_triangles": 8000,
+      "3mf_bytes": 83142,
+      "3mf_tessellation_s": 0.180676,
+      "volume_error_percent": 0.55362125799753,
+      "maximum_extent_error_mm": 0.0006513364315032799
+    },
+    {
+      "diameter_mm": 8.0,
+      "adaptive": false,
+      "deflection_mm": 0.08,
+      "triangles": 2648,
+      "bytes": 132484,
+      "meshing_s": 0.025825,
+      "3mf_triangles": 8000,
+      "3mf_bytes": 83285,
+      "3mf_tessellation_s": 0.185079,
+      "volume_error_percent": 0.5535498985301783,
+      "maximum_extent_error_mm": 0.014595508575439453
+    },
+    {
+      "diameter_mm": 8.0,
+      "adaptive": true,
+      "deflection_mm": 0.08,
+      "triangles": 2648,
+      "bytes": 132484,
+      "meshing_s": 0.022991,
+      "3mf_triangles": 8000,
+      "3mf_bytes": 83285,
+      "3mf_tessellation_s": 0.177159,
+      "volume_error_percent": 0.5535498985301783,
+      "maximum_extent_error_mm": 0.014595508575439453
+    }
+  ],
+  "invalid_meshes": [
+    {
+      "diameter_mm": 0.057,
+      "case": "offen",
+      "rejected": true,
+      "reason": "Netz ist nicht wasserdicht/mannigfaltig (offene oder mehrfache Kanten: 3)."
+    },
+    {
+      "diameter_mm": 0.057,
+      "case": "inkonsistente Orientierung",
+      "rejected": true,
+      "reason": "Dreiecksorientierung ist nicht konsistent (3 Kanten)."
+    },
+    {
+      "diameter_mm": 0.057,
+      "case": "Selbstschnitt",
+      "rejected": true,
+      "reason": "STL-Netz fehlerhaft (Selbstüberschneidungen) – im Slicer prüfen oder reparieren."
+    },
+    {
+      "diameter_mm": 6,
+      "case": "offen",
+      "rejected": true,
+      "reason": "Netz ist nicht wasserdicht/mannigfaltig (offene oder mehrfache Kanten: 3)."
+    },
+    {
+      "diameter_mm": 6,
+      "case": "inkonsistente Orientierung",
+      "rejected": true,
+      "reason": "Dreiecksorientierung ist nicht konsistent (3 Kanten)."
+    },
+    {
+      "diameter_mm": 6,
+      "case": "Selbstschnitt",
+      "rejected": true,
+      "reason": "STL-Netz fehlerhaft (Selbstüberschneidungen) – im Slicer prüfen oder reparieren."
+    }
+  ],
+  "measured_export": [
+    {
+      "box_mm": [
+        0.057,
+        0.063,
+        0.079
+      ],
+      "volume_mm3": 0.00028368900000000005
+    },
+    {
+      "box_mm": [
+        0.05700000002980232,
+        0.06300000101327896,
+        0.07900000363588333
+      ],
+      "volume_mm3": 0.0002836890344042331
+    }
+  ]
+}

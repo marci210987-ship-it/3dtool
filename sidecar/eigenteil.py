@@ -23,6 +23,12 @@ MIN_MASS_MM = 0.05
 # Nur ein Hinweis, kein Fehler (siehe kleine_details_hinweise).
 DRUCK_MIN_MM = 0.4
 
+# Kompatibilität bestehender Projekte (B3-03): Die Regel „Kegeldurchmesser 0 oder mindestens 0,05 mm“ gilt für NEUE Eingaben.
+# Ein aus einer Projektdatei geladener Kegel (`Eigenteil.from_dict`) mit einem Durchmesser zwischen MIN_BESTAND_MM und
+# MIN_MASS_MM wurde in früheren Betaversionen akzeptiert und exportiert. Er wird mit `bestand_mass: true` markiert, behält seine
+# Geometrie und bleibt exportierbar. Unter MIN_BESTAND_MM (0,01 mm, in der Pipeline nachgewiesen verlässlich) bleibt er ungültig.
+MIN_BESTAND_MM = 0.01
+
 
 # Kleinste Fläche eines Vielecks (mm²): entartete (gerade) Vielecke, nicht kleine gültige Formen
 MIN_FLAECHE_MM2 = (MIN_MASS_MM / 2.0) ** 2
@@ -85,10 +91,25 @@ class Eigenteil:
         raw = {k: v for k, v in data.items() if k in known}
         from sidecar.bedingungen import anwenden
         raw["formen"] = anwenden(raw.get("formen") or [], raw.get("bedingungen") or [])
+        raw["formen"] = [dict(f) if isinstance(f, dict) else f for f in raw["formen"]]
+        _bestand_markieren(raw["formen"])
         return Eigenteil(**raw)
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def _bestand_markieren(formen) -> None:
+    """Markiert geladene Kegel mit einem Durchmesser unter der Mindestgröße für neue Eingaben als Bestandsmaß (B3-03)."""
+    for form in formen or []:
+        if not isinstance(form, dict) or form.get("typ") != "kegel" or form.get("bestand_mass"):
+            continue
+        try:
+            durchmesser = [2.0 * float(form.get("r") or 0.0), 2.0 * float(form.get("r2") or 0.0)]
+        except (TypeError, ValueError):
+            continue
+        if any(0 < d < MIN_MASS_MM for d in durchmesser) and all(d == 0 or d >= MIN_BESTAND_MM - 1e-12 for d in durchmesser):
+            form["bestand_mass"] = True
 
 
 KANTEN_ARTEN = {"keine": 0, "fase": 1, "rund": 2}
@@ -214,7 +235,7 @@ def eigenteil_hoehe(teil: "Eigenteil") -> float:
         bb = teil.mesh_stl.get("bbox_mm") or []
         sk = teil.mesh_stl.get("skala") or [1.0, 1.0, 1.0]
         if len(bb) == 6:
-            hoechste = max(hoechste, round(max(MIN_MASS_MM, (float(bb[5]) - float(bb[2])) * float(sk[2])), 3))
+            hoechste = max(hoechste, round(max(MIN_MASS_MM, (float(bb[5]) - float(bb[2])) * float(sk[2])), 9))
     for form in teil.formen:
         if form.get("loch"):
             continue
@@ -653,10 +674,12 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
                     fehler.append("%s: Kegel ist kleiner als %s mm." % (marke, mm_text(MIN_MASS_MM)))
                     continue
                 # Jeder Durchmesser ist entweder 0 (Spitze) oder mindestens die Mindestgröße (B2-01)
+                # Bestandsprojekte (B3-03): bestehende Maße bis herunter zu MIN_BESTAND_MM bleiben gültig
+                untergrenze = MIN_BESTAND_MM if form.get("bestand_mass") else MIN_MASS_MM
                 for seite_kegel, radius_kegel in (("unten", r1), ("oben", r2)):
-                    if 0 < radius_kegel * 2 < MIN_MASS_MM:
-                        fehler.append("%s: Der Durchmesser %s muss 0 (Spitze) oder mindestens %s mm sein." % (marke, seite_kegel, mm_text(MIN_MASS_MM)))
-                if any(0 < r * 2 < MIN_MASS_MM for r in (r1, r2)):
+                    if 0 < radius_kegel * 2 < untergrenze - 1e-12:
+                        fehler.append("%s: Der Durchmesser %s muss 0 (Spitze) oder mindestens %s mm sein." % (marke, seite_kegel, mm_text(untergrenze)))
+                if any(0 < r * 2 < untergrenze - 1e-12 for r in (r1, r2)):
                     continue
             elif typ == "ellipse":
                 if _zahl(form.get("rx"), "Halbachse x") * 2 < MIN_MASS_MM or _zahl(form.get("ry"), "Halbachse y") * 2 < MIN_MASS_MM:
@@ -787,7 +810,7 @@ def eigenteil_sollgroesse(teil: Eigenteil) -> list[float] | None:
         x0, y0, x1, y1 = min(x0, pb[0]), min(y0, pb[1]), max(x1, pb[2]), max(y1, pb[3])
     if x0 == math.inf:
         return None
-    return [round(x1 - x0, 3), round(y1 - y0, 3), round(eigenteil_hoehe(teil), 3)]
+    return [round(x1 - x0, 9), round(y1 - y0, 9), round(eigenteil_hoehe(teil), 9)]
 
 
 def eigenteil_rechteck_mm(teil: Eigenteil) -> tuple[float, float, float, float] | None:

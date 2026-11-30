@@ -76,7 +76,8 @@ export interface LageKontext {
   dreh3d?: Dreh3d | null;
 }
 
-const MIN_MM = 0.4; // Mindestgröße einer gezogenen Skizze (Maus-Rauschen); geometrische Grenze: MASS_MIN_MM
+/** Bedienung: Ein Zug mit der Maus unter dieser Größe gilt als Klick. Hat nichts mit der geometrischen Mindestgrenze (MASS_MIN_MM) zu tun, die für Eingaben und Konturen gilt. */
+const ZUG_MIN_MM = 0.4;
 const COS_WACHSEN = Math.cos((2 * Math.PI) / 180);
 const ABSTAND_WACHSEN = 0.08;
 
@@ -546,8 +547,14 @@ export function fangZieleDerFlaeche(flaeche: Pick<PlanareFlaeche, "fang" | "kant
   return ziele;
 }
 
+/** Koordinatenraster 0,001 mm für Positionen (Mausfang); Maße und Richtungsvektoren dagegen mit `rundeFein`. */
 function runde(v: number): number {
   return Math.round(v * 1000) / 1000 + 0;
+}
+
+/** Rundet nur Gleitkommarauschen (9 Stellen): Maße und Richtungsvektoren bleiben so, wie sie eingegeben wurden. */
+function rundeFein(v: number): number {
+  return Math.round(v * 1e9) / 1e9 + 0;
 }
 
 export function rechteckAusZug(a: Punkt, b: Punkt): { x: number; y: number; b: number; t: number } | null {
@@ -555,21 +562,21 @@ export function rechteckAusZug(a: Punkt, b: Punkt): { x: number; y: number; b: n
   const y = Math.min(a[1], b[1]);
   const breite = Math.abs(b[0] - a[0]);
   const hoehe = Math.abs(b[1] - a[1]);
-  if (breite < MASS_MIN_MM || hoehe < MASS_MIN_MM) return null;
-  return { x: runde(x), y: runde(y), b: runde(breite), t: runde(hoehe) };
+  if (breite < ZUG_MIN_MM || hoehe < ZUG_MIN_MM) return null;
+  return { x: runde(x), y: runde(y), b: rundeFein(breite), t: rundeFein(hoehe) };
 }
 
 export function kreisAusZug(mitte: Punkt, rand: Punkt): { x: number; y: number; r: number } | null {
   const r = Math.hypot(rand[0] - mitte[0], rand[1] - mitte[1]);
-  if (r * 2 < MASS_MIN_MM) return null;
-  return { x: runde(mitte[0]), y: runde(mitte[1]), r: runde(r) };
+  if (r * 2 < ZUG_MIN_MM) return null;
+  return { x: runde(mitte[0]), y: runde(mitte[1]), r: rundeFein(r) };
 }
 
 export function konturAusEntwurf(entwurf: FlaechenEntwurf): FlaechenKontur | null {
-  if (entwurf.werkzeug === "rechteck" && entwurf.rechteck && entwurf.rechteck.b >= MIN_MM && entwurf.rechteck.t >= MIN_MM) {
+  if (entwurf.werkzeug === "rechteck" && entwurf.rechteck && entwurf.rechteck.b >= MASS_MIN_MM && entwurf.rechteck.t >= MASS_MIN_MM) {
     return { typ: "rechteck", ...entwurf.rechteck };
   }
-  if (entwurf.werkzeug === "kreis" && entwurf.kreis && entwurf.kreis.r * 2 >= MIN_MM) {
+  if (entwurf.werkzeug === "kreis" && entwurf.kreis && entwurf.kreis.r * 2 >= MASS_MIN_MM) {
     return { typ: "kreis", ...entwurf.kreis };
   }
   if (entwurf.werkzeug === "polygon" && entwurf.polygonGeschlossen && entwurf.polygon.length >= 3) {
@@ -601,13 +608,13 @@ export function featureAusEntwurf(flaeche: PlanareFlaeche, entwurf: FlaechenEntw
     id,
     name,
     operation: entwurf.operation,
-    tiefe_mm: entwurf.operation === "ausschneiden" && entwurf.durchgehend ? 0 : runde(entwurf.tiefe_mm),
+    tiefe_mm: entwurf.operation === "ausschneiden" && entwurf.durchgehend ? 0 : rundeFein(entwurf.tiefe_mm),
     ...(entwurf.umkehren ? { umkehren: true } : {}),
     ebene: {
       ursprung: flaeche.ebene.ursprung.map(runde) as V3,
-      normal: flaeche.ebene.normal.map((v) => runde(v)) as V3,
-      u: flaeche.ebene.u.map((v) => runde(v)) as V3,
-      v: flaeche.ebene.v.map((v) => runde(v)) as V3,
+      normal: flaeche.ebene.normal.map((v) => rundeFein(v)) as V3,
+      u: flaeche.ebene.u.map((v) => rundeFein(v)) as V3,
+      v: flaeche.ebene.v.map((v) => rundeFein(v)) as V3,
     },
     kontur,
   };

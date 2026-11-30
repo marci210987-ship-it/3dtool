@@ -6,7 +6,7 @@
  * der Gerade-Ungerade-Regel zu Löchern. Die Prüfung der Formen (z. B. Selbstüberschneidung) bleibt beim Sidecar.
  */
 
-import { bereinigen, Form, MAX_FORMEN, Punkt } from "./zeichnen";
+import { bereinigen, bereinigenFein, Form, MAX_FORMEN, Punkt } from "./zeichnen";
 
 export type Kontur =
   | { typ: "kreis"; x: number; y: number; r: number }
@@ -696,11 +696,11 @@ export function zuFormen(erg: ImportErgebnis, massstab: number): FormenErgebnis 
   const verschoben: Kontur[] = skaliert.map((k) => {
     if (k.typ === "kreis") {
       const [x, y] = verschiebung([k.x, k.y]);
-      return { ...k, x, y, r: bereinigen(k.r) };
+      return { ...k, x, y, r: bereinigenFein(k.r) };
     }
     if (k.typ === "rechteck") {
       const [x, y] = verschiebung([k.x, k.y]);
-      return { ...k, x, y, b: bereinigen(k.b), t: bereinigen(k.t), radius: bereinigen(k.radius) };
+      return { ...k, x, y, b: bereinigenFein(k.b), t: bereinigenFein(k.t), radius: bereinigenFein(k.radius) };
     }
     return { typ: "polygon", punkte: k.punkte.map(verschiebung) };
   });

@@ -2,6 +2,8 @@
 from copy import deepcopy
 from math import isfinite
 
+MIN_MASS_MM = 0.05  # geometrische Mindestgröße, wie sidecar/eigenteil.py (hier ohne Import, um Zyklen zu vermeiden)
+
 
 def anwenden(formen, regeln):
     if not regeln:
@@ -67,13 +69,13 @@ def anwenden(formen, regeln):
             elif r["art"] == "breite_gleich":
                 if q["typ"] != "rechteck" or z["typ"] != "rechteck":
                     raise ValueError("Breite koppeln benötigt zwei Rechtecke.")
-                z["b"] = max(0.4, round(float(q["b"]) + float(r.get("dx") or 0.0), 3))
+                z["b"] = max(MIN_MASS_MM, round(float(q["b"]) + float(r.get("dx") or 0.0), 9))
                 if z.get("radius"):
                     z["radius"] = min(z["radius"], z["b"] / 2, z["t"] / 2)
             elif r["art"] == "tiefe_gleich":
                 if q["typ"] != "rechteck" or z["typ"] != "rechteck":
                     raise ValueError("Tiefe koppeln benötigt zwei Rechtecke.")
-                z["t"] = max(0.4, round(float(q["t"]) + float(r.get("dy") or 0.0), 3))
+                z["t"] = max(MIN_MASS_MM, round(float(q["t"]) + float(r.get("dy") or 0.0), 9))
                 if z.get("radius"):
                     z["radius"] = min(z["radius"], z["b"] / 2, z["t"] / 2)
             elif r["art"] in ("verteilt_x", "verteilt_y"):

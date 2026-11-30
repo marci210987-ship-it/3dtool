@@ -32,7 +32,7 @@ import {
   type LageKontext,
   type PlanareFlaeche,
 } from "./flaeche";
-import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type KantenSignatur, type MassFeld, type Punkt } from "./zeichnen";
+import { aussenBox, bereinigen, bereinigenFein, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type KantenSignatur, type MassFeld, type Punkt } from "./zeichnen";
 
 export interface NetzKante {
   id: string;
@@ -3114,15 +3114,15 @@ export function Ansicht3D({
       );
     } else if (f.typ === "kreis") {
       eintraege.push(
-        { feld: "d", label: "Ø", wert: bereinigen(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] },
+        { feld: "d", label: "Ø", wert: bereinigenFein(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] },
         { feld: "h", label: "Höhe", wert: h, testid: "dim3d-hoehe", anker: [x1, y0, (z0 + z1) / 2] },
       );
     } else if (f.typ === "kugel") {
-      eintraege.push({ feld: "d", label: "Ø", wert: bereinigen(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] });
+      eintraege.push({ feld: "d", label: "Ø", wert: bereinigenFein(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] });
     } else if (f.typ === "ellipse") {
       eintraege.push(
-        { feld: "b", label: "Breite", wert: bereinigen(f.rx * 2), testid: "dim3d-breite", anker: [(x0 + x1) / 2, y0, z0] },
-        { feld: "t", label: "Tiefe", wert: bereinigen(f.ry * 2), testid: "dim3d-tiefe", anker: [x1, (y0 + y1) / 2, z0] },
+        { feld: "b", label: "Breite", wert: bereinigenFein(f.rx * 2), testid: "dim3d-breite", anker: [(x0 + x1) / 2, y0, z0] },
+        { feld: "t", label: "Tiefe", wert: bereinigenFein(f.ry * 2), testid: "dim3d-tiefe", anker: [x1, (y0 + y1) / 2, z0] },
         { feld: "h", label: "Höhe", wert: h, testid: "dim3d-hoehe", anker: [x1, y0, (z0 + z1) / 2] },
       );
     }

@@ -886,6 +886,66 @@ def _flaechen_werkzeug(feature: dict, shape):
     return koerper
 
 
+# Toleranzen beim Einrasten der Aufbau-Ebene auf die tatsächliche Körperfläche
+EBENE_ABSTAND_MM = 0.02      # größter Abstand der gespeicherten Ebene von der Körperfläche (Rundung der Projektdatei, 32-Bit-Netz)
+EBENE_WINKEL_COS = 0.99985   # größte Abweichung der gespeicherten Normalen: etwa 1°
+
+
+def _ebene_an_flaeche(feature: dict, shape) -> dict:
+    """Legt die Ebene eines Aufbaus exakt auf die ebene Körperfläche, an der sie gewählt wurde.
+
+    Die gespeicherte Ebene stammt aus dem Vorschaunetz (32-Bit) und ist in der Projektdatei gerundet. Ein Aufbau startet
+    ohne Überlappung genau in der Fläche; schon ein Versatz von wenigen Mikrometern trennt ihn vom Körper
+    („Der Körper zerfällt in mehrere Teile“). Die Maße der Kontur bleiben unverändert; nur Ursprung und Richtungsvektoren
+    werden auf die Fläche projiziert. Liegt keine passende Fläche in der Nähe, bleibt die Ebene unverändert."""
+    import FreeCAD as App
+    import Part
+
+    ebene = feature["ebene"]
+    n = App.Vector(*[float(c) for c in ebene["normal"]])
+    if n.Length < 1e-9:
+        return feature
+    n.normalize()
+    o = App.Vector(*[float(c) for c in ebene["ursprung"]])
+    beste = None
+    for flaeche in shape.Faces:
+        try:
+            if flaeche.Surface.TypeId != "Part::GeomPlane":
+                continue
+            u, v = flaeche.Surface.parameter(o)
+            fn = flaeche.normalAt(u, v)
+            if fn.dot(n) < EBENE_WINKEL_COS:
+                continue
+            abstand = (o - flaeche.Surface.value(u, v)).dot(fn)
+            if abs(abstand) > EBENE_ABSTAND_MM:
+                continue
+            nah = flaeche.distToShape(Part.Vertex(o))[0]
+        except Exception:
+            continue
+        if nah > EBENE_ABSTAND_MM + 1e-6:
+            continue
+        if beste is None or nah < beste[0]:
+            beste = (nah, fn, abstand)
+    if beste is None:
+        return feature
+    _nah, fn, abstand = beste
+    ursprung = o - fn * abstand
+    eu = App.Vector(*[float(c) for c in ebene["u"]])
+    eu = eu - fn * eu.dot(fn)
+    if eu.Length < 1e-9:
+        return feature
+    eu.normalize()
+    ev = fn.cross(eu)
+    neu = dict(feature)
+    neu["ebene"] = {
+        "ursprung": [ursprung.x, ursprung.y, ursprung.z],
+        "normal": [fn.x, fn.y, fn.z],
+        "u": [eu.x, eu.y, eu.z],
+        "v": [ev.x, ev.y, ev.z],
+    }
+    return neu
+
+
 def _flaechen_features_anwenden(plus, features: list):
     """Wendet Flächen-Features der Reihe nach an. Der Körper bleibt ein einzelner gültiger Solid."""
     if not features:
@@ -894,6 +954,8 @@ def _flaechen_features_anwenden(plus, features: list):
         if not isinstance(feature, dict) or feature.get("aktiv") is False:
             continue
         bezeichnung = feature.get("name") or ("Fläche %d" % index)
+        if feature.get("operation") == "hinzufuegen":
+            feature = _ebene_an_flaeche(feature, plus)
         try:
             werkzeug = _flaechen_werkzeug(feature, plus)
         except ValueError as exc:
@@ -1579,7 +1641,9 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
         _speichern(App, fcstd, datei_id, params, {name: shape}, HAUSRASTER_SRC, bemerkung)
         mesh = _mesh_info(Mesh, stl)
         reload = _neu_laden(App, fcstd)
-        mesh_bbox_ok = all(abs(mesh["bbox_mm"][i] - info["bbox_mm"][i]) <= 0.8 for i in range(3))
+        # Abweichung Netz gegen BRep: höchstens 0,8 mm und höchstens die halbe kleinste BRep-Abmessung (sonst prüft sie bei kleinen Teilen nichts)
+        mesh_tol = min(0.8, 0.5 * min([m for m in info["bbox_mm"] if m > 0] or [0.8]))
+        mesh_bbox_ok = all(abs(mesh["bbox_mm"][i] - info["bbox_mm"][i]) <= mesh_tol for i in range(3))
         ok = mesh.get("ok") and mesh_bbox_ok and reload.get("ok") and stl.stat().st_size > 200 and fcstd.stat().st_size > 200
         if not mesh_bbox_ok:
             fehler.append("%s: Mesh-Bounding-Box passt nicht zum Körper." % datei_id)

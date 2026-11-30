@@ -1,0 +1,12 @@
+{
+  "typ": "kreis",
+  "fid": "815c7894-5aca-4366-bb4f-a15d34f28195",
+  "x": 20,
+  "y": 15,
+  "r": 0.2,
+  "z_mm": 10,
+  "h_mm": 10,
+  "bezug_fid": "bfebf19b-4818-4cf8-882a-435db6a625f3",
+  "loch": false,
+  "operation": "vereinigen"
+}

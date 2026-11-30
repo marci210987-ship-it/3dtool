@@ -5,7 +5,7 @@ Läuft nativ in FreeCADCmd (`scripts/windows-freecad-tests.py`, Gruppe NATIVE_MO
 die Kette Eingabe → Prüfung → gespeicherte Projektdatei → Wiederöffnen → FreeCAD-Geometrie → STL/STEP/3MF/FCStd
 durchlaufen und die exportierte Geometrie UNABHÄNGIG vermessen (STEP und FCStd neu gelesen, STL und 3MF als Netz).
 
-Numerische Toleranzen (Begründung in `docs/qa/massaudit-0.9.4-beta.3.md`):
+Numerische Toleranzen (Begründung in `docs/qa/massaudit.md`):
 - STEP/FCStd (exakte BRep): Länge 1e-6 mm, Volumen relativ 1e-6 (OpenCascade rechnet mit 1e-7 mm).
 - STL/3MF (Netz): Hüllmaß höchstens um die Tesselierungstoleranz (`_tess_toleranz`) kleiner als das exakte Maß,
   Volumen höchstens um den Sehnenfehler kleiner (gekrümmt 3 %, ebene Körper 1e-6 relativ).
@@ -33,6 +33,19 @@ from sidecar.eigenteil import MIN_MASS_MM, Eigenteil, eigenteil_pruefen
 from sidecar.layout import Projekt, auftrag_bauen, projekt_laden, projekt_speichern
 
 MASSE = [0.049, 0.05, 0.051, 0.1, 0.4, 1.0, 10.0, 100.0]
+# Nicht gerundete Zwischenwerte (beta.4) und deterministisch erzeugte Werte (LCG, jeder Lauf prüft dieselben Zahlen)
+ZWISCHENWERTE = [0.0501, 0.0567, 0.057, 0.0999, 0.12345, 1.23456, 12.34567]
+
+
+def zufallswerte(anzahl=10, von=0.05, bis=12.0, seed=20260102):
+    s, werte = seed, []
+    for i in range(anzahl):
+        s = (s * 1664525 + 1013904223) % 4294967296
+        werte.append(round(von + (s / 4294967296) * (bis - von), 3 + (i % 4)))
+    return werte
+
+
+ALLE_GUELTIGEN_MASSE = [d for d in MASSE if d >= MIN_MASS_MM] + ZWISCHENWERTE + [d for d in zufallswerte() if d >= MIN_MASS_MM]
 TOL_LAENGE = 1e-6
 TOL_VOL_REL = 1e-6
 SEHNEN_REL = 0.03
@@ -122,9 +135,11 @@ class MassMatrixNativ(unittest.TestCase):
             tmp = Path(tmp)
             # gespeicherte Projektdatei und Wiederöffnen: Maße bleiben bit-identisch
             pfad = tmp / "p.cadstudio.json"
-            projekt_speichern(Projekt(nur_eigene=True, eigene=[teil]), pfad)
-            geladen = projekt_laden(pfad)
-            self.assertEqual(geladen.eigene[0].formen, formen, "Projektdatei verändert Maße (%s %s)" % (name, d))
+            geladen = Projekt(nur_eigene=True, eigene=[teil])
+            for zyklus in range(5):  # wiederholtes Speichern und Wiederöffnen: keine schleichende Maßänderung
+                projekt_speichern(geladen, pfad)
+                geladen = projekt_laden(pfad)
+                self.assertEqual(geladen.eigene[0].formen, formen, "Projektdatei verändert Maße (%s %s, Zyklus %d)" % (name, d, zyklus + 1))
             auftrag = auftrag_bauen(geladen)
             self.assertTrue(auftrag.get("teile"), auftrag.get("fehler"))
             ergebnis = baue_teil(auftrag["teile"][0], tmp)
@@ -189,14 +204,37 @@ class MassMatrixNativ(unittest.TestCase):
 
     def test_matrix_gueltige_masse(self):
         anzahl = 0
-        for d in MASSE:
-            if d < MIN_MASS_MM:
-                continue
+        for d in ALLE_GUELTIGEN_MASSE:
             for name, formen, hoehe, huelle, volumen, gekruemmt, klein in fall_liste(d):
                 with self.subTest(form=name, mass=d):
                     self._kette(name, formen, hoehe, huelle, volumen, gekruemmt, d)
                     anzahl += 1
-        self.assertGreaterEqual(anzahl, 7 * 11 - 0)
+        self.assertGreaterEqual(anzahl, len(ALLE_GUELTIGEN_MASSE) * 11)
+
+    def test_bestandskegel_aus_frueheren_betas_bleiben_exportierbar(self):
+        """B3-03: Kegel mit einem Ø zwischen 0,01 und 0,05 mm (in Beta 1/2 gespeichert) behalten ihre Geometrie im Export."""
+        for oben in (0.01, 0.0125, 0.0249, 0.03, 0.049):
+            for unten_gross in (True, False):
+                r_gross, r_klein = 3.0, oben / 2
+                r1, r2 = (r_gross, r_klein) if unten_gross else (r_klein, r_gross)
+                projekt = Projekt.from_dict(Projekt(nur_eigene=True, eigene=[Eigenteil(
+                    id="K1", name="Bestand", hoehe_mm=10,
+                    formen=[{"typ": "kegel", "x": 10, "y": 10, "r": r1, "r2": r2, "h_mm": 10, "loch": False}])]).to_dict())
+                teil = projekt.eigene[0]
+                self.assertEqual(eigenteil_pruefen(teil), [], "Ø %s" % oben)
+                self.assertEqual((teil.formen[0]["r"], teil.formen[0]["r2"]), (r1, r2), "keine automatische Veränderung")
+                from sidecar.fc_worker import baue_teil
+
+                with tempfile.TemporaryDirectory() as tmp:
+                    auftrag = auftrag_bauen(projekt)
+                    ergebnis = baue_teil(auftrag["teile"][0], Path(tmp))
+                    self.assertTrue(ergebnis["ok"], "Ø %s: %s" % (oben, ergebnis.get("fehler")))
+                    shape = Part.read(ergebnis["dateien"][0]["step"])
+                    soll = math.pi * 10 / 3.0 * (r1 * r1 + r1 * r2 + r2 * r2)
+                    self.assertTrue(shape.isValid() and len(shape.Solids) == 1)
+                    self.assertLessEqual(abs(shape.Volume - soll), TOL_VOL_REL * soll, "STEP-Volumen Ø %s" % oben)
+                    mesh = Mesh.Mesh(ergebnis["dateien"][0]["stl"])
+                    self.assertTrue(mesh.isSolid() and not mesh.hasNonManifolds())
 
     def test_matrix_mass_unter_der_grenze_wird_abgewiesen(self):
         for name, formen, hoehe, huelle, volumen, gekruemmt, klein in fall_liste(0.049):

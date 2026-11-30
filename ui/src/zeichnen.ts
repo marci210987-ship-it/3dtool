@@ -797,7 +797,8 @@ function kleinsteAbmessung(form: Form, faktor: number): number | null {
 export function skalierungFehler(form: Form, faktor: number): string | null {
   if (!(faktor > 0) || !Number.isFinite(faktor)) return "Der Skalierungsfaktor muss größer als 0 sein.";
   const klein = kleinsteAbmessung(form, faktor);
-  if (klein !== null && klein < MASS_MIN_MM - 1e-12) {
+  // Vergrößern (Faktor ≥ 1) schafft kein kleineres Maß als das vorhandene: bestehende kleine Maße (Bestandsprojekte) bleiben bearbeitbar.
+  if (klein !== null && klein < MASS_MIN_MM - 1e-12 && faktor < 1) {
     return `Skalieren nicht möglich: Das kleinste Maß würde ${String(bereinigenFein(klein)).replace(".", ",")} mm betragen (mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm).`;
   }
   return null;
@@ -1616,7 +1617,7 @@ export function formMitte(form: Form): Punkt {
 /** Wert in der Anzeige-Schreibweise (deutsch, mit Komma) für das Eingabefeld eines Maßes. */
 export function masswertText(form: Form, feld: MassFeld): string {
   if (form.typ === "rechteck") return String(feld === "b" ? form.b : form.t).replace(".", ",");
-  if (form.typ === "kreis") return String(bereinigen(form.r * 2)).replace(".", ",");
+  if (form.typ === "kreis") return String(bereinigenFein(form.r * 2)).replace(".", ",");
   return "";
 }
 
@@ -1781,7 +1782,7 @@ export function bohrungsWarnungen(formen: Form[]): { indizes: number[]; meldunge
       const liegtInEinem = traeger.some((m) => kreisInnen(f.x, f.y, f.r, m));
       if (!liegtInEinem) {
         indizes.push(i);
-        meldungen.push(`Bohrung ${i + 1} (Ø ${bereinigen(f.r * 2)} mm) liegt teilweise oder vollständig außerhalb des Grundkörpers.`);
+        meldungen.push(`Bohrung ${i + 1} (Ø ${formatMm(f.r * 2, 2)} mm) liegt teilweise oder vollständig außerhalb des Grundkörpers.`);
       }
     } else if (f.typ === "rechteck" || f.typ === "polygon") {
       const [x0, y0, x1, y1] = formBox(f);

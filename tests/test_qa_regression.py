@@ -427,5 +427,114 @@ class DurchmesserRadiusKette(unittest.TestCase):
         self.assertNotEqual(eigenteil_pruefen(teil([gerade], hoehe=2)), [])
 
 
+class BestandsprojekteB3(unittest.TestCase):
+    """B3-03: In früheren Betas gespeicherte, geometrisch gültige Projekte bleiben ladbar, bearbeitbar, speicherbar und exportierbar."""
+
+    FIXTURE = Path(__file__).resolve().parents[1] / "docs" / "qa" / "beta3-fixtures" / "Kegelstumpf-Alt.cadstudio.json"
+
+    def kegel(self, r, r2):
+        return {"typ": "kegel", "x": 10, "y": 10, "r": r, "r2": r2, "h_mm": 10, "loch": False}
+
+    def laden(self, formen):
+        return Projekt.from_dict(Projekt(nur_eigene=True, eigene=[teil(formen, hoehe=10)]).to_dict()).eigene[0]
+
+    def test_beta2_kegelstumpf_aus_datei_ist_gueltig_und_behaelt_die_geometrie(self):
+        from sidecar.layout import projekt_laden
+
+        geladen = projekt_laden(self.FIXTURE).eigene[0]
+        self.assertEqual(eigenteil_pruefen(geladen), [])
+        self.assertEqual(geladen.formen[0]["r2"], 0.0125)  # keine automatische Vergrößerung
+        self.assertEqual(geladen.formen[0]["r"], 3)
+
+    def test_beta2_kegelstumpf_wird_exportiert_mit_unveraenderter_geometrie(self):
+        import math
+
+        from sidecar.layout import projekt_laden
+
+        projekt = projekt_laden(self.FIXTURE)
+        with tempfile.TemporaryDirectory() as tmp:
+            from sidecar.engine import generiere
+
+            res = generiere(projekt, Path(tmp), freecad_pfad=_freecad())
+            self.assertTrue(res["ok"], " ".join(res.get("fehler") or []))
+            volumen = res["teile"][0]["dateien"][0]["solid"]["volume_mm3"]
+        r, r2, h = 3.0, 0.0125, 10.0
+        self.assertAlmostEqual(volumen, math.pi * h / 3 * (r * r + r * r2 + r2 * r2), delta=1e-6 * volumen)
+
+    def test_historisch_zulaessige_kegelmasse_bleiben_gueltig(self):
+        for r, r2 in ((3.0, 0.0125), (3.0, 0.01), (3.0, 0.0245), (0.0245, 3.0), (0.005, 3.0), (1.0, 0.0249), (0.0125, 0.5)):
+            if min(x for x in (r, r2) if x > 0) * 2 < 0.01 - 1e-12:
+                continue
+            fehler = eigenteil_pruefen(self.laden([self.kegel(r, r2)]))
+            self.assertEqual(fehler, [], "r=%s r2=%s: %s" % (r, r2, fehler))
+
+    def test_neue_eingabe_bleibt_streng(self):
+        # direkt konstruierte Teile (neue Eingaben) unterliegen der aktuellen Grenze
+        for r, r2 in ((3.0, 0.0125), (3.0, 0.0245), (0.0245, 3.0)):
+            self.assertNotEqual(eigenteil_pruefen(teil([self.kegel(r, r2)], hoehe=10)), [], "r=%s r2=%s" % (r, r2))
+
+    def test_unter_der_technischen_untergrenze_bleibt_ungueltig(self):
+        for r, r2 in ((3.0, 0.004), (3.0, 0.0001), (0.004, 3.0)):
+            fehler = eigenteil_pruefen(self.laden([self.kegel(r, r2)]))
+            self.assertNotEqual(fehler, [], "r=%s r2=%s" % (r, r2))
+            self.assertNotIn("bestand_mass", self.laden([self.kegel(r, r2)]).formen[0])  # nicht als Bestandsmaß anerkannt
+
+    def test_beide_enden_zu_klein_bleibt_ungueltig(self):
+        self.assertNotEqual(eigenteil_pruefen(self.laden([self.kegel(0.0125, 0.0125)])), [])
+
+    def test_andere_eigenschaften_aendern_bestandsmasse_nicht(self):
+        t = self.laden([self.kegel(3.0, 0.0125)])
+        t.formen[0]["h_mm"] = 7.5
+        t.name = "Umbenannt"
+        t2 = Projekt.from_dict(Projekt(nur_eigene=True, eigene=[t]).to_dict()).eigene[0]
+        self.assertEqual(t2.formen[0]["r2"], 0.0125)
+        self.assertEqual(eigenteil_pruefen(t2), [])
+        for _ in range(5):  # wiederholtes Speichern und Öffnen verändert nichts
+            t2 = Projekt.from_dict(Projekt(nur_eigene=True, eigene=[t2]).to_dict()).eigene[0]
+        self.assertEqual((t2.formen[0]["r"], t2.formen[0]["r2"], t2.formen[0]["h_mm"]), (3.0, 0.0125, 7.5))
+
+    def test_markierung_nur_bei_betroffenen_kegeln(self):
+        t = self.laden([self.kegel(3.0, 0.5), platte()])
+        self.assertNotIn("bestand_mass", t.formen[0])
+        self.assertNotIn("bestand_mass", t.formen[1])
+        self.assertTrue(self.laden([self.kegel(3.0, 0.0125)]).formen[0]["bestand_mass"])
+
+    def test_alte_projekte_anderer_formen_bleiben_gueltig(self):
+        # Maße, die in Beta 1 und 2 zulässig waren und es heute noch sind
+        formen = [
+            platte(b=0.4, t=0.4, h=0.4), {"typ": "kreis", "x": 5, "y": 5, "r": 0.2, "h_mm": 1, "loch": False},
+            {"typ": "kugel", "x": 5, "y": 5, "r": 0.2, "loch": False},
+        ]
+        for f in formen:
+            self.assertEqual(eigenteil_pruefen(self.laden([f])), [], f)
+
+
+class FlaechenAufbauEinrasten(unittest.TestCase):
+    """Der Aufbau auf einer Fläche startet ohne Überlappung in der Fläche: Rundungsversätze der Ebene dürfen ihn nicht abtrennen."""
+
+    def feature(self, versatz, normal=(0, 0, 1)):
+        return {
+            "id": "f1", "name": "Aufbau", "operation": "hinzufuegen", "tiefe_mm": 4,
+            "ebene": {"ursprung": [30, 20, 20 + versatz], "normal": list(normal), "u": [1, 0, 0], "v": [0, 1, 0]},
+            "kontur": {"typ": "rechteck", "x": -7, "y": -5, "b": 14, "t": 10},
+        }
+
+    def test_versaetze_durch_rundung_werden_ausgeglichen(self):
+        for versatz in (0.0, 0.0004, -0.0004, 0.0099, -0.0099):
+            res = _export(teil([platte(b=60, t=40, h=20)], hoehe=20, flaechen_features=[self.feature(versatz)]))
+            self.assertTrue(res["ok"], "Versatz %s: %s" % (versatz, _text(res)))
+            self.assertAlmostEqual(res["_volumen"], 60 * 40 * 20 + 14 * 10 * 4, delta=1e-5, msg="Versatz %s" % versatz)
+
+    def test_gerundete_normale_wird_ausgeglichen(self):
+        # 3-Stellen-Rundung einer um 20° gekippten Normalen (ältere Projektdateien): Abweichung unter 0,06°
+        res = _export(teil([platte(b=60, t=40, h=20)], hoehe=20, flaechen_features=[self.feature(0.0, normal=(0.0, -0.0005, 1.0))]))
+        self.assertTrue(res["ok"], _text(res))
+        self.assertAlmostEqual(res["_volumen"], 60 * 40 * 20 + 14 * 10 * 4, delta=1e-5)
+
+    def test_ebene_weit_ueber_der_flaeche_bleibt_ein_fehler(self):
+        res = _export(teil([platte(b=60, t=40, h=20)], hoehe=20, flaechen_features=[self.feature(0.5)]))
+        self.assertFalse(res["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ sowie das erneute Laden der FCStd-Datei bestanden haben.
 from __future__ import annotations
 
 import json
+import math
 import copy
 import hashlib
 from collections import OrderedDict
@@ -30,6 +31,14 @@ from sidecar.layout import (
 from sidecar.montage import _masse_g, schreibe_stueckliste, schreibe_uebersicht
 from sidecar.paths import HAUSRASTER_SRC, KEIN_FENSTER, ROOT, app_home
 from sidecar.stlcheck import pruefe_stl
+
+
+
+def _stueckliste_mass(wert: float) -> float:
+    """Maß für die Stückliste: zwei Nachkommastellen, bei Maßen unter 1 mm so viele, dass drei gültige Ziffern bleiben."""
+    betrag = abs(float(wert))
+    stellen = 2 if betrag >= 1 or betrag == 0 else min(6, max(2, int(-math.floor(math.log10(betrag))) + 2))
+    return round(float(wert), stellen)
 
 
 def _settings_path() -> Path:
@@ -439,9 +448,9 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
                     "Teil": datei.get("id"),
                     "Bezeichnung": "%s (%s)" % (teil.get("name") or "", datei.get("name") or ""),
                     "Anzahl": teil.get("anzahl", 1) if datei.get("name") in ("Plattenverbinder", "Rastclip", "Grundplatte", "Box") or teil["rolle"] not in ("verbinder", "rastclip") else 1,
-                    "Breite_mm": None if bbox[0] is None else round(bbox[0], 2),
-                    "Tiefe_mm": None if bbox[1] is None else round(bbox[1], 2),
-                    "Hoehe_mm": None if bbox[2] is None else round(bbox[2], 2),
+                    "Breite_mm": None if bbox[0] is None else _stueckliste_mass(bbox[0]),
+                    "Tiefe_mm": None if bbox[1] is None else _stueckliste_mass(bbox[1]),
+                    "Hoehe_mm": None if bbox[2] is None else _stueckliste_mass(bbox[2]),
                     "Material": projekt.schublade.material,
                     "Masse_geschaetzt_g": masse if masse is not None else "",
                     "Bauraum": "ja" if all((mass or 0) <= grenze for mass, grenze in zip(bbox, projekt.schublade.bauraum_mm)) else "nein",

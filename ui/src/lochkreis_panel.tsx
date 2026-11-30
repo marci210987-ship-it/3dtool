@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
+import { formatMm, MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
 import { aussenBox, bereinigen, bereinigenFein, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
 
@@ -11,7 +11,7 @@ function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: n
       : teil.formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
   if (!ziel) return { x: 45, y: 45, name: "Mitte (45 / 45 mm)" };
   const [mx, my] = formMitte(ziel);
-  return { x: mx, y: my, name: ziel.typ === "kreis" ? `Kreis Ø ${bereinigen(ziel.r * 2)} mm` : ziel.typ === "rechteck" ? `Rechteck ${ziel.b}×${ziel.t} mm` : "Grundform", form: ziel };
+  return { x: mx, y: my, name: ziel.typ === "kreis" ? `Kreis Ø ${formatMm(ziel.r * 2)} mm` : ziel.typ === "rechteck" ? `Rechteck ${ziel.b}×${ziel.t} mm` : "Grundform", form: ziel };
 }
 
 export interface LochkreisVorschau {
@@ -67,7 +67,7 @@ export function LochkreisPanel({
   if (Number.isFinite(nNum) && nNum >= 2 && Number.isFinite(bdNum) && Number.isFinite(tdNum) && tdNum > 0) {
     const abstand = tdNum * Math.sin(Math.PI / nNum);
     if (abstand < bdNum - 0.05) {
-      warnungen.push(`Bohrungen überschneiden sich (Abstand ${abstand.toFixed(1)} mm < Ø ${bdNum} mm).`);
+      warnungen.push(`Bohrungen überschneiden sich (Abstand ${formatMm(abstand)} mm < Ø ${formatMm(bdNum)} mm).`);
     }
     if (bezug.form?.typ === "kreis" && tdNum / 2 + bdNum / 2 > bezug.form.r) {
       warnungen.push("Mindestens eine Bohrung ragt über den Außenrand hinaus.");
@@ -135,7 +135,7 @@ export function LochkreisPanel({
               const gruppe = teil.formen.filter((f) => f.lochkreis_id === id && f.typ === "kreis");
               if (gruppe.length >= 2 && gruppe[0].typ === "kreis") {
                 setAnzahl(String(gruppe.length));
-                setBohrungD(String(bereinigen(gruppe[0].r * 2)));
+                setBohrungD(String(bereinigenFein(gruppe[0].r * 2)).replace(".", ","));
                 const dMitte = Math.hypot(gruppe[0].x - bezug.x, gruppe[0].y - bezug.y) * 2;
                 if (dMitte > 0.5) setTeilkreisD(String(bereinigen(dMitte)));
                 const w0 = (Math.atan2(gruppe[0].y - bezug.y, gruppe[0].x - bezug.x) * 180) / Math.PI;
@@ -313,7 +313,7 @@ export function BohrungPanel({
         onVorschau(null);
         return;
       }
-      const tTiefe = bohrArt === "sackloch" ? Math.max(2, Number(tiefe.replace(",", ".")) || 4) : Math.max(6, (box[2] - box[0]) * 0.4);
+      const tTiefe = bohrArt === "sackloch" ? Math.max(MASS_MIN_MM, Number(tiefe.replace(",", ".")) || 4) : Math.max(6, (box[2] - box[0]) * 0.4);
       const x = flaeche === "links" ? gx + box[0] : flaeche === "rechts" ? gx + box[2] : gx + pos;
       const y = flaeche === "vorne" ? gy + box[1] : flaeche === "hinten" ? gy + box[3] : gy + pos;
       onVorschau({ flaeche, x, y, z: gz + z, d: effD, tiefe: tTiefe });
@@ -337,7 +337,7 @@ export function BohrungPanel({
       vx = seiteX === "links" ? bx0 + ax : seiteX === "rechts" ? bx1 - ax : (bx0 + bx1) / 2;
       vy = seiteY === "unten" ? by0 + ay : seiteY === "oben" ? by1 - ay : (by0 + by1) / 2;
     }
-    const h = bohrArt === "sackloch" ? Math.max(0.4, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, teil.hoehe_mm + 2);
+    const h = bohrArt === "sackloch" ? Math.max(MASS_MIN_MM, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, teil.hoehe_mm + 2);
     const zStart = bohrArt === "sackloch" ? Math.max(0, teil.hoehe_mm - h) : -1;
     onVorschau({ flaeche: "oben", x: gx + vx, y: gy + vy, z: gz + zStart + h / 2, d: effD, tiefe: h });
   }, [onVorschau, teil, auswahl, bohrArt, flaeche, tiefe, schraube, durchmesser, lage, seiteX, abstandX, seiteY, abstandY, randAbstandRund, winkelRund, wandPos, wandZ, wandLage, wandSeiteH, wandAbstandH, wandSeiteV, wandAbstandV, bezug.x, bezug.y, bezug.form, istRund]);
@@ -388,7 +388,7 @@ export function BohrungPanel({
       return;
     }
 
-    const r = bereinigen(effD / 2);
+    const r = bereinigenFein(effD / 2);
     const formen: Form[] = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
     const bedingungen: Bedingung[] = [...(teil.bedingungen || [])];
     const bezugForm = formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
@@ -407,8 +407,8 @@ export function BohrungPanel({
     const extra: Partial<Extract<Form, { typ: "kreis" }>> = {};
     if (bohrArt === "sackloch") {
       const t = tiefeW;
-      extra.z_mm = Math.max(0, bereinigen(teil.hoehe_mm - t));
-      extra.h_mm = bereinigen(t + 1);
+      extra.z_mm = Math.max(0, bereinigenFein(teil.hoehe_mm - t));
+      extra.h_mm = bereinigenFein(t + 1);
     } else if (bohrArt === "senkung") {
       extra.senk_art = "senkung";
       extra.senk_d_mm = senkW;

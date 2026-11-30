@@ -1,5 +1,5 @@
 import { MASS_MIN_MM } from "./masspruefung";
-import { bereinigen, polygonSelbstschnitt, type Eigenteil, type Form, type Punkt, type Seite } from "./zeichnen";
+import { bereinigenFein, polygonSelbstschnitt, type Eigenteil, type Form, type Punkt, type Seite } from "./zeichnen";
 
 export type SkizzeElement =
   | { id: string; typ: "linie"; x1: number; y1: number; x2: number; y2: number }
@@ -85,7 +85,7 @@ function bogenPunkte(el: Extract<SkizzeElement, { typ: "bogen" }>, segmente = 12
   if (Math.abs(span) < 1e-6) span = 90;
   for (let i = 0; i <= segmente; i++) {
     const w = ((el.startGrad + (span * i) / segmente) * Math.PI) / 180;
-    pts.push([bereinigen(el.cx + el.r * Math.cos(w)), bereinigen(el.cy + el.r * Math.sin(w))]);
+    pts.push([bereinigenFein(el.cx + el.r * Math.cos(w)), bereinigenFein(el.cy + el.r * Math.sin(w))]);
   }
   return pts;
 }
@@ -105,10 +105,10 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
         polygone.push({
           key: `rect:${el.id}`,
           punkte: [
-            [bereinigen(el.x), bereinigen(el.y)],
-            [bereinigen(el.x + el.b), bereinigen(el.y)],
-            [bereinigen(el.x + el.b), bereinigen(el.y + el.t)],
-            [bereinigen(el.x), bereinigen(el.y + el.t)],
+            [bereinigenFein(el.x), bereinigenFein(el.y)],
+            [bereinigenFein(el.x + el.b), bereinigenFein(el.y)],
+            [bereinigenFein(el.x + el.b), bereinigenFein(el.y + el.t)],
+            [bereinigenFein(el.x), bereinigenFein(el.y + el.t)],
           ],
         });
       } else {
@@ -116,7 +116,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
       }
     } else if (el.typ === "kreis") {
       if (el.r * 2 >= MASS_MIN_MM) {
-        kreise.push({ cx: bereinigen(el.cx), cy: bereinigen(el.cy), r: bereinigen(el.r), key: `kreis:${el.id}` });
+        kreise.push({ cx: bereinigenFein(el.cx), cy: bereinigenFein(el.cy), r: bereinigenFein(el.r), key: `kreis:${el.id}` });
       } else {
         fehler.push(`Kreisdurchmesser ist kleiner als ${String(MASS_MIN_MM).replace(".", ",")} mm.`);
       }
@@ -182,7 +182,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
         // Prüfe kleinen Spalt zum Anfang oder zu anderem Segment
         const spaltStart = dist(aktuellEnde[0], aktuellEnde[1], kette[0][0], kette[0][1]);
         if (spaltStart > tol && spaltStart <= 1.5) {
-          warnungen.push(`Kleiner Spalt zwischen Endpunkten (${bereinigen(spaltStart)} mm).`);
+          warnungen.push(`Kleiner Spalt zwischen Endpunkten (${bereinigenFein(spaltStart)} mm).`);
         }
         break;
       }
@@ -198,7 +198,7 @@ export function profileErkennen(elemente: SkizzeElement[], tol = 0.25): ProfilEr
     }
 
     if (geschlossen) {
-      const bereinigt = kette.slice(0, -1).map(([x, y]) => [bereinigen(x), bereinigen(y)] as Punkt);
+      const bereinigt = kette.slice(0, -1).map(([x, y]) => [bereinigenFein(x), bereinigenFein(y)] as Punkt);
       if (bereinigt.length >= 3) {
         if (polygonSelbstschnitt(bereinigt)) {
           fehler.push("Selbstüberschneidung in der Kontur erkannt.");
@@ -426,31 +426,31 @@ export function skizzeLoesen(
     for (const b of bedingungen) {
       if (b.art === "horizontal") {
         const l = byId.get(b.ziel);
-        if (l?.typ === "linie") l.y2 = bereinigen(l.y1);
+        if (l?.typ === "linie") l.y2 = bereinigenFein(l.y1);
       } else if (b.art === "vertikal") {
         const l = byId.get(b.ziel);
-        if (l?.typ === "linie") l.x2 = bereinigen(l.x1);
+        if (l?.typ === "linie") l.x2 = bereinigenFein(l.x1);
       } else if (b.art === "laenge") {
         const l = byId.get(b.ziel);
         if (l?.typ === "linie") {
           const len = dist(l.x1, l.y1, l.x2, l.y2);
           const ang = len > 1e-6 ? Math.atan2(l.y2 - l.y1, l.x2 - l.x1) : 0;
-          l.x2 = bereinigen(l.x1 + b.wert * Math.cos(ang));
-          l.y2 = bereinigen(l.y1 + b.wert * Math.sin(ang));
+          l.x2 = bereinigenFein(l.x1 + b.wert * Math.cos(ang));
+          l.y2 = bereinigenFein(l.y1 + b.wert * Math.sin(ang));
         }
       } else if (b.art === "radius" || b.art === "durchmesser") {
         const kr = byId.get(b.ziel);
-        const rNeu = b.art === "durchmesser" ? bereinigen(b.wert / 2) : bereinigen(b.wert);
+        const rNeu = b.art === "durchmesser" ? bereinigenFein(b.wert / 2) : bereinigenFein(b.wert);
         if (kr?.typ === "kreis" || kr?.typ === "bogen") kr.r = rNeu;
       } else if (b.art === "parallel" || b.art === "rechtwinklig") {
         const ref = byId.get(b.bezug);
         const ziel = byId.get(b.ziel);
         if (ref?.typ === "linie" && ziel?.typ === "linie") {
-          const len = Math.max(0.4, dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2));
+          const len = (dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2) > 1e-9 ? dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2) : MASS_MIN_MM);
           let ang = Math.atan2(ref.y2 - ref.y1, ref.x2 - ref.x1);
           if (b.art === "rechtwinklig") ang += Math.PI / 2;
-          ziel.x2 = bereinigen(ziel.x1 + len * Math.cos(ang));
-          ziel.y2 = bereinigen(ziel.y1 + len * Math.sin(ang));
+          ziel.x2 = bereinigenFein(ziel.x1 + len * Math.cos(ang));
+          ziel.y2 = bereinigenFein(ziel.y1 + len * Math.sin(ang));
         }
       } else if (b.art === "gleiche_laenge") {
         const ref = byId.get(b.bezug);
@@ -459,21 +459,21 @@ export function skizzeLoesen(
           const refLen = dist(ref.x1, ref.y1, ref.x2, ref.y2);
           const len = dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2);
           const ang = len > 1e-6 ? Math.atan2(ziel.y2 - ziel.y1, ziel.x2 - ziel.x1) : 0;
-          ziel.x2 = bereinigen(ziel.x1 + refLen * Math.cos(ang));
-          ziel.y2 = bereinigen(ziel.y1 + refLen * Math.sin(ang));
+          ziel.x2 = bereinigenFein(ziel.x1 + refLen * Math.cos(ang));
+          ziel.y2 = bereinigenFein(ziel.y1 + refLen * Math.sin(ang));
         }
       } else if (b.art === "winkel") {
         const ziel = byId.get(b.ziel);
         if (ziel?.typ === "linie") {
-          const len = Math.max(0.4, dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2));
+          const len = (dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2) > 1e-9 ? dist(ziel.x1, ziel.y1, ziel.x2, ziel.y2) : MASS_MIN_MM);
           let basisAng = 0;
           if (b.bezug) {
             const ref = byId.get(b.bezug);
             if (ref?.typ === "linie") basisAng = Math.atan2(ref.y2 - ref.y1, ref.x2 - ref.x1);
           }
           const ang = basisAng + (b.wert * Math.PI) / 180;
-          ziel.x2 = bereinigen(ziel.x1 + len * Math.cos(ang));
-          ziel.y2 = bereinigen(ziel.y1 + len * Math.sin(ang));
+          ziel.x2 = bereinigenFein(ziel.x1 + len * Math.cos(ang));
+          ziel.y2 = bereinigenFein(ziel.y1 + len * Math.sin(ang));
         }
       } else if (b.art === "abstand") {
         const ref = byId.get(b.bezug);
@@ -488,10 +488,10 @@ export function skizzeLoesen(
             const zdx = ziel.x2 - ziel.x1;
             const zdy = ziel.y2 - ziel.y1;
             const sign = (ziel.x1 - ref.x1) * nx + (ziel.y1 - ref.y1) * ny >= 0 ? 1 : -1;
-            ziel.x1 = bereinigen(ref.x1 + sign * b.wert * nx);
-            ziel.y1 = bereinigen(ref.y1 + sign * b.wert * ny);
-            ziel.x2 = bereinigen(ziel.x1 + zdx);
-            ziel.y2 = bereinigen(ziel.y1 + zdy);
+            ziel.x1 = bereinigenFein(ref.x1 + sign * b.wert * nx);
+            ziel.y1 = bereinigenFein(ref.y1 + sign * b.wert * ny);
+            ziel.x2 = bereinigenFein(ziel.x1 + zdx);
+            ziel.y2 = bereinigenFein(ziel.y1 + zdy);
           }
         }
       } else if (b.art === "zusammenfallend") {
@@ -616,9 +616,9 @@ export function skizzeZuFormen(
   if (skizze.operation === "aufbauen" && !(skizze.tiefe_mm >= MASS_MIN_MM)) {
     return { ok: false, formen: [], zielFormMap: {}, fehler: [`Die Extrusionshöhe muss mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm betragen.`] };
   }
-  const tiefe = skizze.operation === "aufbauen" ? bereinigen(skizze.tiefe_mm) : Math.max(0, bereinigen(skizze.tiefe_mm));
-  const z0 = skizze.operation === "aufbauen" ? teilHoehe : tiefe <= 0 ? 0 : Math.max(0, bereinigen(teilHoehe - tiefe));
-  const h0 = skizze.operation === "aufbauen" ? tiefe : tiefe <= 0 ? undefined : bereinigen(tiefe + 1);
+  const tiefe = skizze.operation === "aufbauen" ? bereinigenFein(skizze.tiefe_mm) : Math.max(0, bereinigenFein(skizze.tiefe_mm));
+  const z0 = skizze.operation === "aufbauen" ? teilHoehe : tiefe <= 0 ? 0 : Math.max(0, bereinigenFein(teilHoehe - tiefe));
+  const h0 = skizze.operation === "aufbauen" ? tiefe : tiefe <= 0 ? undefined : bereinigenFein(tiefe + 1);
   const op = skizze.operation === "aufbauen" ? "vereinigen" : "abziehen";
   const loch = skizze.operation === "abziehen";
   const bezugOpt = skizze.bezug_fid
@@ -696,8 +696,8 @@ export function teilMitSkizzeAktualisieren(teil: Eigenteil, skizze: SkizzeDaten,
     const refForm = teil.formen.find((f) => f.fid === skizze.bezug_fid && f.aktiv !== false && !f.loch && f.operation !== "abziehen");
     if (refForm) {
       const zf = refForm.z_mm ?? 0;
-      const hf = refForm.h_mm ?? Math.max(0.4, teil.hoehe_mm - zf);
-      bezugZ = bereinigen(zf + hf);
+      const hf = refForm.h_mm ?? Math.max(MASS_MIN_MM, teil.hoehe_mm - zf);
+      bezugZ = bereinigenFein(zf + hf);
     }
   }
   if (bezugZ === undefined) {

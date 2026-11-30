@@ -560,8 +560,8 @@ export function Zeichnen({
     const basis = { typ: "text" as const, x: p[0], y: p[1], text: textEingabe, schrift_mm: schriftHoehe };
     const form: Form =
       textArt === "erhaben"
-        ? { ...basis, loch: false, z_mm: bereinigen(oben), h_mm: textTiefe }
-        : { ...basis, loch: true, z_mm: bereinigen(Math.max(0, oben - textTiefe)), h_mm: bereinigen(textTiefe + 1) };
+        ? { ...basis, loch: false, z_mm: bereinigenFein(oben), h_mm: textTiefe }
+        : { ...basis, loch: true, z_mm: bereinigenFein(Math.max(0, oben - textTiefe)), h_mm: bereinigenFein(textTiefe + 1) };
     formen([...teil.formen, form]);
     setAuswahl(teil.formen.length);
   }
@@ -2159,8 +2159,8 @@ export function Zeichnen({
                 <p className="leise" data-testid="zeigerinfo">
                   {zeiger ? `Zeiger: ${zeiger[0]} / ${zeiger[1]} mm` : "Mausrad zoomt · Alt+Ziehen / mittlere Taste verschiebt · Maße in mm."}
                   {entwurf?.typ === "rechteck" && ` · ${formatMm(Math.abs(entwurf.b[0] - entwurf.a[0]))} × ${formatMm(Math.abs(entwurf.b[1] - entwurf.a[1]))} mm`}
-                  {entwurf?.typ === "langloch" && ` · Länge ${Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm, Breite ${langlochBreite} mm`}
-                  {entwurf?.typ === "kreis" && ` · Ø ${(2 * Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1])).toFixed(1)} mm`}
+                  {entwurf?.typ === "langloch" && ` · Länge ${formatMm(Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]))} mm, Breite ${langlochBreite} mm`}
+                  {entwurf?.typ === "kreis" && ` · Ø ${formatMm(2 * Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]))} mm`}
                 </p>
                 {lochWarn.meldungen.length > 0 && (
                   <div className="alarm" role="alert" data-testid="geometrie-warnung">
