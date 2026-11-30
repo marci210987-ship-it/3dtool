@@ -1,0 +1,119 @@
+# CAD Studio · unabhängige Abnahme 0.9.4
+
+Prüfgrundlage ist der Entwicklungscommit `4efe831c4789fde0c2cb0f2f76843be8bc89fb03` aus PR #12 mit der Integrationsbasis `5f22666d061d56cf0aa91162868f84778063e501`. Die Funktionsbezeichnung „0.9.4“ bezeichnet PR #12. Die Paketversion im geprüften Baum ist weiterhin 0.9.3-beta.1. Der QA-Branch enthält ausschließlich Tests, Dokumentation und Nachweise. `edfea08` (lokal 0.9.1) war über GitHub nicht abrufbar. Eine Aussage zur Kompatibilität mit diesem Stand ist offen. [PR #12](https://github.com/marci210987-ship-it/3dtool/pull/12) · [Integration](https://github.com/marci210987-ship-it/3dtool/pull/11)
+
+## Verfahren
+
+Die Praxisfälle bedienen die tatsächlich gerenderte Anwendung über Chromium und Playwright bei 1600 × 1000. Konstruktion, Maßeingabe, Werkzeugwechsel, Speichern und Export erfolgen über UI-Ereignisse. Tests lesen gespeicherte Dateien und die Exportpfade zurück. Die UI-Daten werden dabei nicht über die Entwicklungs-API gesetzt. Der Browser-Skill war mangels Browser-Node-REPL in dieser Sitzung nicht nutzbar. Playwright lief direkt gegen den Vite-Frontendserver und den echten Python-Sidecar, mit FreeCAD 1.1.4. Alle Befunde beziehen sich auf die geprüften Abläufe.
+
+## Funktionsbestand
+
+| Bereich | Tatsächlich vorhandene Werkzeuge | Prüfweg |
+|---|---|---|
+| Konstruktion | Schnell-Quader, Zylinder, Ring, Kugel, Kegel, Ellipse und Bohrung. Zeichenblatt mit Rechteck, Kreis, Langloch, Polygon, Text, Mustern, Fang- und Maßfeldern. | Praxis A, B, D und vorhandenes E2E für weitere Primitive, Skizzenbedingungen, Vorlagen, SVG-/DXF-Import und Bedienung. |
+| Platzieren | Numerische und Gizmo-Verschiebung, Drehung um X/Y/Z mit Achsen, Mitte, Ursprung, freiem Punkt oder Kante. Duplizieren, Mehrfachauswahl, Gruppen, Fangschalter und gemeinsame Ausrichtung. | Praxis D, Rotation-Wiederholungen sowie vorhandene Mehrfachauswahl-, Snap-, Gizmo- und Undo-Tests. |
+| Messen und Ansichten | Punkt-/Kanten-/Flächenmessung, Welt-/Lokalmaße, STL-Näherungen, 3D-Kamera, Ansichtenwürfel, Schnitt und Zoom. | Praxis E, vorhandenes Mess-E2E und Messkernfälle. |
+| Materialbearbeitung | Vereinigen, Abziehen, Schnittmenge, Fase, Verrundung, Gravur und erhabene Schrift. Planare Flächenbearbeitung per 3D-Auswahl und ältere Seiten-/Oben-Skizze. | Praxis A, B, D, F und vorhandene Geometrietests. Gewölbte Flächen als direktes Zeichenblatt sind eine dokumentierte Produktgrenze. |
+| Datei und Export | Projektformat v2, Wiederherstellung, Undo/Redo, STL-Import und Bereichsbearbeitung, Teilausgabe als STL, STEP, 3MF und FCStd. | Praxis A–F, UI-Roundtrip in B, unabhängiges Wiederöffnen der Exporte in FreeCAD. |
+| Generatoren | Schubladenplanung mit Gridfinity-Teilen, Ersatzteile, Kabelmanagement, Elektronikgehäuse, Druckprofile und Bauraumprüfung. | Praxis C sowie vorhandene Planungs-, Generator-, Backend- und E2E-Tests. |
+| Desktop | Tauri, Windows-Setup und MSI, eingebetteter Python-Dienst, getrennt installiertes FreeCAD. | Windows-Installerjob und die dort dokumentierten Start-, Backend-, Port-, Projekt- und Exportprüfungen. |
+
+## Grenzen der Prüfung
+
+Im System war kein FDM-Slicer wie Bambu Studio, OrcaSlicer oder PrusaSlicer verfügbar. Das vorhandene 3D Slicer ist eine medizinische Bildgebungsanwendung. Geprüft sind geschlossene Netze und der Dateiaufbau. Physischer Druck, Material, Passungen und Slicebarkeit blieben offen. Der Windows-Startnachweis stammt aus Actions mit FreeCAD 1.1.4. Es gab keinen manuellen Start auf einem privaten Windows-PC.
+
+## Reproduktion
+
+```sh
+npm test
+npm run build
+FREECADCMD=/pfad/FreeCADCmd python scripts/windows-freecad-tests.py
+FREECADCMD=/pfad/FreeCADCmd npx playwright test
+FREECADCMD=/pfad/FreeCADCmd npx playwright test tests/e2e/qa_094_praxis.spec.ts
+FREECADCMD=/pfad/FreeCADCmd npx playwright test tests/e2e/drehen.spec.ts --repeat-each=8 -g 'Gizmo-Ring ziehen|Geneigtes Bauteil'
+```
+
+Mit `CADSTUDIO_QA_OUTPUT` schreibt der Praxistest Screenshots, unveränderte UI-Projektdateien und Exporte in einen vorbereiteten Ordner mit `screenshots` und `projekte`. `freecad_check.py` läuft über `FreeCADCmd` und prüft die Exporte aus dessen Unterordner `exporte` unabhängig vom CAD-Studio-Worker.
+
+## Automatisierte Abnahme
+
+| Lauf | Ergebnis |
+|---|---|
+| Vitest, lokal | 269 von 269 in 32 Dateien bestanden. |
+| TypeScript und Produktionsbuild, lokal | Beide bestanden. |
+| Python und native Geometrie, lokal | 233 reguläre und 14 native Tests mit FreeCAD 1.1.4 bestanden. |
+| Bestehendes Playwright, lokal | 82 von 82 bestanden, einschließlich Export, Persistenz, Text, Mehrfachauswahl und Meshbearbeitung. |
+| Neue UI-Prüfungen, lokal | Sechs Konstruktionen und zwei zusätzliche Randfallprüfungen erfolgreich. Zwei erwartete Regressionstestfehler belegen QA-001 und QA-002. |
+| Rotation unter paralleler Rechenlast | Je acht Wiederholungen von „Gizmo-Ring ziehen“ und „Geneigtes Bauteil“, 16 von 16 bestanden. Der gemeldete sporadische Fehler trat in dieser Stichprobe nicht auf. |
+| Windows auf Integrationsbasis | Tests und Installer in beiden Ereignisläufen erfolgreich. [Integration PR #11](https://github.com/marci210987-ship-it/3dtool/pull/11/checks) |
+| Windows auf Original-PR #12 | Push- und PR-Lauf, jeweils Tests und Installer erfolgreich. Die Windows-Workflow-Schritte umfassen EXE-/MSI-Installation, App-Start, Healthcheck, Portbelegung und Neustart, FreeCAD, Projekt und Export sowie Deinstallation. [Push](https://github.com/marci210987-ship-it/3dtool/actions/runs/46313437381) · [PR](https://github.com/marci210987-ship-it/3dtool/actions/runs/46313455723) |
+
+## Befunde
+
+### QA-001 · P1 · Negative Breite erzeugt ein anderes Bauteil
+
+1. „Neues Bauteil“ öffnen und beim Schnellgrundkörper die Plattenbreite auf −5 mm, die Tiefe auf 25 mm und die Höhe auf 8 mm setzen.
+2. „Hinzufügen“ wählen.
+
+**Erwartet:** Die Eingabe wird als ungültig markiert. Die Erstellung bleibt bis zur Korrektur aus.
+**Tatsächlich:** Ein Körper von 80 × 25 × 8 mm entsteht, ohne auf die Ersetzung hinzuweisen. Bei manueller Nacharbeit ist das Geometriemodell intakt, die Eingabe ist jedoch verloren und kann bei einer maßkritischen Konstruktion übersehen werden. [Screenshot](screenshots/QA-001-negatives-schnellmass.png)
+
+### QA-002 · P1 · Ausschnitt außerhalb des Körpers wird stillschweigend ignoriert
+
+1. Platte 40 × 30 × 12 mm anlegen.
+2. Zweiten Quader 6 × 6 × 12 mm auf X 58 mm und Y 48 mm setzen und „Material entfernen (Loch)“ wählen.
+3. Export ausführen.
+
+**Erwartet:** Eine Meldung nennt den fehlenden Materialkontakt und die betroffene Form.
+**Tatsächlich:** Die Oberfläche meldet erfolgreichen Export, obwohl der Ausschnitt bei dieser Lage keinen Einfluss auf den Druckkörper hat. Andere Boolesche Pfade können den fehlenden Kontakt melden. Dieser Befund betrifft das gewöhnliche Form-Abziehen. [Screenshot](screenshots/QA-002-ausschnitt-ohne-kontakt.png)
+
+Beide Befunde sind über `tests/e2e/qa_094_praxis.spec.ts` reproduzierbar. Die Tests markieren ausschließlich die konkret belegte Fehlersituation als erwartetes Fehlschlagen. Andere Fehler im Testablauf schlagen regulär fehl. Für Datenverlust, Absturz oder ungültige Volumenkörper wurde in den absolvierten Praxisfällen kein P0 bestätigt.
+
+### P3 · Bedienung für Einsteiger
+
+- In der Teileliste bleibt die Beziehung von Subtraktion und Zielkörper beim großen Organisator erst nach Auswahl der Einzelform sichtbar. Eine zusammengefasste, eindeutige Kennzeichnung nach Operation und Ziel würde die Kontrolle vieler Formen erleichtern.
+- Das Gehäuse startet mit einer vorgewählten Raspberry-Pi-Platine und zwei Öffnungen. Bei benutzerdefinierten Maßen können mehrere Meldungen auf einmal erscheinen. Sie benennen die Regel, aber der Bezug zur automatisch gewählten Vorlage und zur betroffenen Öffnung erfordert Nachsehen.
+- Bei direktem Zeichnen auf einer 3D-Fläche helfen Ansichtenwürfel und Live-Vorschau. Die Auswahl kleiner oder überlappender Flächen bleibt perspektivenabhängig. Im Test wurde die Kameraposition vor der Auswahl bewusst gesetzt.
+
+## Randfälle und Abdeckung
+
+| Belastung | Geprüfter Pfad und Grenze |
+|---|---|
+| Werkzeugwechsel und Escape | Bestehende Werkzeugwechsel-, Maßfeld-, Kanten- und Skizzentests sowie zweimal Escape nach Raumtransformation in D. |
+| Fehlmaße | Negative Schnellbreite in QA-001 und abgelehnter Verrundungsradius von 40 mm im vorhandenen E2E. Zusätzlich 0,1 × 0,2 × 0,3 mm und 250 × 240 × 200 mm als Schnellquader sowie Undo und Redo geprüft. Eine vollständige Grenzwertreihe für alle Maßfelder bleibt offen. |
+| Negative Koordinaten und überlappende Körper | D und E mit negativen Positionen; A und D mit überlappenden, zu einem Solid verbundenen Elementen. |
+| Leere Operationen | QA-002 für Ausschnitt ohne Materialkontakt. Vorhandenes Boolean-E2E prüft leere Schnittmenge mit Fehler, Vorschau und Abbruch. Ein deckungsgleicher Abzug über 3D-Boolean erzeugt die Fehlermeldung für ein leeres Ergebnis, lässt sich nicht bestätigen und hält beide Körper nach Abbruch im Baum. Tiefe Verschachtelung bleibt offen. [Leeres Boolean-Ergebnis](screenshots/G-leeres-boolean.png) |
+| Undo/Redo und schnelle Änderungen | Vorhandene Suites prüfen wiederholte Undo-/Redo-Übergänge, mehrere Formen, Asynchronität und Versionsschutz der Kantenvorschau. Kein getakteter Stress- oder vergleichender Leistungstest. |
+| Wiederöffnen und Zustand | B lädt das Browserfenster nach dem Speichern neu und öffnet das Projekt über „Zuletzt geöffnet“. Vorhandene Tests decken Persistenz und Wiederherstellung ab. Der Windows-Installerjob startet die installierte App erneut. Strg+S während eines laufenden Rechteckzugs hat die zwei bestätigten Formen gespeichert. Der unfertige Entwurf blieb aus der Projektdatei und ließ sich mit Escape verwerfen. |
+
+## Praxisprojekte
+
+Die verlinkten Dateien stammen aus „Speichern“ in der Anwendung. Maße der Bedienoberfläche sind Sollwerte. Die Tabelle danach enthält unabhängig gemessene Außenmaße und Volumina. Die Angaben zum Aufwand zählen Konstruktionselemente beziehungsweise Muster und beschreiben keine gemessenen menschlichen Klickzeiten.
+
+| Fall | Ergebnis und Bedienbeobachtung | Nachweise |
+|---|---|---|
+| A · Handyhalter | Grundplatte 150 × 85 × 8 mm mit planarem Radius 3 mm, Lehne 20° aus dem Lot über ihre Unterkante, Anschlag, Kabelöffnung, zwei vertikale Bohrungen seitlich in der Platte und FrohnLabs-Gravur. Sieben Formen. Numerische Felder waren für die Lochpositionen besser kontrollierbar als der Zeiger. Die Rundung betrifft den Grundriss; separate 3D-Kantenrundungen wurden über vorhandene E2E geprüft. | [Projekt](projekte/A-handyhalter.cadstudio.json) · [Ansicht](screenshots/A-handyhalter.png) |
+| B · USB-Organizer | Grundkörper 120 × 70 × 20 mm, je ein Gitter für 18 Bohrungen und 12 rechteckige Ausschnitte, zwei Gravuren. Nach Neuladen des Browserfensters das Projekt geöffnet, „USB“ in „USB A“ geändert und erneut gespeichert. Die Gitter ersparen 28 Einzeleingaben, liegen aber unter „Erweiterte Einstellungen“. Maßbeschriftungen können bei der Platzierung von Text Eingaben abfangen. | [Projekt](projekte/B-usb-organizer.cadstudio.json) · [Ansicht](screenshots/B-usb-organizer.png) |
+| C · Elektronikgehäuse | Gehäuse-Assistent mit Innenmaßen 76 × 48 × 26 mm, Wand 2,4 mm, Boden und Deckelplatte 3,2 mm, M3-Kernbohrungen, Kabelöffnung und acht Lüftungsschlitzen. Der Assistent prüft Düsenschritte und Öffnungsabstände. Die mitgelieferte Raspberry-Pi-Vorlage und deren Öffnungen wurden für diese benutzerdefinierten Maße entfernt. | [Projekt](projekte/C-elektronikgehaeuse.cadstudio.json) · [Ansicht](screenshots/C-elektronikgehaeuse.png) |
+| D · Montagewinkel | Schenkel 60 × 42 × 5 mm und 60 × 5 × 44 mm, Keilverstärkung und zwei Ø4-Bohrungen. Das fertige Teil liegt bei X −9, Y 12 und Z 6 mm, mit 30° Drehung um Z. Der Wechsel zwischen Form-Eigenschaften und Teil-Transformation ist nötig und setzt eine eindeutige Auswahl im Baum voraus. | [Projekt](projekte/D-montagewinkel.cadstudio.json) · [Ansicht](screenshots/D-montagewinkel.png) |
+| E · STL-Ersatzteil | Vorhandenes Dock aus dem Integrationsstand importiert, X auf 80 % skaliert, nach 13/−7/3 mm versetzt, mit „≈“ vermessen und erneut exportiert. Die Näherungsanzeige ist eindeutig. Für das verbleibende reine Netz stehen STL, 3MF und FCStd zur Verfügung. Native STEP-Geometrie war für dieses Netz kein geprüfter Ausgabeweg. Die bestehende Suite prüft auch lokale Mesh-Bereichsbearbeitung. | [STL-Eingabe](fixtures/handyhalter-093.stl) · [Projekt](projekte/E-stl-ersatzteil.cadstudio.json) · [Messung](screenshots/E-stl-messung.png) |
+| F · Geneigte Fläche | Quader um 20° um die Unterkante gedreht. Auf der geneigten Ebene einen Aufbau 14 × 10 × 4 mm und eine Tasche 8 × 6 × 2 mm angelegt. Beide gespeicherten Ebenennormalen und der exportierte Winkel stimmen mit der Neigung überein. Auswahl im Ansichtenwürfel und anschließende Live-Vorschau machten die aktive Fläche erkennbar. | [Projekt](projekte/F-geneigte-flaeche.cadstudio.json) · [Vorschau](screenshots/F-geneigte-flaeche-entwurf.png) · [Ergebnis](screenshots/F-geneigte-flaeche-fertig.png) |
+
+Die Screenshots zeigen den jeweiligen Bedienzustand. Bediengeschwindigkeit und Eingabezahl wurden qualitativ bewertet. Playwright-Abläufe im lokalen Chromium sind keine Messwerte für die Reaktionszeit auf dem Windows-Zielgerät.
+
+
+## Unabhängige FreeCAD-Prüfung
+
+FreeCAD 1.1.4 hat jeden STL-Export als geschlossenes Netz erkannt und jede native STEP-Datei als genau einen gültigen Solid geöffnet. Die FCStd-Dateien ließen sich öffnen und neu berechnen. Native FCStd-Volumina stimmen mit STEP überein, die STL-Hüllmaße lagen innerhalb von 0,2 mm und die STL-Volumina innerhalb von 1,5 % des STEP-Volumens. Alle 3MF-Archive bestanden die Strukturprüfung für Geometrie und Einheit. Eine Prüfung der Slicebarkeit bleibt offen. [Messdaten](geometrie.json) · [Prüfskript](freecad_check.py) · [Originalexporte](exporte)
+
+| Export | Außenmaß X × Y × Z (mm) | Volumen (mm³) |
+|---|---:|---:|
+| A-handyhalter-1 | 150,00 × 111,65 × 84,87 | 179441,3 |
+| B-usb-organizer-1 | 120,00 × 70,00 × 20,00 | 149388,1 |
+| C-elektronikgehaeuse-1 | 80,80 × 52,80 × 29,20 | 32479,0 |
+| C-elektronikgehaeuse-2 | 86,00 × 58,00 × 6,20 | 17863,1 |
+| D-montagewinkel-1 | 72,96 × 66,37 × 44,00 | 25349,0 |
+| E-stl-ersatzteil-1 | 128,00 × 123,84 × 96,97 | 146074,8 |
+| F-geneigte-flaeche-1 | 64,00 × 50,75 × 36,41 | 65229,7 |
+
+Das Skript verifiziert im Dock drei Öffnungen und 20° Neigung, in B alle 30 Ausschnitte an je drei Höhen, in C Wandstärke, Bodenstärke, Kabelöffnung, acht Lüftungsschlitze und vier Pilotbohrungen, in D zwei durchgehende Bohrungen und in F die 20° Neigung. In E stimmen die Breite von 128 mm und die Volumenänderung mit dem Skalierungsfaktor 0,8 überein. Der Soll-Ist-Abgleich zwischen UI und Export erfasst diese Merkmale und kann visuelle Pixel- oder Messfehler an anderen Stellen nicht ausschließen.

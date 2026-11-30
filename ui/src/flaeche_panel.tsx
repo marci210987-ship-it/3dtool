@@ -201,7 +201,7 @@ export function FlaecheDirektPanel({
           )}
           {entwurf.werkzeug === "rechteck" && (
             <div className="felder">
-              <Zahlfeld label="Breite (mm)" wert={masse && "b" in masse ? masse.b : 10} testid="flaeche-direkt-b" onChange={(b) => masseSetzen(entwurf, flaeche, { b }, onEntwurf)} />
+              <Zahlfeld art="laenge" label="Breite (mm)" wert={masse && "b" in masse ? masse.b : 10} testid="flaeche-direkt-b" onChange={(b) => masseSetzen(entwurf, flaeche, { b }, onEntwurf)} />
               <Zahlfeld label="Höhe der Kontur (mm)" wert={masse && "t" in masse ? masse.t : 10} testid="flaeche-direkt-h" onChange={(t) => masseSetzen(entwurf, flaeche, { t }, onEntwurf)} />
               <Zahlfeld label="Position U (mm)" wert={masse ? masse.x : 0} testid="flaeche-direkt-u" onChange={(x) => masseSetzen(entwurf, flaeche, { x }, onEntwurf)} />
               <Zahlfeld label="Position V (mm)" wert={masse ? masse.y : 0} testid="flaeche-direkt-v" onChange={(y) => masseSetzen(entwurf, flaeche, { y }, onEntwurf)} />
@@ -209,7 +209,7 @@ export function FlaecheDirektPanel({
           )}
           {entwurf.werkzeug === "kreis" && (
             <div className="felder">
-              <Zahlfeld
+              <Zahlfeld art="laenge"
                 label="Durchmesser Ø (mm)"
                 wert={entwurf.kreis ? entwurf.kreis.r * 2 : 8}
                 testid="flaeche-direkt-d"
@@ -220,7 +220,7 @@ export function FlaecheDirektPanel({
             </div>
           )}
           <div className="felder">
-            <Zahlfeld
+            <Zahlfeld art="laenge"
               label={entwurf.operation === "hinzufuegen" ? "Höhe (mm)" : "Tiefe (mm)"}
               wert={entwurf.durchgehend ? 0 : entwurf.tiefe_mm}
               testid="flaeche-direkt-tiefe"

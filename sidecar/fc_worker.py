@@ -524,11 +524,59 @@ def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     return shape
 
 
-def _form_schneiden(shape, werkzeug, ist_text: bool):
-    ergebnis = shape.cut(werkzeug)
-    if ist_text and shape.Volume - ergebnis.Volume <= 1e-5:
-        raise ValueError("Text-Gravur berührt die Bauteiloberfläche nicht (Position oder Z-Höhe prüfen).")
-    return ergebnis
+class FormFehler(ValueError):
+    """Fehler einer einzelnen Form; `nr` ist die 1-basierte Position in der Formenliste des Bauteils."""
+
+    def __init__(self, text: str, nr=None):
+        super().__init__(text)
+        self.nr = nr
+
+
+_TYP_BEZEICHNUNG = {
+    "rechteck": "Rechteck", "kreis": "Kreis", "kugel": "Kugel", "kegel": "Kegel",
+    "ellipse": "Ellipse", "polygon": "Vieleck", "text": "Text",
+}
+
+
+def _form_marke(form: dict) -> str:
+    """„Form 3 (Rechteck)“: gleiche Nummerierung wie die Prüfung in eigenteil.py und die Formliste der Oberfläche."""
+    nr = form.get("_nr")
+    art = _TYP_BEZEICHNUNG.get(form.get("typ"), str(form.get("typ") or "Form"))
+    name = str(form.get("name") or "").strip()
+    teile = ["Form %s" % nr if nr else "Form"]
+    teile.append("(%s)" % (("%s, %s" % (name, art)) if name else art))
+    return " ".join(teile)
+
+
+def _abtrag_toleranz(volumen: float) -> float:
+    """Kleinster als echter Materialabtrag gewerteter Volumenunterschied (mm³), gegen Rundungsrauschen von OCC."""
+    return max(1e-4, 1e-8 * abs(volumen))
+
+
+def _formen_abziehen(shape, liste: list):
+    """Zieht die Werkzeuge ab. Jede Form (mehrere Werkzeuge derselben Form zählen zusammen) muss
+    tatsächlich Material entfernen, sonst Fehler statt stillschweigendem Überspringen."""
+    gruppen: list = []
+    for wk, ist_text, form in liste:
+        if gruppen and gruppen[-1][1] is form:
+            gruppen[-1][0].append((wk, ist_text))
+        else:
+            gruppen.append([[(wk, ist_text)], form])
+    for tools, form in gruppen:
+        vorher = float(shape.Volume)
+        ergebnis = shape
+        for wk, _ in tools:
+            ergebnis = ergebnis.cut(wk)
+        marke = _form_marke(form) if form else "Ausschnitt"
+        nr = form.get("_nr") if form else None
+        if ergebnis.isNull() or len(ergebnis.Solids) == 0 or float(ergebnis.Volume) <= 1e-6:
+            raise FormFehler("%s: Der Ausschnitt entfernt den gesamten Körper. Prüfe Position, Größe und Tiefe." % marke, nr)
+        if vorher - float(ergebnis.Volume) <= _abtrag_toleranz(vorher):
+            if any(t for _, t in tools):
+                raise FormFehler("%s: Die Gravur berührt die Bauteiloberfläche nicht. Prüfe Position und Tiefe." % marke, nr)
+            raise FormFehler("%s: Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe." % marke, nr)
+        shape = ergebnis
+    return shape
 
 
 def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: float, chronologisch: bool, plus_start=None):
@@ -549,7 +597,7 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 if standard and schraege:
                     schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
                 werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
-                minus.extend((wk, form.get("typ") == "text") for wk in werkzeuge)
+                minus.extend((wk, form.get("typ") == "text", form) for wk in werkzeuge)
             elif op == "schnittmenge":
                 z0 = float(form.get("z_mm") or 0.0)
                 if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -569,9 +617,7 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             return None
         for s in schnitt:
             plus = plus.common(s)
-        for loch, ist_text in minus:
-            plus = _form_schneiden(plus, loch, ist_text)
-        return plus
+        return _formen_abziehen(plus, minus)
 
     nachlauf_minus = []
     nachlauf_schnitt = []
@@ -588,10 +634,9 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
             werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
             if plus is None:
-                nachlauf_minus.extend((wk, form.get("typ") == "text") for wk in werkzeuge)
+                nachlauf_minus.extend((wk, form.get("typ") == "text", form) for wk in werkzeuge)
             else:
-                for wk in werkzeuge:
-                    plus = _form_schneiden(plus, wk, form.get("typ") == "text")
+                plus = _formen_abziehen(plus, [(wk, form.get("typ") == "text", form) for wk in werkzeuge])
         elif op == "schnittmenge":
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -616,8 +661,7 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                     plus = plus.common(s)
                 nachlauf_schnitt.clear()
             if nachlauf_minus:
-                for loch, ist_text in nachlauf_minus:
-                    plus = _form_schneiden(plus, loch, ist_text)
+                plus = _formen_abziehen(plus, nachlauf_minus)
                 nachlauf_minus.clear()
     return plus
 
@@ -637,9 +681,9 @@ def _seitenloecher_anwenden(plus, seitenloecher: list, chronologisch: bool):
             plus = plus.fuse(wk)
         else:
             plus = plus.cut(wk)
-            if chronologisch and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+            if vol_vorher - float(plus.Volume) <= _abtrag_toleranz(vol_vorher):
                 raise ValueError(
-                    "Flächen-Operation (%s): Ausschnitt trifft keine gültige Fläche am aktuellen Körper."
+                    "Seitenausschnitt (%s): Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe."
                     % (seitenloch.get("seite") or "Seite")
                 )
         if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
@@ -709,8 +753,10 @@ def _flaechen_werkzeug(feature: dict, shape):
         ]
         weit = max((ecke - ursprung).dot(richtung) for ecke in ecken)
         tiefe = max(1.0, weit + 1.0)
-    if tiefe < 0.4 and not (op == "ausschneiden" and float(feature.get("tiefe_mm") or 0.0) <= 0):
-        raise ValueError("Tiefe bzw. Höhe muss mindestens 0,4 mm sein.")
+    from sidecar.eigenteil import MIN_MASS_MM
+
+    if tiefe < MIN_MASS_MM and not (op == "ausschneiden" and float(feature.get("tiefe_mm") or 0.0) <= 0):
+        raise ValueError("Tiefe bzw. Höhe muss mindestens %s mm sein." % ("%g" % MIN_MASS_MM).replace(".", ","))
     kontur = feature["kontur"]
     typ = kontur.get("typ")
     if typ == "kreis":
@@ -793,6 +839,8 @@ def _eigen_shape(params: dict):
             )
     from sidecar.eigenteil import form_oberkante
 
+    for nr, f in enumerate(params["Formen"], 1):
+        f["_nr"] = nr
     for f in params["Formen"]:
         if not f.get("loch"):
             hoehe_gesamt = max(hoehe_gesamt, form_oberkante(f, hoehe))
@@ -841,7 +889,14 @@ def _eigen_shape(params: dict):
             grp_solid = _seitenloecher_anwenden(grp_solid, grp_seiten, True)
         bop = grp["op"]
         if bop == "abziehen":
+            vorher = float(plus.Volume)
             plus = plus.cut(grp_solid)
+            if vorher - float(plus.Volume) <= _abtrag_toleranz(vorher):
+                erste = grp["formen"][0] if grp["formen"] else {}
+                raise FormFehler(
+                    "%s: Die abgezogene Gruppe berührt den Körper nicht. Prüfe Position und Tiefe." % _form_marke(erste),
+                    erste.get("_nr"),
+                )
         elif bop == "schnittmenge":
             plus = plus.common(grp_solid)
         else:
@@ -1355,7 +1410,7 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
         threemf = out_dir / ("%s.3mf" % datei_id)
         step = out_dir / ("%s.step" % datei_id)
         fcstd = out_dir / ("%s.FCStd" % datei_id)
-        if not info["valid"] or info["solids"] != 1 or info["volume_mm3"] <= 1.0:
+        if not info["valid"] or info["solids"] != 1 or info["volume_mm3"] <= 1e-6:
             fehler.append(
                 "%s besteht aus mehreren getrennten Körpern oder ist ungültig. Formen müssen sich berühren oder überlappen, auch in der Höhe." % datei_id
                 if teil["rolle"] == "eigen"
@@ -1380,6 +1435,10 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
             from sidecar.druckpruefung_geom import druckhinweise
 
             hinweise.extend("%s: %s" % (teil.get("name") or datei_id, h) for h in druckhinweise(shape))
+            if teil["rolle"] == "eigen":
+                from sidecar.eigenteil import kleine_details_hinweise
+
+                hinweise.extend("%s: %s" % (teil.get("name") or datei_id, h) for h in kleine_details_hinweise((teil.get("params") or {}).get("Formen")))
         params = dict(teil["params"])
         formen_text = ""
         if teil["rolle"] == "eigen":
@@ -1629,6 +1688,10 @@ def vorschau_netze(anfrage: dict) -> dict:
             netze.append(netz_eintrag)
             if teil.get("rolle") in ("eigen", "ersatzteil", "kabel", "gehaeuse"):
                 hinweise.extend("%s: %s" % (teil.get("name") or teil.get("id"), h) for h in druckhinweise(shape))
+        if teil.get("rolle") == "eigen":
+            from sidecar.eigenteil import kleine_details_hinweise
+
+            hinweise.extend("%s: %s" % (teil.get("name") or teil.get("id"), h) for h in kleine_details_hinweise((teil.get("params") or {}).get("Formen")))
     return {"netze": netze, "hinweise": hinweise}
 
 

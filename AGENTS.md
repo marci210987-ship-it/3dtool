@@ -16,11 +16,18 @@ Anlass: Eine Rotationsfunktion wurde auf `main` (0.6.0) entwickelt, obwohl die E
 
 ## Aktuelle Basis
 
-- Freigegebene Linie: 0.9.x. Basis für 0.9.2-beta.1: Branch `fix/0.9-beta-release-blockers` (Commit `8689491`, Version 0.9.0).
-- Aktueller Entwicklungsbranch: `feature/rotation-0.9.2-beta` (Version 0.9.2-beta.1, enthält die 3D-Drehung und eine gezielt übernommene Fehlerkorrektur (Verrundung) aus `fix/usb-organizer-ux-and-stability`; deren Text-/Quader-Änderungen samt Folgecommits sind nicht übernommen, siehe CHANGELOG).
-- Integrationskandidat: `integration/0.9.3-beta` (0.9.3-beta.1) von `2c6ceb5694a2305a8304eaa27d309f68a664c176`, mit PR #9 und PR #10. Den genauen Build-Commit im Draft-PR und im Actions-Lauf prüfen. Kein Merge oder Release vor manuellem Praxistest und Abgleich mit 0.9.1.
-- Bekannt fehlend: lokaler Stand 0.9.1 (Commit `edfea08`) des Nutzers, nicht auf GitHub; wird separat integriert.
+**GitHub ist die verbindliche Entwicklungsgrundlage.** Neue Entwicklungsphasen gehen immer vom zuletzt freigegebenen oder ausdrücklich vereinbarten Integrationsstand aus (aktuell: `integration/0.9.4-beta`), nie von `main` und nie von einem lokalen Stand. Lokale Stände wie der frühere 0.9.1 (`edfea08`) sind nicht mehr relevant und werden nicht abgeglichen.
+
+- Aktueller Integrationsstand: Branch `integration/0.9.4-beta`, Version 0.9.4-beta.1. Aufbau: `integration/0.9.3-beta` (`5f22666`) plus PR #12 „Direkt auf ebenen Körperflächen zeichnen“ (`4efe831`) plus Fehlerbehebung QA-001 und QA-002 sowie die unabhängigen QA-Regressionstests aus `qa/0.9.4-full-validation` (`7eaf2df`). Draft-PR, kein Merge in `main`, keine öffentliche Release-Freigabe ohne ausdrückliche Zustimmung des Nutzers.
+- Phase 0.9.5 beginnt erst nach Freigabe von 0.9.4-beta.1 durch den Nutzer.
 - `main` steht noch bei 0.6.0 und ist nicht die Entwicklungsbasis.
+- Alte Rotationsbranches (`ccr-24917351-03e7um`, `codex/rotation-3d`, beide 0.7.0) sind keine Basis.
+
+## Maßeingaben und Ausschnitte (Regeln aus QA-001 und QA-002)
+
+- Ungültige Maße (leer, 0, negativ, nicht numerisch, zu klein oder zu groß) dürfen **nie** durch Standardwerte ersetzt werden. Die Oberfläche kennzeichnet das Feld (`eingabe-ungueltig`, `aria-invalid`), zeigt eine verständliche Meldung und ändert keine Geometrie. Zentrale Prüfung: `ui/src/masspruefung.ts` (`pruefeMass`, Arten `laenge`, `nichtnegativ`, `faktor`, `frei`), eingebunden in `Zahlfeld`/`OptZahlfeld` (Prop `art`), `grundkoerper.tsx` und das Bohrungs-Panel. Das Backend prüft unabhängig (`eigenteil_pruefen`, Mindestmaß `MIN_MASS_MM` = `MASS_MIN_MM` = 0,4 mm). Positionen, Drehwinkel und Versätze bleiben frei (negativ erlaubt).
+- Abziehende Operationen (Ausschnitt, Bohrung, Tasche, Gravur, Seitenausschnitt, abziehende Boolesche Gruppe, Flächenausschnitt) müssen tatsächlich Material entfernen, geprüft an der echten FreeCAD-Geometrie (`fc_worker._formen_abziehen`, Toleranz `_abtrag_toleranz`). Sonst `FormFehler` mit „Form N (Art): Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe.“ Die Oberfläche markiert Form N in der Formliste (`fehlerFormen`, „Ausschalten“-Knopf), der Export wird blockiert. Nie stillschweigend überspringen.
+- Die QA-Regressionstests (`tests/test_qa_regression.py`, `tests/e2e/qa_094_praxis.spec.ts`) sind reguläre Tests ohne „erwarteter Fehlschlag“. Nicht abschwächen.
 
 ## Stack
 - UI: Tauri 2 + React 18 + TypeScript + Vite (`ui/`, `src-tauri/`), 3D-Vorschau mit three.js.

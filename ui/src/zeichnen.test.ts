@@ -257,7 +257,7 @@ describe("Zeichnen", () => {
     expect(masseSetzen(kreis, "d", "8")).toMatchObject({ x: 10, y: 10, r: 4 });
     expect(masseSetzen(kreis, "d", "")).toBeNull();
     expect(masseSetzen(kreis, "d", "abc")).toBeNull();
-    expect(masseSetzen(kreis, "d", "0,2")).toBeNull();
+    expect(masseSetzen(kreis, "d", "0,04")).toBeNull();
     expect(masseSetzen(kreis, "b", "5")).toBeNull();
     expect(masswertText(rechteck, "b")).toBe("40");
     expect(masswertText(kreis, "d")).toBe("6");

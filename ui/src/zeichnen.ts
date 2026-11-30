@@ -3,6 +3,7 @@
 import { drehungKopie, drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
 
 import { punktBox, quaderWeltEcken } from "./drehung";
+import { MASS_MIN_MM } from "./masspruefung";
 
 export type Punkt = [number, number];
 
@@ -1585,7 +1586,7 @@ export function masswertText(form: Form, feld: MassFeld): string {
 /** Setzt ein Maß (Breite, Tiefe, Durchmesser oder Höhe). Liefert null, wenn der Wert ungültig oder zu klein ist. */
 export function masseSetzen(form: Form, feld: MassFeld, text: string): Form | null {
   const wert = Number(text.trim().replace(",", "."));
-  if (text.trim() === "" || !Number.isFinite(wert) || wert < MIN_MM || wert > 500) return null;
+  if (text.trim() === "" || !Number.isFinite(wert) || wert < MASS_MIN_MM || wert > 500) return null;
   if (feld === "h") {
     if (form.typ === "kugel") return null;
     return { ...form, h_mm: bereinigen(wert) };

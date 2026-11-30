@@ -1,0 +1,152 @@
+{
+  "format": "cadstudio.projekt",
+  "version": 2,
+  "name": "Eigene Teile",
+  "schublade": {
+    "innenbreite_mm": 480,
+    "innentiefe_mm": 420,
+    "nutzhoehe_mm": 80,
+    "spiel_mm": 1,
+    "rand_links_mm": 0,
+    "rand_rechts_mm": 0,
+    "rand_vorne_mm": 0,
+    "rand_hinten_mm": 0,
+    "verbinder_spiel_mm": 0.2,
+    "wandstaerke_mm": 1.2,
+    "boden_platte_mm": 0.8,
+    "material": "PLA",
+    "bauraum_mm": [
+      256,
+      256,
+      256
+    ]
+  },
+  "boxen": [],
+  "eigene": [
+    {
+      "id": "E1",
+      "name": "Eigenes Teil 1",
+      "hoehe_mm": 5,
+      "boden_mm": 0,
+      "anzahl": 1,
+      "formen": [
+        {
+          "typ": "rechteck",
+          "fid": "1bb23eef-579d-4bfc-8db5-70808d55f1a7",
+          "x": 0,
+          "y": 0,
+          "b": 60,
+          "t": 42,
+          "h_mm": 5,
+          "loch": false
+        },
+        {
+          "typ": "rechteck",
+          "fid": "dc507ab1-8322-45f4-ac65-e49c71629304",
+          "x": 0,
+          "y": 37,
+          "b": 60,
+          "t": 5,
+          "h_mm": 44,
+          "loch": false
+        },
+        {
+          "typ": "rechteck",
+          "fid": "90f41ab8-209c-48eb-9e6b-2f14e6c65ef5",
+          "x": 5,
+          "y": 16,
+          "b": 5,
+          "t": 24,
+          "h_mm": 7,
+          "loch": false,
+          "keil_mm": 21
+        },
+        {
+          "typ": "kreis",
+          "fid": "bbe5db62-aa8f-4e54-9fa3-ff1567998368",
+          "x": 18,
+          "y": 10,
+          "r": 2,
+          "loch": true
+        },
+        {
+          "typ": "kreis",
+          "fid": "9981c83e-2703-402e-bc14-c1a93aa38486",
+          "x": 42,
+          "y": 10,
+          "r": 2,
+          "loch": true
+        }
+      ],
+      "notiz": "",
+      "platziert": false,
+      "x_mm": -9,
+      "y_mm": 12,
+      "z_mm": 6,
+      "drehung": 30,
+      "sichtbar": true,
+      "gruppe_id": "",
+      "kante_oben_art": "keine",
+      "kante_oben_mm": 0,
+      "kante_unten_mm": 0,
+      "seitenloecher": [],
+      "profil": [],
+      "dreh_x_mm": 0,
+      "dreh_y_mm": 0,
+      "mesh_stl": null,
+      "bedingungen": [],
+      "skizzen": [],
+      "kanten_ops": [],
+      "auswertung_modus": "chronologisch",
+      "dreh3d": null,
+      "flaechen_features": []
+    }
+  ],
+  "nur_eigene": true,
+  "ersatzteile": [],
+  "nur_ersatz": false,
+  "kabel": [],
+  "nur_kabel": false,
+  "gehaeuse": {
+    "innen_b_mm": 100,
+    "innen_t_mm": 72,
+    "innen_h_mm": 32,
+    "wand_mm": 1.6,
+    "boden_mm": 1.6,
+    "deckel_mm": 1.6,
+    "radius_mm": 2,
+    "spiel_mm": 0.2,
+    "deckel": "schraube",
+    "schraube": "m3",
+    "senkung": "nein",
+    "platine": "raspberry_pi_4",
+    "platine_b_mm": 85,
+    "platine_t_mm": 56,
+    "loch_x_mm": 50,
+    "loch_y_mm": 30,
+    "standoff_h_mm": 8,
+    "standoff_d_mm": 6,
+    "standoff_loch": "m2_5",
+    "lueftung": "nein",
+    "laschen": "nein",
+    "oeffnungen": [
+      {
+        "seite": "vorne",
+        "form": "rechteck",
+        "pos_mm": 51.6,
+        "unten_mm": 12,
+        "breite_mm": 14,
+        "hoehe_mm": 6
+      },
+      {
+        "seite": "links",
+        "form": "rund",
+        "pos_mm": 38,
+        "unten_mm": 16,
+        "durchmesser_mm": 8
+      }
+    ]
+  },
+  "nur_gehaeuse": false,
+  "notiz": ""
+}

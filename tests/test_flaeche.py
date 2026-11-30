@@ -85,7 +85,7 @@ class FlaecheRechnung(unittest.TestCase):
     def test_pruefung_auf_deutsch_und_alte_datei(self):
         self.assertEqual(features_pruefen(None, "Teil"), [])
         fehler = features_pruefen(
-            [{"operation": "hinzufuegen", "tiefe_mm": 0.1, "ebene": ebene((0, 0, 0), (0, 0, 1)), "kontur": kreis(0, 0, 0.1)}],
+            [{"operation": "hinzufuegen", "tiefe_mm": 0.01, "ebene": ebene((0, 0, 0), (0, 0, 1)), "kontur": kreis(0, 0, 0.01)}],
             "Teil",
         )
         self.assertTrue(any("mindestens" in text for text in fehler))

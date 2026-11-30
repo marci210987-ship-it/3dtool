@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
 import { aussenBox, bereinigen, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
 
@@ -233,6 +234,15 @@ export function BohrungPanel({
   const [wandAbstandH, setWandAbstandH] = useState("10");
   const [wandSeiteV, setWandSeiteV] = useState<"unten" | "oben" | "mitte">("mitte");
   const [wandAbstandV, setWandAbstandV] = useState("5");
+  const [bohrFehler, setBohrFehler] = useState<Record<string, string>>({});
+  /** Markierung eines ungültigen Feldes (QA-001); Tippen löscht die Meldung des Feldes. */
+  const fk = (schluessel: string) => ({
+    className: bohrFehler[schluessel] ? "eingabe-ungueltig" : undefined,
+    "aria-invalid": bohrFehler[schluessel] ? (true as const) : undefined,
+    title: bohrFehler[schluessel],
+  });
+  const loescheFehler = (schluessel: string) =>
+    setBohrFehler((alt) => (alt[schluessel] ? Object.fromEntries(Object.entries(alt).filter(([k]) => k !== schluessel)) : alt));
 
   useEffect(() => {
     if (!vorgabeFlaeche) return;
@@ -335,8 +345,34 @@ export function BohrungPanel({
   useEffect(() => () => onVorschau?.(null), [onVorschau]);
 
   function setzen() {
-    const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : Number(durchmesser.replace(",", "."));
-    if (!Number.isFinite(effD) || effD < 0.4) return;
+    const f: Record<string, string> = {};
+    const gepr = (k: string, name: string, text: string, art: MassArt) => {
+      const p = pruefeMass(text, art, name);
+      if (!p.ok) {
+        f[k] = p.meldung;
+        return NaN;
+      }
+      return p.wert;
+    };
+    const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : gepr("d", "Der Durchmesser", durchmesser, "laenge");
+    if (bohrArt !== "schraube" && !f.d && effD < 0.4) f.d = "Der Durchmesser muss mindestens 0,4 mm betragen.";
+    const tiefeW = bohrArt === "sackloch" ? gepr("tiefe", "Die Tiefe", tiefe, "laenge") : 0;
+    const senkW = bohrArt === "senkung" ? gepr("senkD", "Der Senkungsdurchmesser", senkD, "laenge") : 0;
+    if (bohrArt === "senkung" && !f.senkD && !f.d && senkW <= effD) f.senkD = "Der Senkungsdurchmesser muss größer als der Bohrungsdurchmesser sein.";
+    let axW = 0;
+    let ayW = 0;
+    let abRund = 0;
+    let wRund = 0;
+    if (flaeche === "oben" && lage === "rand" && !istRund) {
+      if (seiteX !== "mitte") axW = gepr("ax", "Der Abstand X", abstandX, "nichtnegativ");
+      if (seiteY !== "mitte") ayW = gepr("ay", "Der Abstand Y", abstandY, "nichtnegativ");
+    }
+    if (flaeche === "oben" && istRund && lage === "polar") {
+      abRund = gepr("abRund", "Der Randabstand", randAbstandRund, "nichtnegativ");
+      wRund = gepr("wRund", "Der Winkel", winkelRund, "frei");
+    }
+    setBohrFehler(f);
+    if (Object.keys(f).length > 0) return; // keine Geometrieänderung bei ungültiger Eingabe
     if (flaeche !== "oben") {
       const { pos, z, fehler } = seitenPosition(seitenBox);
       if (fehler) return;
@@ -346,7 +382,7 @@ export function BohrungPanel({
         pos_mm: pos,
         z_mm: z,
         d_mm: effD,
-        tiefe_mm: bohrArt === "sackloch" ? Number(tiefe.replace(",", ".")) || 4 : 0,
+        tiefe_mm: bohrArt === "sackloch" ? tiefeW : 0,
       };
       onAnwenden({ ...teil, seitenloecher: [...(teil.seitenloecher ?? []), sl] }, auswahl ?? 0);
       return;
@@ -361,8 +397,8 @@ export function BohrungPanel({
     let y = bezug.y;
 
     if (istRund && lage === "polar" && bezug.form?.typ === "kreis") {
-      const ab = Number(randAbstandRund.replace(",", ".")) || 0;
-      const w = ((Number(winkelRund.replace(",", ".")) || 0) * Math.PI) / 180;
+      const ab = abRund;
+      const w = (wRund * Math.PI) / 180;
       const rad = Math.max(0, bezug.form.r - ab);
       x = bereinigen(bezug.x + rad * Math.cos(w));
       y = bereinigen(bezug.y + rad * Math.sin(w));
@@ -370,12 +406,12 @@ export function BohrungPanel({
 
     const extra: Partial<Extract<Form, { typ: "kreis" }>> = {};
     if (bohrArt === "sackloch") {
-      const t = Math.max(0.4, Number(tiefe.replace(",", ".")) || 4);
+      const t = tiefeW;
       extra.z_mm = Math.max(0, bereinigen(teil.hoehe_mm - t));
       extra.h_mm = bereinigen(t + 1);
     } else if (bohrArt === "senkung") {
       extra.senk_art = "senkung";
-      extra.senk_d_mm = Math.max(effD + 0.6, Number(senkD.replace(",", ".")) || effD + 3);
+      extra.senk_d_mm = senkW;
       extra.senk_seite = "oben";
     } else if (bohrArt === "schraube") {
       extra.senk_art = "senkung";
@@ -392,9 +428,9 @@ export function BohrungPanel({
         quelle: bezugForm.fid,
         ziel: lochId,
         seite_x: seiteX,
-        abstand_x: Number(abstandX.replace(",", ".")) || 0,
+        abstand_x: axW,
         seite_y: seiteY,
-        abstand_y: Number(abstandY.replace(",", ".")) || 0,
+        abstand_y: ayW,
       });
     }
     onAnwenden({ ...teil, formen, bedingungen }, formen.length - 1);
@@ -436,19 +472,19 @@ export function BohrungPanel({
         ) : (
           <label>
             Durchmesser Ø (mm)
-            <input data-testid="bohrung-d" inputMode="decimal" value={durchmesser} onChange={(e) => setDurchmesser(e.target.value)} />
+            <input data-testid="bohrung-d" inputMode="decimal" value={durchmesser} {...fk("d")} onChange={(e) => { setDurchmesser(e.target.value); loescheFehler("d"); }} />
           </label>
         )}
         {bohrArt === "sackloch" && (
           <label>
             Tiefe (mm)
-            <input data-testid="bohrung-tiefe" inputMode="decimal" value={tiefe} onChange={(e) => setTiefe(e.target.value)} />
+            <input data-testid="bohrung-tiefe" inputMode="decimal" value={tiefe} {...fk("tiefe")} onChange={(e) => { setTiefe(e.target.value); loescheFehler("tiefe"); }} />
           </label>
         )}
         {bohrArt === "senkung" && flaeche === "oben" && (
           <label>
             Senkungs-Ø (mm)
-            <input data-testid="bohrung-senk-d" inputMode="decimal" value={senkD} onChange={(e) => setSenkD(e.target.value)} />
+            <input data-testid="bohrung-senk-d" inputMode="decimal" value={senkD} {...fk("senkD")} onChange={(e) => { setSenkD(e.target.value); loescheFehler("senkD"); }} />
           </label>
         )}
         {flaeche !== "oben" ? (
@@ -537,7 +573,7 @@ export function BohrungPanel({
                 {seiteX !== "mitte" && (
                   <label>
                     Abstand X (mm)
-                    <input inputMode="decimal" value={abstandX} onChange={(e) => setAbstandX(e.target.value)} />
+                    <input inputMode="decimal" value={abstandX} {...fk("ax")} onChange={(e) => { setAbstandX(e.target.value); loescheFehler("ax"); }} />
                   </label>
                 )}
                 <label>
@@ -551,7 +587,7 @@ export function BohrungPanel({
                 {seiteY !== "mitte" && (
                   <label>
                     Abstand Y (mm)
-                    <input inputMode="decimal" value={abstandY} onChange={(e) => setAbstandY(e.target.value)} />
+                    <input inputMode="decimal" value={abstandY} {...fk("ay")} onChange={(e) => { setAbstandY(e.target.value); loescheFehler("ay"); }} />
                   </label>
                 )}
               </>
@@ -560,11 +596,11 @@ export function BohrungPanel({
               <>
                 <label>
                   Abstand vom Außenrand (mm)
-                  <input inputMode="decimal" value={randAbstandRund} onChange={(e) => setRandAbstandRund(e.target.value)} />
+                  <input inputMode="decimal" value={randAbstandRund} {...fk("abRund")} onChange={(e) => { setRandAbstandRund(e.target.value); loescheFehler("abRund"); }} />
                 </label>
                 <label>
                   Winkel (°)
-                  <input inputMode="decimal" value={winkelRund} onChange={(e) => setWinkelRund(e.target.value)} />
+                  <input inputMode="decimal" value={winkelRund} {...fk("wRund")} onChange={(e) => { setWinkelRund(e.target.value); loescheFehler("wRund"); }} />
                 </label>
               </>
             )}
@@ -581,6 +617,13 @@ export function BohrungPanel({
           </button>
         )}
       </div>
+      {Object.keys(bohrFehler).length > 0 && (
+        <ul className="feld-fehler" role="alert" data-testid="bohrung-fehler">
+          {Object.values(bohrFehler).map((m) => (
+            <li key={m}>{m}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

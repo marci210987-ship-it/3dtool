@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pruefeMass, type MassArt } from "./masspruefung";
 
 /**
  * Stabiles Zahlenfeld für die Zeichenoberfläche:
@@ -9,26 +10,35 @@ function istTeilZahl(norm: string): boolean {
   return norm === "" || norm === "-" || norm === "." || norm === "-." || /^-?\d*\.?\d*$/.test(norm);
 }
 
-export function Zahlfeld({ label, wert, onChange, testid }: { label: string; wert: number; onChange: (v: number) => void; testid?: string }) {
+/**
+ * `art` schaltet die Maßprüfung ein (QA-001): Ungültige Werte werden sichtbar markiert, mit Meldung
+ * erklärt und nie weitergegeben. Der zuletzt gültige Wert bleibt erhalten, nichts wird stillschweigend ersetzt.
+ */
+export function Zahlfeld({ label, wert, onChange, testid, art }: { label: string; wert: number; onChange: (v: number) => void; testid?: string; art?: MassArt }) {
   const [text, setText] = useState(() => String(wert));
   const [fokus, setFokus] = useState(false);
+  const [meldung, setMeldung] = useState<string | null>(null);
 
   useEffect(() => {
     if (!fokus) setText(String(wert));
   }, [wert, fokus]);
+  useEffect(() => setMeldung(null), [wert]);
 
   const norm = text.trim().replace(",", ".");
-  const ungueltig = fokus && !istTeilZahl(norm);
+  const pruefung = art ? pruefeMass(text, art, "Dieses Maß") : null;
+  const ungueltig = (fokus && !istTeilZahl(norm)) || meldung !== null;
+  const hinweis = meldung ?? (pruefung && !pruefung.ok && fokus && istTeilZahl(norm) && norm !== "-" && !norm.endsWith(".") ? pruefung.meldung : null);
+  const markiert = ungueltig || hinweis !== null;
 
   return (
     <label>
       {label}
       <input
         data-testid={testid}
-        className={ungueltig ? "eingabe-ungueltig" : undefined}
-        aria-invalid={ungueltig || undefined}
+        className={markiert ? "eingabe-ungueltig" : undefined}
+        aria-invalid={markiert || undefined}
         inputMode="decimal"
-        value={fokus ? text : String(wert)}
+        value={fokus || meldung !== null ? text : String(wert)}
         onFocus={(e) => {
           setFokus(true);
           setText(String(wert));
@@ -40,40 +50,55 @@ export function Zahlfeld({ label, wert, onChange, testid }: { label: string; wer
           const n = roh.trim().replace(",", ".");
           if (n === "" || n === "-" || n.endsWith(".")) return;
           const zahl = Number(n);
-          if (Number.isFinite(zahl)) onChange(zahl);
+          if (!Number.isFinite(zahl)) return;
+          if (art) {
+            const p = pruefeMass(roh, art, "Dieses Maß");
+            if (!p.ok) return setMeldung(null);
+          }
+          onChange(zahl);
         }}
         onBlur={() => {
           setFokus(false);
+          if (art) {
+            const p = pruefeMass(text, art, "Dieses Maß");
+            if (!p.ok) return setMeldung(p.meldung);
+            return onChange(p.wert);
+          }
           const zahl = Number(norm);
           if (norm !== "" && Number.isFinite(zahl)) onChange(zahl);
           else setText(String(wert));
         }}
       />
-      {ungueltig && <span className="feld-fehler">Bitte gültige Zahl eingeben</span>}
+      {hinweis ? <span className="feld-fehler" role="alert">{hinweis}</span> : ungueltig && <span className="feld-fehler">Bitte gültige Zahl eingeben</span>}
     </label>
   );
 }
 
-export function OptZahlfeld({ label, wert, onChange, testid }: { label: string; wert: number | undefined; onChange: (v: number | undefined) => void; testid?: string }) {
+export function OptZahlfeld({ label, wert, onChange, testid, art }: { label: string; wert: number | undefined; onChange: (v: number | undefined) => void; testid?: string; art?: MassArt }) {
   const [text, setText] = useState(() => (wert === undefined ? "" : String(wert)));
   const [fokus, setFokus] = useState(false);
+  const [meldung, setMeldung] = useState<string | null>(null);
 
   useEffect(() => {
     if (!fokus) setText(wert === undefined ? "" : String(wert));
   }, [wert, fokus]);
+  useEffect(() => setMeldung(null), [wert]);
 
   const norm = text.trim().replace(",", ".");
-  const ungueltig = fokus && !istTeilZahl(norm);
+  const pruefung = art && norm !== "" ? pruefeMass(text, art, "Dieses Maß") : null;
+  const ungueltig = (fokus && !istTeilZahl(norm)) || meldung !== null;
+  const hinweis = meldung ?? (pruefung && !pruefung.ok && fokus && istTeilZahl(norm) && norm !== "-" && !norm.endsWith(".") ? pruefung.meldung : null);
+  const markiert = ungueltig || hinweis !== null;
 
   return (
     <label>
       {label}
       <input
         data-testid={testid}
-        className={ungueltig ? "eingabe-ungueltig" : undefined}
-        aria-invalid={ungueltig || undefined}
+        className={markiert ? "eingabe-ungueltig" : undefined}
+        aria-invalid={markiert || undefined}
         inputMode="decimal"
-        value={fokus ? text : wert === undefined ? "" : String(wert)}
+        value={fokus || meldung !== null ? text : wert === undefined ? "" : String(wert)}
         onFocus={(e) => {
           setFokus(true);
           setText(wert === undefined ? "" : String(wert));
@@ -86,17 +111,24 @@ export function OptZahlfeld({ label, wert, onChange, testid }: { label: string; 
           if (n === "") return onChange(undefined);
           if (n === "-" || n.endsWith(".")) return;
           const zahl = Number(n);
-          if (Number.isFinite(zahl)) onChange(zahl);
+          if (!Number.isFinite(zahl)) return;
+          if (art && !pruefeMass(roh, art, "Dieses Maß").ok) return setMeldung(null);
+          onChange(zahl);
         }}
         onBlur={() => {
           setFokus(false);
           if (norm === "") return onChange(undefined);
+          if (art) {
+            const p = pruefeMass(text, art, "Dieses Maß");
+            if (!p.ok) return setMeldung(p.meldung);
+            return onChange(p.wert);
+          }
           const zahl = Number(norm);
           if (Number.isFinite(zahl)) onChange(zahl);
           else setText(wert === undefined ? "" : String(wert));
         }}
       />
-      {ungueltig && <span className="feld-fehler">Bitte gültige Zahl eingeben</span>}
+      {hinweis ? <span className="feld-fehler" role="alert">{hinweis}</span> : ungueltig && <span className="feld-fehler">Bitte gültige Zahl eingeben</span>}
     </label>
   );
 }

@@ -15,7 +15,13 @@ from dataclasses import dataclass, field, asdict
 from sidecar.paths import HAUSRASTER_SRC  # noqa: F401  (stellt sys.path sicher)
 from sidecar import drehung as dreh
 
-MIN_MASS_MM = 0.4
+# Geometrische Untergrenze für Maße (mm): FreeCAD/OpenCascade verarbeitet Details bis mindestens 0,01 mm
+# zuverlässig (gültiger Körper, geschlossenes Netz, richtiges Volumen; geprüft in QA 0.9.4). 0,05 mm
+# lässt Sicherheitsabstand. Das ist KEINE Druckgrenze, siehe DRUCK_MIN_MM.
+MIN_MASS_MM = 0.05
+# Empfehlung für den 3D-Druck: kleiner als der Düsendurchmesser lässt sich meist nicht sauber drucken.
+# Nur ein Hinweis, kein Fehler (siehe kleine_details_hinweise).
+DRUCK_MIN_MM = 0.4
 MAX_FORMEN = 200
 TYPEN = ("rechteck", "kreis", "kugel", "kegel", "ellipse", "polygon", "text")
 SENK_ARTEN = ("keine", "senkung", "gegenbohrung", "sechskant")
@@ -258,6 +264,28 @@ def form_zusatz_pruefen(form: dict, marke: str, hoehe_form: float | None) -> lis
             if hoehe_form is not None and hoehe_form + keil < MIN_MASS_MM:
                 fehler.append("%s: Die Höhe vorn plus Keil ist zu klein." % marke)
     return fehler
+
+
+def kleine_details_hinweise(formen) -> list[str]:
+    """Druckempfehlung: Formen mit Maßen unter dem Düsendurchmesser. Blockiert nichts."""
+    hinweise: list[str] = []
+    for nr, form in enumerate(formen or [], 1):
+        if not isinstance(form, dict) or form.get("aktiv") is False or form.get("typ") == "text":
+            continue
+        try:
+            x0, y0, x1, y1 = form_bbox(form)
+            masse = [x1 - x0, y1 - y0]
+            if form.get("h_mm") not in (None, ""):
+                masse.append(float(form["h_mm"]))
+        except (ValueError, TypeError, KeyError):
+            continue
+        klein = min(masse)
+        if 0 < klein < DRUCK_MIN_MM - 1e-9:
+            hinweise.append(
+                "Form %d: Das kleinste Maß (%.2f mm) liegt unter dem Düsendurchmesser von %.1f mm. "
+                "Das lässt sich konstruieren, wird aber vermutlich nicht oder ungenau gedruckt." % (nr, klein, DRUCK_MIN_MM)
+            )
+    return hinweise
 
 
 def _zahl(wert, name: str) -> float:

@@ -9,4 +9,5 @@
 - Versionsnummer, Branch und Commit bei jedem Build dokumentieren; Installer über GitHub Actions bauen und die Artefakte nennen.
 - Keine ausschließlich lokal verfügbaren Entwicklungsstände als einzige Quelle behalten.
 
-- Integrationskandidat 0.9.3-beta.1 ist `integration/0.9.3-beta`, von Rotation `2c6ceb5`. Vor Feature-Arbeit den verifizierten Head in Draft-PR und CI prüfen. Die Freigabe setzt den manuellen Test und den Abgleich mit dem lokalen `edfea08` voraus.
+- **GitHub ist die verbindliche Entwicklungsgrundlage.** Neue Phasen gehen vom zuletzt freigegebenen oder ausdrücklich vereinbarten Integrationsstand aus, derzeit `integration/0.9.4-beta` (0.9.4-beta.1, Draft-PR). Phase 0.9.5 erst nach Freigabe durch den Nutzer; kein Merge in `main`, kein öffentliches Release.
+- Maßeingaben: ungültige Werte nie still durch Standardwerte ersetzen, sondern markieren und melden (`ui/src/masspruefung.ts`). Abziehende Operationen ohne Materialabtrag sind Fehler, nie überspringen (`fc_worker._formen_abziehen`). Details in AGENTS.md.

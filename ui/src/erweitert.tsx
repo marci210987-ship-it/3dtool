@@ -80,7 +80,7 @@ export function SenkPanel({ form, onChange }: { form: KreisForm; onChange: (patc
               Tiefe ergibt sich aus 90°: {bereinigen(Math.max(0, ((form.senk_d_mm ?? d) - d) / 2))} mm
             </p>
           ) : (
-            <Zahlfeld label="Tiefe (mm)" wert={form.senk_t_mm ?? 0} testid="senk-t" onChange={(v) => onChange({ senk_t_mm: v })} />
+            <Zahlfeld art="laenge" label="Tiefe (mm)" wert={form.senk_t_mm ?? 0} testid="senk-t" onChange={(v) => onChange({ senk_t_mm: v })} />
           )}
           <label>
             Seite
@@ -413,7 +413,7 @@ export function DomPanel({ teil, onAdd }: { teil: Eigenteil; onAdd: (formen: For
       <Zahlfeld label="Mitte y (mm)" wert={py} testid="dom-y" onChange={setY} />
       <Zahlfeld label="Höhe des Doms (mm)" wert={hoehe} testid="dom-hoehe" onChange={(v) => setHoehe(Math.max(1, v))} />
       <Zahlfeld label="Wand um das Loch (mm)" wert={wand} testid="dom-wand" onChange={(v) => setWand(Math.max(0.8, v))} />
-      <OptZahlfeld label="Lochtiefe (mm, leer = ganze Domhöhe)" wert={tiefe} testid="dom-tiefe" onChange={setTiefe} />
+      <OptZahlfeld art="laenge" label="Lochtiefe (mm, leer = ganze Domhöhe)" wert={tiefe} testid="dom-tiefe" onChange={setTiefe} />
       <p className="leise" data-testid="dom-masse">Fußhöhe {fuss} mm, Außendurchmesser {Math.round((lochDurchmesser(groesse, zweck, einst) + 2 * wand) * 100) / 100} mm.</p>
       <button type="button" data-testid="dom-hinzu" onClick={() => onAdd(schraubdom({ x: px, y: py, groesse, zweck, hoehe, fuss, wand, tiefe }, einst))}>
         Dom hinzufügen

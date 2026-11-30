@@ -9,6 +9,7 @@ import type { AusrichtVorschau } from "./ausrichten_kern";
 import { AusrichtenPanel } from "./ausrichten_panel";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
+import { formNummernAusFehler } from "./masspruefung";
 import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
 import { neueLeereSkizze, SkizzePanel } from "./skizze_panel";
@@ -244,6 +245,7 @@ export function Zeichnen({
   const [vollbild, setVollbild] = useState(false);
   const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
   const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }>({ status: "leer", volumenCm3: 0 });
+  const fehlerFormen = status3d.status === "fehler" ? formNummernAusFehler(status3d.fehlerText) : new Set<number>();
   const [historieFehler, setHistorieFehler] = useState("");
   const [gewaehlteKanten, setGewaehlteKanten] = useState<KantenSignatur[]>([]);
   const [kanteArt, setKanteArt] = useState<"rund" | "fase">("rund");
@@ -1637,7 +1639,8 @@ export function Zeichnen({
               return (
                 <li
                   key={i}
-                  className={i === auswahl || (gruppeAktiv && gruppe.includes(i)) ? "aktiv" : ""}
+                  className={`${i === auswahl || (gruppeAktiv && gruppe.includes(i)) ? "aktiv" : ""}${fehlerFormen.has(i + 1) ? " fehlerhaft" : ""}`}
+                  data-fehlerhaft={fehlerFormen.has(i + 1) ? "true" : undefined}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setAuswahl(i);
@@ -1690,6 +1693,23 @@ export function Zeichnen({
                       {f.gruppe_id ? " [G]" : ""}
                       {(teil.bedingungen ?? []).some((b) => b.ziel === f.fid) ? " 🔗" : ""}
                     </button>
+                  )}
+                  {fehlerFormen.has(i + 1) && (
+                    <>
+                      <span className="baum-fehler" role="img" aria-label="Fehlerhafte Operation" title={status3d.fehlerText} data-testid={`form-fehler-${i}`}>
+                        ⚠
+                      </span>
+                      {f.aktiv !== false && (
+                        <button
+                          type="button"
+                          data-testid={`form-ausschalten-${i}`}
+                          title="Diese Operation ausschalten, ohne sie zu löschen"
+                          onClick={() => setzeFeld(i, { aktiv: false })}
+                        >
+                          Ausschalten
+                        </button>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"
@@ -2765,14 +2785,14 @@ export function Zeichnen({
                     <Zahlfeld label={sk.flaeche === "oben" ? "Position X (mm)" : "Position auf Wand (mm)"} wert={sk.u_mm} testid="flaeche-skizze-u" onChange={(v) => setFlaecheSkizze({ ...sk, u_mm: v })} />
                     <Zahlfeld label={sk.flaeche === "oben" ? "Position Y (mm)" : "Höhe Z (mm)"} wert={sk.v_mm} testid="flaeche-skizze-v" onChange={(v) => setFlaecheSkizze({ ...sk, v_mm: v })} />
                     {sk.kontur === "kreis" ? (
-                      <Zahlfeld label="Durchmesser Ø (mm)" wert={sk.d_mm} testid="flaeche-skizze-d" onChange={(v) => setFlaecheSkizze({ ...sk, d_mm: v })} />
+                      <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={sk.d_mm} testid="flaeche-skizze-d" onChange={(v) => setFlaecheSkizze({ ...sk, d_mm: v })} />
                     ) : (
                       <>
-                        <Zahlfeld label="Kontur-Breite (mm)" wert={sk.b_mm} testid="flaeche-skizze-b" onChange={(v) => setFlaecheSkizze({ ...sk, b_mm: v })} />
-                        <Zahlfeld label={sk.flaeche === "oben" ? "Kontur-Tiefe (mm)" : "Kontur-Höhe (mm)"} wert={sk.h_mm} testid="flaeche-skizze-h" onChange={(v) => setFlaecheSkizze({ ...sk, h_mm: v })} />
+                        <Zahlfeld art="laenge" label="Kontur-Breite (mm)" wert={sk.b_mm} testid="flaeche-skizze-b" onChange={(v) => setFlaecheSkizze({ ...sk, b_mm: v })} />
+                        <Zahlfeld art="laenge" label={sk.flaeche === "oben" ? "Kontur-Tiefe (mm)" : "Kontur-Höhe (mm)"} wert={sk.h_mm} testid="flaeche-skizze-h" onChange={(v) => setFlaecheSkizze({ ...sk, h_mm: v })} />
                       </>
                     )}
-                    <Zahlfeld
+                    <Zahlfeld art={sk.operation === "aufbauen" ? "laenge" : "nichtnegativ"}
                       label={sk.operation === "aufbauen" ? "Extrusionshöhe (mm)" : "Schnitttiefe (mm, 0 = durch)"}
                       wert={sk.tiefe_mm}
                       testid="flaeche-skizze-tiefe"
@@ -3449,7 +3469,7 @@ export function Zeichnen({
                   Name
                   <input data-testid="teil-name" value={teil.name} onChange={(e) => aendereTeil((t) => ({ ...t, name: e.target.value }), "tippen")} />
                 </label>
-                <Zahlfeld label="Dicke / Standardhöhe (mm)" wert={teil.hoehe_mm} testid="teil-hoehe" onChange={(v) => aendereTeil((t) => ({ ...t, hoehe_mm: v }), "tippen")} />
+                <Zahlfeld art="laenge" label="Dicke / Standardhöhe (mm)" wert={teil.hoehe_mm} testid="teil-hoehe" onChange={(v) => aendereTeil((t) => ({ ...t, hoehe_mm: v }), "tippen")} />
                 <p className="leise" data-testid="teil-mass">
                   {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${massHoehe} mm${mass3d ? " (gedreht, geschätzt)" : ""}` : "Noch keine Form, die Material hinzufügt."}
                   {status3d.volumenCm3 > 0 ? ` · ${status3d.volumenCm3} cm³` : ""}
@@ -3471,11 +3491,12 @@ export function Zeichnen({
                         return (
                           <Zahlfeld
                             key={achse}
+                            art="faktor"
                             label={`Faktor ${achse}`}
                             wert={sk[ai]}
                             testid={`stl-skala-${achse.toLowerCase()}`}
                             onChange={(v) => {
-                              const f = Math.max(0.05, Math.min(50, v || 1));
+                              const f = v;
                               aendereTeil((t) => {
                                 if (!t.mesh_stl) return t;
                                 const neuSk = [...(t.mesh_stl.skala ?? [1, 1, 1])] as [number, number, number];
@@ -3526,8 +3547,8 @@ export function Zeichnen({
                 {!teil.mesh_stl && (
                 <details className="erweitert-box" open={erweitertOffen} onToggle={(e) => setErweitertOffen(e.currentTarget.open)}>
                   <summary>Erweiterte Bauteil-Einstellungen</summary>
-                  <Zahlfeld label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
-                  <Zahlfeld label="Anzahl" wert={teil.anzahl} onChange={(v) => aendereTeil((t) => ({ ...t, anzahl: Math.max(1, Math.round(v)) }), "tippen")} />
+                  <Zahlfeld art="nichtnegativ" label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
+                  <Zahlfeld art="laenge" label="Anzahl" wert={teil.anzahl} onChange={(v) => aendereTeil((t) => ({ ...t, anzahl: Math.max(1, Math.round(v)) }), "tippen")} />
                   <label>
                     Obere Kante
                     <select
@@ -3541,9 +3562,9 @@ export function Zeichnen({
                     </select>
                   </label>
                   {teil.kante_oben_art !== "keine" && (
-                    <Zahlfeld label="Größe obere Kante (mm)" wert={teil.kante_oben_mm} testid="kante-mm" onChange={(v) => aendereTeil((t) => ({ ...t, kante_oben_mm: Math.max(0, v) }), "tippen")} />
+                    <Zahlfeld art="nichtnegativ" label="Größe obere Kante (mm)" wert={teil.kante_oben_mm} testid="kante-mm" onChange={(v) => aendereTeil((t) => ({ ...t, kante_oben_mm: Math.max(0, v) }), "tippen")} />
                   )}
-                  <Zahlfeld label="Fase unten (mm, gegen Elefantenfuß)" wert={teil.kante_unten_mm} testid="kante-unten" onChange={(v) => aendereTeil((t) => ({ ...t, kante_unten_mm: Math.max(0, v) }), "tippen")} />
+                  <Zahlfeld art="nichtnegativ" label="Fase unten (mm, gegen Elefantenfuß)" wert={teil.kante_unten_mm} testid="kante-unten" onChange={(v) => aendereTeil((t) => ({ ...t, kante_unten_mm: Math.max(0, v) }), "tippen")} />
                   <BedingungenPanel teil={teil} onChange={(neu) => aendereTeil(() => neu)} />
                   <DomPanel teil={teil} onAdd={(neu) => { formen([...teil.formen, ...neu]); setAuswahl(teil.formen.length + neu.length - 1); }} />
                   <SeitenlochPanel teil={teil} onChange={(liste) => aendereTeil((t) => ({ ...t, seitenloecher: liste }))} />
@@ -3730,29 +3751,29 @@ export function Zeichnen({
                   <p className="prop-titel">Abmessungen (mm)</p>
                   {gewaehlt.typ === "rechteck" && (
                     <>
-                      <Zahlfeld label="Breite (mm)" wert={gewaehlt.b} onChange={(v) => setzeFeld(auswahl, { b: v })} />
-                      <Zahlfeld label="Tiefe (mm)" wert={gewaehlt.t} onChange={(v) => setzeFeld(auswahl, { t: v })} />
+                      <Zahlfeld art="laenge" label="Breite (mm)" wert={gewaehlt.b} onChange={(v) => setzeFeld(auswahl, { b: v })} />
+                      <Zahlfeld art="laenge" label="Tiefe (mm)" wert={gewaehlt.t} onChange={(v) => setzeFeld(auswahl, { t: v })} />
                     </>
                   )}
                   {gewaehlt.typ === "kreis" && (
-                    <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
                   )}
                   {gewaehlt.typ === "kugel" && (
-                    <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
                   )}
                   {gewaehlt.typ === "kegel" && (
                     <>
-                      <Zahlfeld label="Unten-Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
-                      <Zahlfeld label="Oben-Ø (mm, 0 = spitz)" wert={bereinigen((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
+                      <Zahlfeld art="laenge" label="Unten-Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                      <Zahlfeld art="nichtnegativ" label="Oben-Ø (mm, 0 = spitz)" wert={bereinigen((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
                     </>
                   )}
                   {gewaehlt.typ === "ellipse" && (
                     <>
-                      <Zahlfeld label="Breite Øx (mm)" wert={bereinigen(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigen(Math.max(0.2, v / 2)) })} />
-                      <Zahlfeld label="Tiefe Øy (mm)" wert={bereinigen(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigen(Math.max(0.2, v / 2)) })} />
+                      <Zahlfeld art="laenge" label="Breite Øx (mm)" wert={bereinigen(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigen(Math.max(0.2, v / 2)) })} />
+                      <Zahlfeld art="laenge" label="Tiefe Øy (mm)" wert={bereinigen(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigen(Math.max(0.2, v / 2)) })} />
                     </>
                   )}
-                  <OptZahlfeld
+                  <OptZahlfeld art="laenge"
                     label={gewaehlt.loch ? "Lochtiefe (mm)" : "Höhe (mm)"}
                     wert={gewaehlt.h_mm}
                     testid="form-h"
@@ -3909,7 +3930,7 @@ export function Zeichnen({
                 {gewaehlt.typ === "polygon" && auswahl !== null && (
                   <>
                     <p className="leise">{gewaehlt.punkte.length} Punkte</p>
-                    <Zahlfeld label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="poly-radius" onChange={(v) => setzeFeld(auswahl, { radius: v > 0 ? v : undefined })} />
+                    <Zahlfeld art="nichtnegativ" label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="poly-radius" onChange={(v) => setzeFeld(auswahl, { radius: v > 0 ? v : undefined })} />
                     {polygonSelbstschnitt(gewaehlt.punkte) && <p style={{ color: "#b3434b" }} data-testid="polygon-selbstschnitt">Das Vieleck überschneidet sich selbst. Der Export lehnt es ab.</p>}
                     {punktAuswahl !== null && punktAuswahl < gewaehlt.punkte.length && (
                       <>
@@ -3932,7 +3953,7 @@ export function Zeichnen({
                     Loch (schneidet Material weg)
                   </label>
                   {gewaehlt.typ === "rechteck" && (
-                    <Zahlfeld label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="form-radius" onChange={(v) => setzeFeld(auswahl, { radius: Math.max(0, v) })} />
+                    <Zahlfeld art="nichtnegativ" label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="form-radius" onChange={(v) => setzeFeld(auswahl, { radius: Math.max(0, v) })} />
                   )}
                   {gewaehlt.typ === "ellipse" && (
                     <OptZahlfeld label="Drehwinkel (°)" wert={gewaehlt.winkel} testid="form-winkel" onChange={(v) => setzeFeld(auswahl, { winkel: v })} />
@@ -4081,7 +4102,7 @@ export function Zeichnen({
                     </select>
                   </label>
                   {gewaehlt.kante_art && gewaehlt.kante_art !== "keine" && (
-                    <OptZahlfeld label="Größe der Kante (mm)" wert={gewaehlt.kante_mm} testid="form-kante-mm" onChange={(v) => setzeFeld(auswahl, { kante_mm: v })} />
+                    <OptZahlfeld art="nichtnegativ" label="Größe der Kante (mm)" wert={gewaehlt.kante_mm} testid="form-kante-mm" onChange={(v) => setzeFeld(auswahl, { kante_mm: v })} />
                   )}
                 </details>
               </div>
