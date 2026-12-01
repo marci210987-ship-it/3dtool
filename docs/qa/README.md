@@ -237,7 +237,7 @@ Prüfmaße: 0,049 / 0,05 / 0,051 / 0,1 / 0,4 / 1 / 10 / 100 mm und die nicht ger
 |---|---|
 | TypeScript und Produktionsbuild | sauber |
 | Vitest | 371 von 371 in 37 Dateien |
-| Python mit FreeCAD 1.1.4 | 291 Tests (1 übersprungen) bestanden |
+| Python mit FreeCAD 1.1.4 | 292 Tests (1 übersprungen) bestanden |
 | Native FreeCAD-Tests (in FreeCADCmd) | 19 von 19, darunter Maßmatrix, Bestandskegel und 36 Schnittvolumenfälle |
 | Playwright gesamt | 129 von 129, die drei neuen Codex-Tests unverändert ohne Expected-Failure |
 | Sechs QA-Projekte und drei Codex-Projekte | Aus den Projektdateien exportiert: A–E, G–I identisch zur Referenz; Projekt F aus der Datei 65 229,7194 mm³ (Referenz). Unabhängige FreeCAD-Prüfung der elf Exporte (`final_geometrie.py`) ohne Abweichung; die UI-konstruierte Variante von F weicht klickbedingt ab (Lage der zweiten Fläche). |
