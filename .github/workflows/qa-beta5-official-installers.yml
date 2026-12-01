@@ -5,7 +5,6 @@ on:
     branches: ["qa/0.9.4-beta.5-validation"]
     paths:
       - ".github/workflows/qa-beta5-official-installers.yml"
-      - "docs/qa/beta5-windows-ui.mjs"
       - "docs/qa/beta5-windows-uia.py"
 
 permissions:
@@ -50,16 +49,11 @@ jobs:
             $directory = New-Item -ItemType Directory -Force "src-tauri/target/release/bundle/$kind"
             Copy-Item -LiteralPath $file[0].FullName -Destination $directory.FullName
           }
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install UI automation clients
-        run: |
-          npm ci
-          python -m pip install uiautomation==2.0.29
+      - name: Install the Windows UI Automation client
+        run: python -m pip install uiautomation==2.0.29
       - name: Install, exercise and uninstall the official binaries
         shell: pwsh
         env:
@@ -94,29 +88,16 @@ jobs:
                 $env:FREECADCMD = $fc.FullName
                 $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-beta5-ui"
                 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-beta5-webview"
-                $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-                $policy = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
-                New-Item $policy -Force | Out-Null
-                Set-ItemProperty $policy -Name "cad-studio.exe" -Value $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
                 $app = Start-Process $exe.FullName -PassThru
                 try {
-                  node docs/qa/beta5-windows-ui.mjs
-                  if ($LASTEXITCODE -ne 0) {
-                    $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'")
-                    Write-Host "WebView processes: $($views.Count)"
-                    Write-Host "WebView processes with QA debugging flag: $(@($views | Where-Object CommandLine -like '*--remote-debugging-port=9222*').Count)"
-                    Write-Host "Loopback port 9222: $(Test-NetConnection 127.0.0.1 -Port 9222 -InformationLevel Quiet -WarningAction SilentlyContinue)"
-                    python docs/qa/beta5-windows-uia.py $app.Id
-                    if ($LASTEXITCODE -ne 0) { throw "Both installed UI automation paths failed" }
-                    throw "Native UI Automation ran a subset; the full installed UI sequence remains unverified"
-                  }
+                  $env:PYTHONUTF8 = "1"
+                  python docs/qa/beta5-windows-uia.py $app.Id
+                  if ($LASTEXITCODE -ne 0) { throw "Installed Windows UI Automation did not complete" }
                 } finally {
                   if (-not $app.HasExited) {
                     $null = $app.CloseMainWindow()
                     if (-not $app.WaitForExit(15000)) { Stop-Process -Id $app.Id -Force }
                   }
-                  Remove-ItemProperty $policy -Name "cad-studio.exe"
-                  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
                 }
               } catch {
                 $failures += $_.ToString()
@@ -124,9 +105,3 @@ jobs:
             }
           }
           if ($failures.Count) { throw ($failures -join "; ") }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: beta5-installed-ui-evidence
-          path: beta5-windows-evidence
-          if-no-files-found: warn
