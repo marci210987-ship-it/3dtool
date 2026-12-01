@@ -1,0 +1,50 @@
+{
+  "exports": [
+    {
+      "name": "R-sackloch-0.057-1",
+      "box_mm": [
+        0.0,
+        0.0,
+        0.0,
+        60.0,
+        40.0,
+        10.0
+      ],
+      "step_mm3": 23999.999855315287,
+      "stl_mm3": 23999.990234375,
+      "3mf_mm3": 23999.9921875,
+      "hole_diameter_and_depth_mm": [
+        0.057,
+        0.056699999999999307
+      ]
+    },
+    {
+      "name": "R-sackloch-0.064313-1",
+      "box_mm": [
+        0.0,
+        0.0,
+        0.0,
+        60.0,
+        40.0,
+        10.0
+      ],
+      "step_mm3": 23999.999799490735,
+      "stl_mm3": 23999.990234375,
+      "3mf_mm3": 23999.990234375,
+      "hole_diameter_and_depth_mm": [
+        0.064313,
+        0.06172300000000064
+      ]
+    }
+  ],
+  "scaled_native": [
+    {
+      "case": "große Platte mit kleinem Sackloch",
+      "accepted": true
+    },
+    {
+      "case": "überlappende geschlossene Schalen",
+      "accepted": false
+    }
+  ]
+}

@@ -5,6 +5,22 @@ from math import isfinite
 MIN_MASS_MM = 0.05  # geometrische Mindestgröße, wie sidecar/eigenteil.py (hier ohne Import, um Zyklen zu vermeiden)
 
 
+class KopplungsKonflikt(ValueError):
+    """Eine Maßkopplung würde ein Maß unter die geometrische Mindestgröße bringen (B4-04)."""
+
+
+def _kopplungsmass(wert, name):
+    """Maß aus einer Kopplung. Unter der Mindestgröße wird die Bedingung abgelehnt statt das Maß still anzuheben (B4-04)."""
+    fein = round(wert, 9)
+    if not isfinite(fein) or fein < MIN_MASS_MM:
+        text = ("%.6f" % fein).rstrip("0").rstrip(".").replace(".", ",") if isfinite(fein) else "keinen gültigen Wert"
+        raise KopplungsKonflikt(
+            "Die Kopplung ergibt für die %s %s mm, mindestens %s mm sind nötig. Bitte den Versatz ändern."
+            % (name, text, ("%g" % MIN_MASS_MM).replace(".", ","))
+        )
+    return fein
+
+
 def anwenden(formen, regeln):
     if not regeln:
         return formen
@@ -69,13 +85,13 @@ def anwenden(formen, regeln):
             elif r["art"] == "breite_gleich":
                 if q["typ"] != "rechteck" or z["typ"] != "rechteck":
                     raise ValueError("Breite koppeln benötigt zwei Rechtecke.")
-                z["b"] = max(MIN_MASS_MM, round(float(q["b"]) + float(r.get("dx") or 0.0), 9))
+                z["b"] = _kopplungsmass(float(q["b"]) + float(r.get("dx") or 0.0), "Breite")
                 if z.get("radius"):
                     z["radius"] = min(z["radius"], z["b"] / 2, z["t"] / 2)
             elif r["art"] == "tiefe_gleich":
                 if q["typ"] != "rechteck" or z["typ"] != "rechteck":
                     raise ValueError("Tiefe koppeln benötigt zwei Rechtecke.")
-                z["t"] = max(MIN_MASS_MM, round(float(q["t"]) + float(r.get("dy") or 0.0), 9))
+                z["t"] = _kopplungsmass(float(q["t"]) + float(r.get("dy") or 0.0), "Tiefe")
                 if z.get("radius"):
                     z["radius"] = min(z["radius"], z["b"] / 2, z["t"] / 2)
             elif r["art"] in ("verteilt_x", "verteilt_y"):

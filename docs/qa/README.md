@@ -244,3 +244,30 @@ Prüfmaße: 0,049 / 0,05 / 0,051 / 0,1 / 0,4 / 1 / 10 / 100 mm und die nicht ger
 | Codex-Zusatzprüfungen | `beta2_native.py` (36 Schnittfälle) und `beta3-unabhaengig.py` (Tessellierung, Netzdiagnostik, Messquader) ohne Fehler |
 
 Nicht geprüft: Slicebarkeit und physischer Druck (kein FDM-Slicer auf dem Prüfrechner).
+
+## Fehlerkorrektur 0.9.4-beta.5 (nach `docs/qa/0.9.4-beta.4-freigabepruefung.md`)
+
+| Befund | Ursache | Behebung | Nachweis |
+|---|---|---|---|
+| B4-01 · P1 Sackloch durchbricht | Tiefe wurde nur als Starthöhe/Werkzeughöhe gespeichert; ein Werkzeug tiefer als das Material (Quader 61 × 43 × 4, Ø 3,317, Tiefe 4,7317) schnitt eine Durchgangsbohrung ohne Boden, ohne Meldung. | Marker `sackloch: true`; Backend misst die Materialdicke unter dem Lochboden an der echten Geometrie (`fc_worker._boden_dicke`, Achsenlinie ∩ Körper, Grenze `KONTAKT_TOL_MM`) für Formen und Seitenlöcher und bricht mit der Meldung ab. Oberfläche prüft vorab (`bodenDickeUnterLoch`). Keine Kürzung, keine Umwandlung. Altprojekte ohne Marker unverändert. | `SacklochDurchbruchB5` (Tiefe = Höhe, +1 µm, 4,7317: abgelehnt; Boden 0,01 / 0,05 / 1 mm: Volumen exakt; vorhandene Tasche; Seitenloch mit/ohne Marker), `qa_beta5_sackloch.test.ts`, Codex-Test „Sackloch tiefer als Wand“ |
+| B4-04 · P2 Kopplung | `Math.max(MASS_MIN_MM, …)` (Frontend) bzw. `max(MIN_MASS_MM, …)` (Backend) hob 0,049 mm still auf 0,05 mm an. | Entfernt. Frontend: „Änderung nicht übernommen“, letzte gültige Geometrie bleibt, Versatz korrigierbar. Backend: `KopplungsKonflikt`; Laden unverändert, Prüfung meldet, Export gesperrt. Breite und Tiefe. | `KopplungKonfliktB5`, `qa_beta5_kopplung.test.ts`, Codex-Test „Breitenkopplung“ |
+| B4-02 · P2 Bestandsmaß bei Kopie | Kopie übernahm `bestand_mass` ohne sichtbaren Hinweis. | Sichtbarer Hinweis im Zeichenblatt (`bestand-hinweis`); Geometrie und Format unverändert; neue Eingaben streng. Das Backend setzt die Markierung erst beim Speichern/Laden, die Oberfläche leitet sie daher aus dem Kegelmaß ab (`istBestandsmass`). | Codex-Test „Bestandsmaß bleibt am Altobjekt…“, `qa_beta5_sackloch.test.ts` |
+| B4-03 · P3 Praxisfall F | Erklärung unvollständig. | Dokumentation siehe unten. Kein Codeeingriff. | `beta4-nachweise/F-Planvergleich.json` |
+
+**Praxisfall F (B4-03).** Eine seitlich verschobene Klickposition kann eine andere physische Fläche treffen: X = 44 % ergibt die Normale (0, −0,342, 0,940), X = 53 % (0, 0,940, 0,342), annähernd senkrecht zueinander; beide Solids sind gültig (65 229,6001 bzw. 65 230,8089 mm³ nach Export). Das historische Projekt F ergibt unverändert 65 229,7194 mm³: Sein Aufbau fügt 560,14295 mm³ hinzu, ein neu erzeugter rechteckiger Aufbau 560,00000 mm³. Die Klickposition erklärt den Unterschied also **nicht allein**; auch die gespeicherte Ebenenbasis (auf 0,001 mm gerundet) und die Aufbaubehandlung wirken mit. Die untersuchten Klicks liefern konsistente Normalen zur getroffenen Fläche, ein systematisch falscher Treffer ist nicht nachgewiesen. Bestandsprojekte behalten ihre Referenzgeometrie: `fc_worker._flaechen_feature_versuch` nimmt zuerst die gespeicherte Ebene, `_ebene_an_flaeche` rastet nur als Rückfall ein.
+
+**Bekannte Grenzen B4-01.** Die Vorabprüfung der Oberfläche ist konservativ und meldet nur sichere Fälle (gedrehte Formen, Kegel/Kugel, Keil/Schräge, Profil, STL liefern „unsicher“ und werden erst im Backend entschieden). Flächenausschnitte (`Auf Fläche`) werden nur geprüft, wenn das Feature `sackloch: true` trägt (die Oberfläche setzt es dort nicht). Der Lochkreis erzeugt nur Durchgangsbohrungen.
+
+### Testergebnisse 0.9.4-beta.5 (lokal, Windows 11, FreeCAD 1.1.4)
+
+| Lauf | Ergebnis |
+|---|---|
+| TypeScript und Produktionsbuild | sauber |
+| Vitest | 379 von 379 (39 Dateien; ein Test an die neue Seitenloch-Markierung angepasst, beabsichtigt) |
+| Python mit FreeCAD 1.1.4 | 299 Tests (1 übersprungen) bestanden |
+| Native FreeCADCmd-Tests | 19 bestanden |
+| Playwright gesamt | 141 von 141 |
+| QA-Specs mit Ausgabeordner (`CADSTUDIO_QA_OUTPUT`: Praxis, Abschluss, beta2, beta3, beta3-unabhängig, beta4) | 59 von 59 |
+| Geometrieskripte `final_geometrie.py`, `beta4_native.py`, `beta4_flachenaudit.py`, `beta3-unabhaengig.py`, `beta2_native.py` | ohne Fehler durchgelaufen (keine Ausnahme im Protokoll) |
+
+Die drei neuen Codex-Reproduktionen (B4-01, B4-02, B4-04) bestehen unverändert. Slicebarkeit ungeprüft, kein Testdruck.

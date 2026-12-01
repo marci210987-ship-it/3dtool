@@ -554,5 +554,78 @@ class SacklochExportB3(unittest.TestCase):
             self.assertAlmostEqual(res["_volumen"], 60 * 40 * 10 - math.pi * (d / 2) ** 2 * tiefe, delta=1e-6)
 
 
+class KopplungKonfliktB5(unittest.TestCase):
+    """B4-04: Eine Kopplung unter dem Mindestmaß wird gemeldet, nie still auf 0,05 mm begrenzt."""
+
+    def _teil(self, dx):
+        a = {"typ": "rechteck", "fid": "a", "x": 0, "y": 0, "b": 8.12731, "t": 12, "loch": False}
+        b = {"typ": "rechteck", "fid": "b", "x": 0, "y": 0, "b": 3.27, "t": 8, "loch": False}
+        t = teil([a, b], hoehe=4)
+        t.bedingungen = [{"art": "breite_gleich", "quelle": "a", "ziel": "b", "dx": dx, "dy": 0}]
+        return t
+
+    def test_konflikt_meldung_und_geometrie_unveraendert(self):
+        t = self._teil(-8.07831)
+        fehler = eigenteil_pruefen(t)
+        self.assertTrue(any("0,049" in f and "Versatz" in f for f in fehler), fehler)
+        self.assertEqual(t.formen[1]["b"], 3.27)
+
+    def test_gueltige_kopplung(self):
+        self.assertEqual(eigenteil_pruefen(self._teil(-8.0)), [])
+
+
+class SacklochDurchbruchB5(unittest.TestCase):
+    """B4-01: Ein markiertes Sackloch (`sackloch: True`) muss einen Lochboden behalten; sonst Fehler, keine stille Änderung."""
+
+    MELDUNG = "Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung."
+
+    def _sack(self, tiefe, h=4.0, **kw):
+        z = max(0.0, h - tiefe)
+        loch = {"typ": "kreis", "x": 30, "y": 20, "r": 1.6585, "z_mm": z, "h_mm": tiefe + 1, "loch": True, "sackloch": True}
+        loch.update(kw)
+        return _export(teil([platte(b=61, t=43, h=h), loch], hoehe=h))
+
+    def test_zu_tief_wird_abgelehnt(self):
+        for tiefe in (4.0, 4.0 + 1e-3, 4.7317):
+            res = self._sack(tiefe)
+            self.assertFalse(res["ok"], "Tiefe %s" % tiefe)
+            self.assertIn(self.MELDUNG, _text(res))
+            self.assertIn("Form 2", _text(res))
+
+    def test_knapp_darunter_geht(self):
+        import math
+
+        for rest in (0.01, 0.05, 1.0):
+            tiefe = 4.0 - rest
+            res = self._sack(tiefe)
+            self.assertTrue(res["ok"], "Boden %s: %s" % (rest, _text(res)))
+            self.assertAlmostEqual(res["_volumen"], 61 * 43 * 4 - math.pi * 1.6585 ** 2 * tiefe, delta=1e-6)
+
+    def test_ohne_marker_bleibt_bestand(self):
+        res = self._sack(4.7317, sackloch=False)
+        self.assertTrue(res["ok"], _text(res))
+
+    def test_seitenloch_durchbruch_nur_mit_marker(self):
+        def seite(tiefe, marker):
+            sl = {"seite": "hinten", "art": "rund", "pos_mm": 30, "z_mm": 2, "d_mm": 2, "tiefe_mm": tiefe}
+            if marker:
+                sl["sackloch"] = True
+            return _export(teil([platte(b=61, t=43, h=4)], hoehe=4, seitenloecher=[sl]))
+
+        res = seite(43.0, True)
+        self.assertFalse(res["ok"])
+        self.assertIn(self.MELDUNG, _text(res))
+        self.assertTrue(seite(42.0, True)["ok"])
+        self.assertTrue(seite(43.0, False)["ok"], "Altprojekt ohne Marker bleibt unverändert exportierbar")
+
+    def test_vorhandener_ausschnitt_zaehlt(self):
+        # Unter dem Loch liegt eine Tasche: nur der Rest zählt als Boden.
+        tasche = {"typ": "rechteck", "x": 28, "y": 18, "b": 5, "t": 5, "z_mm": 0, "h_mm": 3.0, "loch": True}
+        loch = {"typ": "kreis", "x": 30, "y": 20, "r": 1.0, "z_mm": 1.5, "h_mm": 3.0, "loch": True, "sackloch": True}
+        res = _export(teil([platte(b=61, t=43, h=4), tasche, loch], hoehe=4))
+        self.assertFalse(res["ok"])
+        self.assertIn(self.MELDUNG, _text(res))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -227,3 +227,11 @@ Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS
 5. Die Geometrievalidierung wird **nicht pauschal umgangen**: Bauraum, Mindestwerte aller anderen Formen, Gültigkeit des Volumenkörpers, Kontaktprüfung und Exportprüfungen gelten unverändert.
 
 **Historisch zulässige Maße.** Verglichen wurden die Prüfregeln aller Betas: Alle übrigen Mindestmaße wurden mit beta.1 (0,4 → 0,05 mm) und beta.3 (Vieleck-Mindestfläche) **großzügiger**, nicht strenger. Bestandsprojekte mit Maßen ≥ 0,4 mm bleiben daher unverändert gültig; der Kegel war die einzige Verschärfung. Tests: `BestandsprojekteB3` (Python), `test_bestandskegel_aus_frueheren_betas_bleiben_exportierbar` (nativ, Ø 0,01 bis 0,049 mm unten und oben, Volumen gegen die Kegelstumpfformel), `qa_final_durchmesser.test.tsx` (Bearbeiten, Duplizieren, Undo/Redo), Codex `Kegelstumpf-Alt.cadstudio.json` (Playwright).
+
+## 10. Sackloch-Durchbruch und Kopplungsmaße (beta.5)
+
+**Sackloch (B4-01).** Maßgeblich ist die Materialdicke unter dem Lochboden entlang der Bohrachse, nicht die Gesamthöhe oder die Bounding-Box. `fc_worker._boden_dicke` schneidet vor der Operation eine kurze Linie vom Lochboden (Achse, ggf. gedreht) mit dem Körper; Dicke ≤ `KONTAKT_TOL_MM` (1e-5 mm, Kategorie K) bedeutet Durchbruch. Ein Rest von 0,01 mm gilt als Boden (getestet), Tiefe = Materialdicke und mehr als Durchbruch. Gilt für Formen mit `sackloch: true` und Seitenlöcher mit `sackloch: true`; unmarkierte Bestands-Sacklöcher werden nicht verändert und nicht geprüft (Bestandsregel wie Abschnitt 9). Die Vorabprüfung der Oberfläche (`bodenDickeUnterLoch`) ist nur eine Komfortmeldung; verbindlich ist das Backend.
+
+**Kopplungen (B4-04).** `breite_gleich`/`tiefe_gleich` begrenzen nicht mehr: ein Ergebnis unter `MASS_MIN_MM` ist ein Konflikt (`KopplungsKonflikt` bzw. Fehler in `bedingungenAnwenden`). Der Eckenradius eines gekoppelten Rechtecks wird weiterhin auf `min(radius, b/2, t/2)` begrenzt, weil der Radius geometrisch nicht größer sein kann (kein Mindestmaß, keine stille Maßänderung der Eingabe).
+
+**Bestandsmaße in der Oberfläche (B4-02).** Kegel mit Ø > 0 und < 0,05 mm zeigen einen Hinweis (`istBestandsmass`).

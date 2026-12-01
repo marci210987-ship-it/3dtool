@@ -120,6 +120,7 @@ import {
   verschiebenMitFang,
   verschieben,
   istGedreht3d,
+  istBestandsmass,
 } from "./zeichnen";
 
 type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "skizze" | "kante_bearbeiten" | "lochkreis" | "langloch" | "polygon" | "text";
@@ -402,6 +403,14 @@ export function Zeichnen({
 
   function onChange(neu: Eigenteil[], art: "einmal" | "zug" | "tippen" = "einmal") {
     setHistorieFehler("");
+    let ergebnis: Eigenteil[];
+    try {
+      ergebnis = neu.map((t) => formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t))));
+    } catch (e) {
+      // Eine Änderung (auch am Bezugsobjekt) würde eine Bedingung verletzen: nichts übernehmen, Konflikt melden (B4-04)
+      setHistorieFehler(`Änderung nicht übernommen: ${(e as Error).message}`);
+      return;
+    }
     if (art === "einmal") {
       merke();
     } else if (art === "tippen") {
@@ -409,7 +418,7 @@ export function Zeichnen({
       if (jetzt - letzteEingabe.current > 800) merke();
       letzteEingabe.current = jetzt;
     }
-    onChangeProp(neu.map((t) => formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t)))));
+    onChangeProp(ergebnis);
   }
 
   function rueckgaengig() {
@@ -1643,6 +1652,11 @@ export function Zeichnen({
           </ol>
         )}
         {teil && !teil.mesh_stl && teil.formen.length === 0 && <p className="leise">Noch keine Formen.</p>}
+        {teil && teil.formen.some(istBestandsmass) && (
+          <p className="leise" role="note" data-testid="bestand-hinweis">
+            Dieses Bauteil enthält ein Bestandsmaß unterhalb der aktuellen Mindestgröße ({teil.formen.map((f, i) => (istBestandsmass(f) ? i + 1 : 0)).filter(Boolean).map((n) => `Form ${n}`).join(", ")}). Es bleibt zur Abwärtskompatibilität gültig; neue Eingaben müssen mindestens 0,05 mm betragen.
+          </p>
+        )}
         {teil && (
           <ol className="formliste" data-testid="formliste">
             {teil.formen.map((f, i) => {

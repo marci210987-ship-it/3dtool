@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { formatMm, MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import { aussenBox, bereinigen, bereinigenFein, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bodenDickeUnterLoch, bereinigen, bereinigenFein, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
+
+const SACKLOCH_DURCHBRUCH = "Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.";
 
 function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: number; name: string; form?: Form } {
   const gewaehlt = auswahl !== null ? teil.formen[auswahl] : undefined;
@@ -383,6 +385,7 @@ export function BohrungPanel({
         z_mm: z,
         d_mm: effD,
         tiefe_mm: bohrArt === "sackloch" ? tiefeW : 0,
+        ...(bohrArt === "sackloch" ? { sackloch: true } : {}),
       };
       onAnwenden({ ...teil, seitenloecher: [...(teil.seitenloecher ?? []), sl] }, auswahl ?? 0);
       return;
@@ -407,6 +410,13 @@ export function BohrungPanel({
     const extra: Partial<Extract<Form, { typ: "kreis" }>> = {};
     if (bohrArt === "sackloch") {
       const t = tiefeW;
+      // Vorabprüfung (B4-01): Unter dem Lochboden muss Material bleiben. Keine automatische Kürzung; verbindlich prüft das Backend.
+      const boden = bodenDickeUnterLoch(teil, x, y, bereinigenFein(teil.hoehe_mm - t));
+      if (boden !== null && boden <= 1e-9) {
+        setBohrFehler({ tiefe: SACKLOCH_DURCHBRUCH });
+        return;
+      }
+      extra.sackloch = true;
       extra.z_mm = Math.max(0, bereinigenFein(teil.hoehe_mm - t));
       extra.h_mm = bereinigenFein(t + 1);
     } else if (bohrArt === "senkung") {

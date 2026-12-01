@@ -348,7 +348,18 @@ export function App() {
     const geladenName = String(roh.name || "Schublade");
     const geladenSchublade = leereSchublade(roh.schublade as Partial<Schublade>);
     const geladenBoxen = ((roh.boxen as Array<Record<string, unknown>>) || []).map(boxVonServer);
-    const geladeneEigene = ((roh.eigene as Array<Record<string, unknown>>) || []).map((t) => bedingungenAnwenden(teilVonServer(t)));
+    // Eine gespeicherte Bedingung, die ein Maß unter die Mindestgröße bringt (B4-04), darf das Öffnen nicht verhindern und das Maß
+    // nicht verändern: Das Bauteil bleibt wie gespeichert, der Konflikt wird gemeldet und lässt sich im Bedingungs-Panel korrigieren.
+    const kopplungsKonflikte: string[] = [];
+    const geladeneEigene = ((roh.eigene as Array<Record<string, unknown>>) || []).map((t) => {
+      const teil = teilVonServer(t);
+      try {
+        return bedingungenAnwenden(teil);
+      } catch (e) {
+        kopplungsKonflikte.push(`${teil.name}: ${(e as Error).message}`);
+        return teil;
+      }
+    });
     const geladenNurEigene = Boolean(roh.nur_eigene);
     const geladeneErsatz = ((roh.ersatzteile as Ersatzteil[]) || []).map((e) => ({ ...e, parameter: { ...(e.parameter || {}) } }));
     const geladenNurErsatz = Boolean(roh.nur_ersatz);
@@ -379,7 +390,7 @@ export function App() {
     setPlan(null);
     setSchritt(geladenNurEigene ? 4 : 1);
     setAnsicht(geladenNurGehaeuse ? "gehaeuse" : geladenNurKabel ? "kabel" : geladenNurErsatz ? "ersatz" : "arbeit");
-    setMeldung("");
+    setMeldung(kopplungsKonflikte.length ? `Maßkonflikt in einer gespeicherten Bedingung (nichts wurde verändert): ${kopplungsKonflikte.join(" ")}` : "");
     if (!wiederherstellung) {
       sicherung.gespeichert(normalisiert);
       sicherung.verwerfen();

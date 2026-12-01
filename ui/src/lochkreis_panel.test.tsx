@@ -75,6 +75,7 @@ describe("BohrungPanel: Seitenflächen (vorne, hinten, links, rechts)", () => {
       z_mm: 15,
       d_mm: 14,
       tiefe_mm: 6,
+      sackloch: true,
     });
   });
 

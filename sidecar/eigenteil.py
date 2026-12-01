@@ -89,8 +89,13 @@ class Eigenteil:
     def from_dict(data: dict) -> "Eigenteil":
         known = {f.name for f in Eigenteil.__dataclass_fields__.values()}  # type: ignore
         raw = {k: v for k, v in data.items() if k in known}
-        from sidecar.bedingungen import anwenden
-        raw["formen"] = anwenden(raw.get("formen") or [], raw.get("bedingungen") or [])
+        from sidecar.bedingungen import KopplungsKonflikt, anwenden
+        try:
+            raw["formen"] = anwenden(raw.get("formen") or [], raw.get("bedingungen") or [])
+        except KopplungsKonflikt:
+            # Gespeicherte Bedingung widerspricht der Mindestgröße: Das Bauteil bleibt wie gespeichert ladbar und korrigierbar,
+            # `eigenteil_pruefen` meldet den Konflikt und sperrt den Export (B4-04).
+            raw["formen"] = list(raw.get("formen") or [])
         raw["formen"] = [dict(f) if isinstance(f, dict) else f for f in raw["formen"]]
         _bestand_markieren(raw["formen"])
         return Eigenteil(**raw)
@@ -604,6 +609,15 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
         fehler.append("%s: Boden muss kleiner als die Höhe sein." % name)
     if int(teil.anzahl) < 1:
         fehler.append("%s: Anzahl muss mindestens 1 sein." % name)
+    if teil.bedingungen:
+        from sidecar.bedingungen import KopplungsKonflikt, anwenden
+
+        try:
+            anwenden(teil.formen, teil.bedingungen)
+        except KopplungsKonflikt as exc:
+            fehler.append("%s: %s" % (name, exc))
+        except ValueError:
+            pass  # andere Bedingungsfehler meldet das Laden
     if not teil.formen and not teil.profil and not teil.mesh_stl:
         return fehler + ["%s: Es ist noch keine Form gezeichnet." % name]
     if isinstance(teil.mesh_stl, dict):

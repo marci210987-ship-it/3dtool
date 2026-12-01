@@ -1,4 +1,4 @@
-import { MASS_MIN_MM } from "./masspruefung";
+import { formatMm, MASS_MIN_MM } from "./masspruefung";
 import { useState } from "react";
 import type { Eigenteil, Form } from "./zeichnen";
 
@@ -28,6 +28,20 @@ const box = (f: Form): [number, number, number, number] => {
   if (f.typ === "rechteck") return [f.x, f.y, f.x + f.b, f.y + f.t];
   throw new Error("Bedingungen unterstützen Rechtecke und Kreise.");
 };
+
+/**
+ * Maß aus einer Kopplung (Breite/Tiefe koppeln). Liegt das Ergebnis unter der geometrischen Mindestgröße, wird die Bedingung
+ * abgelehnt, statt das Maß still auf die Mindestgröße anzuheben (B4-04). Der Aufrufer behält die letzte gültige Geometrie.
+ */
+function kopplungsmass(wert: number, name: string): number {
+  const fein = Math.round(wert * 1e9) / 1e9;
+  if (!Number.isFinite(fein) || fein < MASS_MIN_MM) {
+    throw new Error(
+      `Die Kopplung ergibt für die ${name} ${Number.isFinite(fein) ? formatMm(fein, 3, true) : "keinen gültigen Wert"} mm, mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm sind nötig. Bitte den Versatz ändern.`,
+    );
+  }
+  return fein;
+}
 
 /** Gerichteter, zyklenfreier Graph: zuerst Bezug, dann davon abhängige Formen berechnen. */
 export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
@@ -77,11 +91,11 @@ export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
         } else throw new Error("Gleiche Größe benötigt zwei Kreise oder zwei Rechtecke.");
       } else if (r.art === "breite_gleich") {
         if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Breite koppeln benötigt zwei Rechtecke.");
-        ziel.b = Math.max(MASS_MIN_MM, Math.round((quelle.b + (r.dx ?? 0)) * 1e9) / 1e9);
+        ziel.b = kopplungsmass(quelle.b + (r.dx ?? 0), "Breite");
         if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
       } else if (r.art === "tiefe_gleich") {
         if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Tiefe koppeln benötigt zwei Rechtecke.");
-        ziel.t = Math.max(MASS_MIN_MM, Math.round((quelle.t + (r.dy ?? 0)) * 1e9) / 1e9);
+        ziel.t = kopplungsmass(quelle.t + (r.dy ?? 0), "Tiefe");
         if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
       } else if (r.art === "verteilt_x" || r.art === "verteilt_y") {
         const [qx0, qy0, qx1, qy1] = box(quelle);

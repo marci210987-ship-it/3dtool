@@ -673,6 +673,53 @@ def _hat_zuwachs(vorher, werkzeug) -> bool:
     return float(sum(s.Volume for s in aussen.Solids)) > 1e-12 and min(bb.XLength, bb.YLength, bb.ZLength) > KONTAKT_TOL_MM
 
 
+DURCHBRUCH_MELDUNG = "Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung."
+
+
+def _sack_probe(form: dict, z0: float, h0: float):
+    """Achse eines Sacklochs als Linie vom Lochboden (z0) zur Öffnung (z0 + h0); wird wie das Werkzeug gedreht."""
+    import FreeCAD as App
+    import Part
+
+    from sidecar.eigenteil import form_bbox
+
+    x0, y0, x1, y1 = form_bbox(form)
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    return Part.makeLine(App.Vector(cx, cy, z0), App.Vector(cx, cy, z0 + h0))
+
+
+def _boden_dicke(koerper, achse) -> float:
+    """Dicke (mm) des Materials unterhalb des Lochbodens: vom Lochboden (Anfang der Achse) weg von der Öffnung.
+
+    Gemessen wird am tatsächlichen Körper (vor dem Schnitt), nicht an Gesamthöhe oder Hüllquader: Vorhandene Ausschnitte,
+    Aufbauten, unterschiedliche lokale Wandstärken und geneigte oder gedrehte Lage gehen so ein."""
+    import FreeCAD as App
+    import Part
+
+    boden = App.Vector(*achse[0])
+    oeffnung = App.Vector(*achse[1])
+    richtung = boden - oeffnung
+    if richtung.Length < 1e-9:
+        return 0.0
+    richtung.normalize()
+    bb = koerper.BoundBox
+    laenge = 2.0 * (bb.DiagonalLength + 1.0)
+    try:
+        gemeinsam = koerper.common(Part.makeLine(boden, boden + richtung * laenge))
+    except Exception:
+        return 1e9  # nicht berechenbar: nicht blockieren, die übrigen Prüfungen greifen
+    segmente = []
+    for kante in gemeinsam.Edges:
+        a = (kante.Vertexes[0].Point - boden).dot(richtung)
+        b = (kante.Vertexes[-1].Point - boden).dot(richtung)
+        segmente.append((min(a, b), max(a, b)))
+    ende = 0.0
+    for von, bis in sorted(segmente):
+        if von <= ende + KONTAKT_TOL_MM:
+            ende = max(ende, bis)
+    return ende
+
+
 def _formen_abziehen(shape, liste: list):
     """Zieht die Werkzeuge ab. Jede Form (mehrere Werkzeuge derselben Form zählen zusammen) muss
     tatsächlich Material entfernen, sonst Fehler statt stillschweigendem Überspringen."""
@@ -697,8 +744,24 @@ def _formen_abziehen(shape, liste: list):
             if any(t for _, t in tools):
                 raise FormFehler("%s: Die Gravur berührt die Bauteiloberfläche nicht. Prüfe Position und Tiefe." % marke, nr)
             raise FormFehler("%s: Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe." % marke, nr)
+        if form and form.get("sackloch") and form.get("_sack") and _boden_dicke(shape, form["_sack"]) <= KONTAKT_TOL_MM:
+            raise FormFehler("%s: %s" % (marke, DURCHBRUCH_MELDUNG), nr)
         shape = ergebnis
     return shape
+
+
+def _werkzeuge_mit_sack(form: dict, z0: float, h0: float, schraege: float, hoehe: float, boden: float, hoehe_gesamt: float) -> list:
+    """Werkzeuge einer abziehenden Form (gedreht). Bei einem Sackloch wird zusätzlich die gedrehte Achse in `_sack` vermerkt."""
+    liste = [_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt)
+    sack = bool(form.get("sackloch")) and form.get("h_mm") not in (None, "")
+    if sack:
+        liste.append(_sack_probe(form, z0, h0))
+    werkzeuge = _form_gedreht(liste, form, hoehe, boden, True, _app())
+    if sack:
+        achse = werkzeuge[-1]
+        werkzeuge = werkzeuge[:-1]
+        form["_sack"] = [[p.x, p.y, p.z] for p in (achse.Vertexes[0].Point, achse.Vertexes[-1].Point)]
+    return werkzeuge
 
 
 def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: float, chronologisch: bool, plus_start=None):
@@ -718,7 +781,7 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
                 if standard and schraege:
                     schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-                werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
+                werkzeuge = _werkzeuge_mit_sack(form, z0, h0, schraege, hoehe, boden, hoehe_gesamt)
                 minus.extend((wk, form.get("typ") == "text", form) for wk in werkzeuge)
             elif op == "schnittmenge":
                 z0 = float(form.get("z_mm") or 0.0)
@@ -754,7 +817,7 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
             if standard and schraege:
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-            werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
+            werkzeuge = _werkzeuge_mit_sack(form, z0, h0, schraege, hoehe, boden, hoehe_gesamt)
             if plus is None:
                 nachlauf_minus.extend((wk, form.get("typ") == "text", form) for wk in werkzeuge)
             else:
@@ -788,6 +851,27 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
     return plus
 
 
+def _seiten_achse(s: dict, bb):
+    """Achse eines seitlichen Sacklochs (Tiefe > 0): [Lochboden, Öffnungsseite], oder None bei Durchgang/Aufbau."""
+    import FreeCAD as App
+
+    tiefe = float(s.get("tiefe_mm") or 0.0)
+    if tiefe <= 0 or (s.get("operation") or "abziehen") == "aufbauen":
+        return None
+    pos, z = float(s["pos_mm"]), float(s["z_mm"])
+    seite = s["seite"]
+    if seite == "vorne":
+        boden, richtung = App.Vector(pos, bb.YMin + tiefe, z), App.Vector(0, 1, 0)
+    elif seite == "hinten":
+        boden, richtung = App.Vector(pos, bb.YMax - tiefe, z), App.Vector(0, -1, 0)
+    elif seite == "links":
+        boden, richtung = App.Vector(bb.XMin + tiefe, pos, z), App.Vector(1, 0, 0)
+    else:
+        boden, richtung = App.Vector(bb.XMax - tiefe, pos, z), App.Vector(-1, 0, 0)
+    oeffnung = boden - richtung
+    return [[boden.x, boden.y, boden.z], [oeffnung.x, oeffnung.y, oeffnung.z]]
+
+
 def _seitenloecher_anwenden(plus, seitenloecher: list, chronologisch: bool):
     if not seitenloecher:
         return plus
@@ -808,6 +892,9 @@ def _seitenloecher_anwenden(plus, seitenloecher: list, chronologisch: bool):
                     "Seitenausschnitt (%s): Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe."
                     % (seitenloch.get("seite") or "Seite")
                 )
+            achse = _seiten_achse(seitenloch, box) if seitenloch.get("sackloch") else None
+            if achse is not None and _boden_dicke(davor, achse) <= KONTAKT_TOL_MM:
+                raise ValueError("Seitenausschnitt (%s): %s" % (seitenloch.get("seite") or "Seite", DURCHBRUCH_MELDUNG))
         if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
             raise ValueError("Die Flächen-Operation ergibt keinen gültigen Volumenkörper.")
         if not plus.isValid():
@@ -968,6 +1055,26 @@ def _ebene_an_flaeche(feature: dict, shape) -> dict:
     return neu
 
 
+def _flaechen_achse(feature: dict):
+    """Achse einer Flächenbohrung oder -tasche mit Tiefe: [Boden, Öffnungsseite] in der Mitte der Kontur, sonst None."""
+    from sidecar.flaeche import punkt_von_uv, richtung_feature
+
+    if feature.get("operation") == "hinzufuegen":
+        return None
+    tiefe = float(feature.get("tiefe_mm") or 0.0)
+    kontur = feature.get("kontur") or {}
+    if tiefe <= 0 or kontur.get("typ") not in ("kreis", "rechteck"):
+        return None
+    if kontur["typ"] == "kreis":
+        u, v = float(kontur["x"]), float(kontur["y"])
+    else:
+        u, v = float(kontur["x"]) + float(kontur["b"]) / 2.0, float(kontur["y"]) + float(kontur["t"]) / 2.0
+    mitte = punkt_von_uv(feature["ebene"], u, v)
+    r = richtung_feature(feature)
+    boden = [mitte[i] + r[i] * tiefe for i in range(3)]
+    return [boden, [boden[i] - r[i] for i in range(3)]]
+
+
 def _flaechen_feature_versuch(plus, feature: dict, bezeichnung: str):
     """Wendet ein einzelnes Flächen-Feature an und prüft das Ergebnis. Gibt den neuen Körper zurück oder wirft ValueError."""
     try:
@@ -989,6 +1096,9 @@ def _flaechen_feature_versuch(plus, feature: dict, bezeichnung: str):
         raise ValueError("%s: Die Operation hat eine ungültige Geometrie erzeugt." % bezeichnung)
     if feature.get("operation") != "hinzufuegen" and not _hat_abtrag(plus, neu, werkzeug):
         raise ValueError("%s: Der Ausschnitt trifft den Körper nicht. Lage, Tiefe oder Richtung prüfen." % bezeichnung)
+    achse = _flaechen_achse(feature) if feature.get("sackloch") else None
+    if achse is not None and _boden_dicke(plus, achse) <= KONTAKT_TOL_MM:
+        raise ValueError("%s: %s" % (bezeichnung, DURCHBRUCH_MELDUNG.replace("Das Sackloch", "Der Ausschnitt")))
     if feature.get("operation") == "hinzufuegen" and not _hat_zuwachs(plus, werkzeug):
         raise ValueError("%s: Das Hinzufügen verändert den Körper nicht. Die Kontur liegt vielleicht im vorhandenen Material." % bezeichnung)
     return neu

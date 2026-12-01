@@ -24,6 +24,10 @@ export interface FormOptionen {
   gruppe_id?: string;
   z_mm?: number;
   h_mm?: number;
+  /** Sackloch mit Lochboden: Das Backend verlangt Material unter dem Lochboden und meldet sonst einen Durchbruch (B4-01). */
+  sackloch?: boolean;
+  /** Bestandsmaß: Maß unter der aktuellen Mindestgröße aus einem früheren Projekt (Backend setzt es beim Laden). */
+  bestand_mass?: boolean;
   /** Optionale Referenz auf die tragende Vorgänger-Form (für dynamische Flächenbindung) */
   bezug_fid?: string;
   /** Ursprüngliche Bearbeitungstiefe relativ zur Oberkante der bezug_fid-Form */
@@ -63,6 +67,8 @@ export type Seite = "vorne" | "hinten" | "links" | "rechts";
 /** Bohrung oder Schlitz durch eine Seitenwand. pos_mm liegt entlang der Wand (x bei vorne/hinten, y bei links/rechts). */
 export interface Seitenloch {
   id?: string;
+  /** Sackloch mit Lochboden: das Backend lehnt einen Durchbruch ab (B4-01). */
+  sackloch?: boolean;
   seite: Seite;
   art: "rund" | "schlitz" | "rechteck";
   operation?: "abziehen" | "aufbauen";
@@ -247,6 +253,60 @@ export function langlochAus(a: Punkt, b: Punkt, breite: number, loch: boolean): 
 
 /** Außenmaß der Formen, die Material hinzufügen (wie im Sidecar). */
 /** Starthöhe und Höhe einer Material-Form: ohne Angabe von 0 bis zur Teilhöhe, mit z_mm bis zur Teilhöhe. */
+/**
+ * Dicke (mm) des Materials unterhalb eines Lochbodens bei (x, y) und Bodenhöhe `zBoden`, soweit die Form-Liste das sicher
+ * beurteilen lässt; `null`, wenn sie unsicher bleibt (gedrehte Formen, Kegel/Kugel/STL, Profil, Seitenausschnitte, Kantenbearbeitung,
+ * Flächenfunktionen). Nur für die Vorabmeldung in der Oberfläche; verbindlich prüft das Backend an der echten FreeCAD-Geometrie.
+ */
+export function bodenDickeUnterLoch(teil: Eigenteil, x: number, y: number, zBoden: number): number | null {
+  if (teil.mesh_stl || (teil.profil && teil.profil.length) || hatDrehung(teil.dreh3d ?? null)) return null;
+  const intervalle: Array<[number, number]> = [];
+  const abzug: Array<[number, number]> = [];
+  for (const f of teil.formen) {
+    if (f.aktiv === false) continue;
+    if (f.typ === "text") continue;
+    if (!formEnthaelt(f, [x, y])) continue;
+    if (f.dreh3d && hatDrehung(f.dreh3d)) return null;
+    if (f.typ === "kegel" || f.typ === "kugel" || (f as { keil_mm?: number }).keil_mm || (f as FormOptionen).schraege_mm) return null;
+    const { z, h } = formHoehen(f, teil.hoehe_mm);
+    if (f.loch || f.operation === "abziehen") abzug.push([f.loch && f.z_mm === undefined ? teil.boden_mm ?? 0 : z, f.loch && f.h_mm === undefined ? 1e9 : z + h]);
+    else if (f.operation === "schnittmenge") return null;
+    else intervalle.push([z, z + h]);
+  }
+  // vereinigen
+  intervalle.sort((a, b) => a[0] - b[0]);
+  const fest: Array<[number, number]> = [];
+  for (const iv of intervalle) {
+    const letzter = fest[fest.length - 1];
+    if (letzter && iv[0] <= letzter[1] + 1e-9) letzter[1] = Math.max(letzter[1], iv[1]);
+    else fest.push([iv[0], iv[1]]);
+  }
+  // Abzüge herausnehmen
+  let rest = fest;
+  for (const [a0, a1] of abzug) {
+    const neu: Array<[number, number]> = [];
+    for (const [s0, s1] of rest) {
+      if (a1 <= s0 || a0 >= s1) neu.push([s0, s1]);
+      else {
+        if (a0 > s0) neu.push([s0, a0]);
+        if (a1 < s1) neu.push([a1, s1]);
+      }
+    }
+    rest = neu;
+  }
+  const treffer = rest.find(([s0, s1]) => zBoden - 1e-9 >= s0 && zBoden <= s1 + 1e-9);
+  return treffer ? Math.max(0, zBoden - treffer[0]) : 0;
+}
+
+/** Bestandsmaß (B4-02): Kegel mit Ø > 0 und < Mindestgröße stammt aus einem früheren Stand (neue Eingaben sind dort nicht möglich). */
+export function istBestandsmass(form: Form): boolean {
+  if (form.bestand_mass) return true;
+  if (form.typ !== "kegel") return false;
+  const d1 = 2 * form.r;
+  const d2 = form.r2 === undefined ? undefined : 2 * form.r2;
+  return (d1 > 0 && d1 < MASS_MIN_MM) || (d2 !== undefined && d2 > 0 && d2 < MASS_MIN_MM);
+}
+
 export function formHoehen(form: Form, teilHoehe: number): { z: number; h: number } {
   const z = form.z_mm ?? 0;
   const h = form.h_mm ?? (form.typ === "kugel" ? 2 * form.r : teilHoehe - z);
