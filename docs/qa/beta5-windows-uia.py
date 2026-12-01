@@ -128,7 +128,7 @@ try:
     open_project(Path("docs/qa/beta4-nachweise/T-breitenkopplung.cadstudio.json"))
     find("TextControl", "Die Kopplung ergibt für die Breite 0,049 mm", contains=True)
     action("E1 · Eigenes Teil 1", "ButtonControl")
-    action("Erweiterte Bauteil-Einstellungen")
+    press("Erweiterte Bauteil-Einstellungen")
     press("Bearbeiten")
     text("Versatz Breite (mm, z. B. -4)", "-5")
     press("Bedingung übernehmen")
