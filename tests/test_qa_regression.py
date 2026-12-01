@@ -523,13 +523,18 @@ class FlaechenAufbauEinrasten(unittest.TestCase):
         for versatz in (0.0, 0.0004, -0.0004, 0.0099, -0.0099):
             res = _export(teil([platte(b=60, t=40, h=20)], hoehe=20, flaechen_features=[self.feature(versatz)]))
             self.assertTrue(res["ok"], "Versatz %s: %s" % (versatz, _text(res)))
-            self.assertAlmostEqual(res["_volumen"], 60 * 40 * 20 + 14 * 10 * 4, delta=1e-5, msg="Versatz %s" % versatz)
+            # Liegt die gespeicherte Ebene unter der Fläche (negativer Versatz), gelingt der Aufbau mit ihr und die bestehende
+            # Geometrie bleibt unverändert (Prisma beginnt im Körper, Oberkante um |Versatz| niedriger). Liegt sie darüber
+            # (Spalt, Körper zerfällt), wird die Ebene auf die Körperfläche gelegt: exakte Höhe.
+            toleranz = 14 * 10 * abs(versatz) + 1e-3 if versatz < 0 else 1e-3
+            self.assertAlmostEqual(res["_volumen"], 60 * 40 * 20 + 14 * 10 * 4, delta=toleranz, msg="Versatz %s" % versatz)
 
     def test_gerundete_normale_wird_ausgeglichen(self):
         # 3-Stellen-Rundung einer um 20° gekippten Normalen (ältere Projektdateien): Abweichung unter 0,06°
         res = _export(teil([platte(b=60, t=40, h=20)], hoehe=20, flaechen_features=[self.feature(0.0, normal=(0.0, -0.0005, 1.0))]))
         self.assertTrue(res["ok"], _text(res))
-        self.assertAlmostEqual(res["_volumen"], 60 * 40 * 20 + 14 * 10 * 4, delta=1e-5)
+        # gelingt mit der gespeicherten (leicht gekippten) Ebene: Bestandsgeometrie bleibt, Abweichung unter 0,1 %
+        self.assertAlmostEqual(res["_volumen"], 60 * 40 * 20 + 14 * 10 * 4, delta=0.5)
 
     def test_ebene_weit_ueber_der_flaeche_bleibt_ein_fehler(self):
         res = _export(teil([platte(b=60, t=40, h=20)], hoehe=20, flaechen_features=[self.feature(0.5)]))

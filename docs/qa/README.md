@@ -214,3 +214,33 @@ Die beiden P1-Tests von Codex (`Beta-2-Audit: obere Kegel-Ø …`, `eigenständi
 | Neun Praxisprojekte (A–I) | Aus den unveränderten Projektdateien exportiert: alle Volumina stimmen mit der Referenz (`geometrie.json`, `final-geometrie.json`) überein; unabhängige FreeCAD-Prüfung der elf Exporte (`final_geometrie.py`) ohne Abweichung. Die UI-konstruierte Variante von F weicht klickbedingt in der Lage der zweiten Fläche ab (65 229,76 statt 65 229,72 mm³); das Projekt aus der Datei ist identisch. |
 
 Nicht geprüft: Slicebarkeit und physischer Druck (kein FDM-Slicer auf dem Prüfrechner).
+
+## Fehlerkorrektur 0.9.4-beta.4 (nach `docs/qa/0.9.4-beta.3-freigabepruefung.md`)
+
+Fundstellen aller Rundungen, Klemmungen und festen Mindestmaße mit Bewertung sowie die Kompatibilitätsstrategie: [massaudit.md](massaudit.md), Abschnitte 8 und 9.
+
+| Befund | Ursache | Behebung | Nachweis |
+|---|---|---|---|
+| B3-01 · P1 Sackloch | `lochkreis_panel.tsx` rundete Radius, Starthöhe und Werkzeughöhe mit `bereinigen` auf 0,001 mm (Ø 0,057 → 0,058, Tiefe 0,0567 → 0,057); die Vorschau nutzte feste Mindesttiefen. | `bereinigenFein`, Vorschau zeigt die Eingabe; beim Bearbeiten eines Lochkreises wird der Ø nicht mehr gerundet zurückgeschrieben. | `qa_094_beta3_unabhaengig.spec.ts` (Codex, unverändert), `massmatrix_werkzeuge.test.tsx` |
+| B3-02 · P1 freie Kreisskizze | `skizze_panel.tsx`: `Math.max(0.2, v / 2)` und 3-Stellen-Rundung (Ø 0,057 → 0,4); Bogenradius `Math.max(0.4, …)`; `skizze.ts` rundete Skizzenmaße und verlängerte kurze Linien auf 0,4 mm; `flaeche.ts` rundete Kontur/Tiefe und verwarf getippte Konturen unter 0,4 mm. | Alle Pfade mit `bereinigenFein`/`rundeFein` und der zentralen Prüfung; Mausschwelle (`ZUG_MIN_MM`) von der Eingabevalidierung getrennt. | `qa_094_beta3_unabhaengig.spec.ts` (Codex), `massmatrix_werkzeuge.test.tsx` (Skizze, Flächenskizze) |
+| B3-03 · P1 Beta-2-Kegelstumpf | Verschärfung der Kegelregel in beta.3 ohne Bestandsregel. | Geladene Kegel mit Ø 0,01 bis 0,05 mm werden als Bestandsmaß erkannt (`bestand_mass`), Geometrie unverändert, exportierbar; neue Eingaben bleiben streng (Audit Abschnitt 9). | `qa_094_beta3_unabhaengig.spec.ts` (Codex, Originaldatei `Kegelstumpf-Alt.cadstudio.json`), `BestandsprojekteB3`, `test_massmatrix_native.py`, `qa_final_durchmesser.test.tsx` |
+
+Zusätzliche Korrekturen aus dem Audit: Flächenaufbau mit Rückfall auf die tatsächliche Körperfläche (Bestandsgeometrie bleibt bit-genau; Projekt F aus der Datei: 65 229,7194 mm³ wie in der Referenz), relative statt absolute Toleranz beim Abgleich BRep gegen STL, Stückliste mit dynamischen Nachkommastellen, Dokumentationskorrekturen der P3-Abweichungen (STL- und 3MF-Facettenzahl getrennt, Bohrungs- und Skizzenpfad im Audit).
+
+### Erweiterte Testmatrix
+
+Prüfmaße: 0,049 / 0,05 / 0,051 / 0,1 / 0,4 / 1 / 10 / 100 mm und die nicht gerundeten Zwischenwerte 0,0501 / 0,0567 / 0,057 / 0,0999 / 0,12345 / 1,23456 / 12,34567 mm sowie zehn bis vierzehn deterministisch erzeugte Werte (LCG mit festem Startwert, jeder Lauf prüft dieselben Zahlen). Je Wert: Schnell-Einfügen, Bohrung, Sackloch (oben und seitlich), Lochkreis, freie Skizze (Kreis, Rechteck), Flächenskizze, Skalieren hin und zurück (25 Zyklen), native Kette (Prüfung → fünfmal Speichern und Öffnen → FreeCAD → STL/STEP/3MF/FCStd, unabhängig vermessen) für 11 Körperarten, Bestandskegel nativ. Toleranzen: Audit Abschnitt 6.
+
+### Testergebnisse 0.9.4-beta.4 (lokal)
+
+| Lauf | Ergebnis |
+|---|---|
+| TypeScript und Produktionsbuild | sauber |
+| Vitest | 371 von 371 in 37 Dateien |
+| Python mit FreeCAD 1.1.4 | 291 Tests (1 übersprungen) bestanden |
+| Native FreeCAD-Tests (in FreeCADCmd) | 19 von 19, darunter Maßmatrix, Bestandskegel und 36 Schnittvolumenfälle |
+| Playwright gesamt | 129 von 129, die drei neuen Codex-Tests unverändert ohne Expected-Failure |
+| Sechs QA-Projekte und drei Codex-Projekte | Aus den Projektdateien exportiert: A–E, G–I identisch zur Referenz; Projekt F aus der Datei 65 229,7194 mm³ (Referenz). Unabhängige FreeCAD-Prüfung der elf Exporte (`final_geometrie.py`) ohne Abweichung; die UI-konstruierte Variante von F weicht klickbedingt ab (Lage der zweiten Fläche). |
+| Codex-Zusatzprüfungen | `beta2_native.py` (36 Schnittfälle) und `beta3-unabhaengig.py` (Tessellierung, Netzdiagnostik, Messquader) ohne Fehler |
+
+Nicht geprüft: Slicebarkeit und physischer Druck (kein FDM-Slicer auf dem Prüfrechner).

@@ -946,10 +946,55 @@ def _ebene_an_flaeche(feature: dict, shape) -> dict:
     return neu
 
 
+def _flaechen_feature_versuch(plus, feature: dict, bezeichnung: str):
+    """Wendet ein einzelnes Flächen-Feature an und prüft das Ergebnis. Gibt den neuen Körper zurück oder wirft ValueError."""
+    try:
+        werkzeug = _flaechen_werkzeug(feature, plus)
+    except ValueError as exc:
+        raise ValueError("%s: %s" % (bezeichnung, exc))
+    try:
+        if feature.get("operation") == "hinzufuegen":
+            neu = plus.fuse(werkzeug)
+        else:
+            neu = plus.cut(werkzeug)
+    except Exception as exc:
+        raise ValueError("%s: Die Operation ist fehlgeschlagen (%s)." % (bezeichnung, exc))
+    if neu.isNull() or len(neu.Solids) == 0 or neu.Volume <= 1e-6:
+        raise ValueError("%s: Die Operation ergibt keinen gültigen Körper." % bezeichnung)
+    if len(neu.Solids) != 1:
+        raise ValueError("%s: Der Körper zerfällt in mehrere Teile. Bitte eine kleinere Tiefe oder eine andere Kontur wählen." % bezeichnung)
+    if not neu.isValid():
+        raise ValueError("%s: Die Operation hat eine ungültige Geometrie erzeugt." % bezeichnung)
+    if feature.get("operation") != "hinzufuegen" and not _hat_abtrag(plus, neu, werkzeug):
+        raise ValueError("%s: Der Ausschnitt trifft den Körper nicht. Lage, Tiefe oder Richtung prüfen." % bezeichnung)
+    if feature.get("operation") == "hinzufuegen" and not _hat_zuwachs(plus, werkzeug):
+        raise ValueError("%s: Das Hinzufügen verändert den Körper nicht. Die Kontur liegt vielleicht im vorhandenen Material." % bezeichnung)
+    return neu
+
+
 def _flaechen_features_anwenden(plus, features: list):
-    """Wendet Flächen-Features der Reihe nach an. Der Körper bleibt ein einzelner gültiger Solid."""
+    """Wendet Flächen-Features der Reihe nach an. Der Körper bleibt ein einzelner gültiger Solid.
+
+    Ein Aufbau wird zuerst mit der gespeicherten Ebene versucht, damit bestehende Projekte ihre Geometrie bit-genau behalten.
+    Scheitert er nur, weil die gespeicherte Ebene (gerundete Projektdatei, 32-Bit-Netz) um Mikrometer neben der Körperfläche
+    liegt, wird die Ebene einmal auf die tatsächliche Körperfläche gelegt (`_ebene_an_flaeche`) und der Aufbau wiederholt."""
     if not features:
         return plus
+    for index, feature in enumerate(features, 1):
+        if not isinstance(feature, dict) or feature.get("aktiv") is False:
+            continue
+        bezeichnung = feature.get("name") or ("Fläche %d" % index)
+        try:
+            neu = _flaechen_feature_versuch(plus, feature, bezeichnung)
+        except ValueError:
+            if feature.get("operation") != "hinzufuegen":
+                raise
+            eingerastet = _ebene_an_flaeche(feature, plus)
+            if eingerastet is feature:
+                raise
+            neu = _flaechen_feature_versuch(plus, eingerastet, bezeichnung)
+        plus = neu.removeSplitter()
+    return plus
     for index, feature in enumerate(features, 1):
         if not isinstance(feature, dict) or feature.get("aktiv") is False:
             continue
