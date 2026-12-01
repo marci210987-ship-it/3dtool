@@ -88,16 +88,26 @@ jobs:
                 $env:FREECADCMD = $fc.FullName
                 $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-beta5-ui"
                 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-beta5-webview"
-                $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=9222"
+                $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+                $policy = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+                New-Item $policy -Force | Out-Null
+                Set-ItemProperty $policy -Name "cad-studio.exe" -Value $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
                 $app = Start-Process $exe.FullName -PassThru
                 try {
                   node docs/qa/beta5-windows-ui.mjs
-                  if ($LASTEXITCODE -ne 0) { throw "Installed WebView UI checks failed" }
+                  if ($LASTEXITCODE -ne 0) {
+                    $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'")
+                    Write-Host "WebView processes: $($views.Count)"
+                    Write-Host "WebView processes with QA debugging flag: $(@($views | Where-Object CommandLine -like '*--remote-debugging-port=9222*').Count)"
+                    Write-Host "Loopback port 9222: $(Test-NetConnection 127.0.0.1 -Port 9222 -InformationLevel Quiet -WarningAction SilentlyContinue)"
+                    throw "Installed WebView UI checks failed"
+                  }
                 } finally {
                   if (-not $app.HasExited) {
                     $null = $app.CloseMainWindow()
                     if (-not $app.WaitForExit(15000)) { Stop-Process -Id $app.Id -Force }
                   }
+                  Remove-ItemProperty $policy -Name "cad-studio.exe"
                   Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
                 }
               } catch {
