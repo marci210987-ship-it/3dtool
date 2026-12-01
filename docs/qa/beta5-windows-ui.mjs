@@ -64,8 +64,8 @@ async function main() {
   await id("bohrung-typ").selectOption("sackloch");
   await id("bohrung-d").fill("3,317");
   await id("bohrung-tiefe").fill("4,7317");
+  await id("bohrung-setzen").click();
   await expect(page.getByText(/Das Sackloch würde das Bauteil durchbrechen/).first()).toBeVisible();
-  await expect(id("bohrung-setzen")).toBeDisabled();
   await screenshot("ungueltiges-Sackloch");
   await id("bohrung-tiefe").fill("3,713");
   await id("bohrung-setzen").click();

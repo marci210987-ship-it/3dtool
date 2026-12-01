@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/qa-beta5-official-installers.yml"
       - "docs/qa/beta5-windows-ui.mjs"
+      - "docs/qa/beta5-windows-uia.py"
 
 permissions:
   actions: read
@@ -52,8 +53,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install Playwright client
-        run: npm ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install UI automation clients
+        run: |
+          npm ci
+          python -m pip install uiautomation==2.0.29
       - name: Install, exercise and uninstall the official binaries
         shell: pwsh
         env:
@@ -100,7 +106,9 @@ jobs:
                     Write-Host "WebView processes: $($views.Count)"
                     Write-Host "WebView processes with QA debugging flag: $(@($views | Where-Object CommandLine -like '*--remote-debugging-port=9222*').Count)"
                     Write-Host "Loopback port 9222: $(Test-NetConnection 127.0.0.1 -Port 9222 -InformationLevel Quiet -WarningAction SilentlyContinue)"
-                    throw "Installed WebView UI checks failed"
+                    python docs/qa/beta5-windows-uia.py $app.Id
+                    if ($LASTEXITCODE -ne 0) { throw "Both installed UI automation paths failed" }
+                    throw "Native UI Automation ran a subset; the full installed UI sequence remains unverified"
                   }
                 } finally {
                   if (-not $app.HasExited) {
