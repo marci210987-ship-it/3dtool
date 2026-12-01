@@ -541,5 +541,18 @@ class FlaechenAufbauEinrasten(unittest.TestCase):
         self.assertFalse(res["ok"])
 
 
+class SacklochExportB3(unittest.TestCase):
+    """B3-01: Ein Sackloch Ø 0,057 mm / Tiefe 0,0567 mm in einer großen Platte wird exportiert (kein falscher Selbstschnitt-Alarm)."""
+
+    def test_sackloch_in_grosser_platte(self):
+        import math
+
+        for d, tiefe in ((0.057, 0.0567), (0.0501, 0.05), (0.12345, 0.0999), (0.4, 1.0)):
+            loch = {"typ": "kreis", "x": 30, "y": 20, "r": d / 2, "z_mm": 10 - tiefe, "h_mm": tiefe + 1, "loch": True}
+            res = _export(teil([platte(b=60, t=40, h=10), loch], hoehe=10))
+            self.assertTrue(res["ok"], "Ø %s: %s" % (d, _text(res)))
+            self.assertAlmostEqual(res["_volumen"], 60 * 40 * 10 - math.pi * (d / 2) ** 2 * tiefe, delta=1e-6)
+
+
 if __name__ == "__main__":
     unittest.main()

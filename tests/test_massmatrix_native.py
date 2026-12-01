@@ -94,6 +94,14 @@ def fall_liste(d):
         [_rechteck(0, 0, pb, pb, ph), {"typ": "kreis", "x": pb / 2, "y": pb / 2, "r": r, "loch": True}],
         ph, (pb, pb, ph), pb * pb * ph - pi * r * r * ph, pi * r * r * ph, d,
     ))
+    # Sackloch in großer Platte (B3-01: kleines Detail in großem Netz, FreeCAD meldete fälschlich Selbstüberschneidung)
+    sb = max(60.0, 2.5 * d)
+    st = min(d, 9.0)
+    f.append((
+        "Sackloch in großer Platte",
+        [_rechteck(0, 0, sb, sb, 10), {"typ": "kreis", "x": sb / 2, "y": sb / 2, "r": r, "z_mm": 10 - st, "h_mm": st + 1, "loch": True}],
+        10, (sb, sb, 10), sb * sb * 10 - pi * r * r * st, pi * r * r * st, d,
+    ))
     # kleines Detail auf großem Körper
     f.append((
         "Detail auf großem Körper",
@@ -209,7 +217,7 @@ class MassMatrixNativ(unittest.TestCase):
                 with self.subTest(form=name, mass=d):
                     self._kette(name, formen, hoehe, huelle, volumen, gekruemmt, d)
                     anzahl += 1
-        self.assertGreaterEqual(anzahl, len(ALLE_GUELTIGEN_MASSE) * 11)
+        self.assertGreaterEqual(anzahl, len(ALLE_GUELTIGEN_MASSE) * 12)
 
     def test_bestandskegel_aus_frueheren_betas_bleiben_exportierbar(self):
         """B3-03: Kegel mit einem Ø zwischen 0,01 und 0,05 mm (in Beta 1/2 gespeichert) behalten ihre Geometrie im Export."""

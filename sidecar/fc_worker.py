@@ -143,13 +143,35 @@ def _tess_toleranz(shape, standard: float = TESS_STANDARD_MM) -> float:
     return max(TESS_MINIMUM_MM, min(standard, TESS_ANTEIL_KLEINSTE_FLAECHE * kleinste))
 
 
-def _selbstschnitt(mesh) -> bool:
-    """Selbstüberschneidung des Netzes. Sehr kleine Netze werden vorher vergrößert (absolute Toleranzen in FreeCAD)."""
+MESH_PRUEF_MAX_FAKTOR = 1000.0
+
+
+def _kleinste_kante(shape):
+    """Kürzeste Kante des Körpers (mm) oder None."""
+    try:
+        laengen = [float(e.Length) for e in shape.Edges if float(e.Length) > 1e-9]
+    except Exception:
+        return None
+    return min(laengen) if laengen else None
+
+
+def _selbstschnitt(mesh, shape=None) -> bool:
+    """Selbstüberschneidung des Netzes.
+
+    FreeCADs Prüfung rechnet mit absoluten Toleranzen und meldet bei sehr kleinen Netzen sowie bei kleinen Details auf großen
+    Körpern (Sackloch Ø 0,057 mm in einer Platte von 60 mm) fälschlich Überschneidungen. Das Netz wird deshalb für die Prüfung
+    vergrößert: auf mindestens 20 mm Gesamtgröße und so, dass die kürzeste Kante des Körpers mindestens 1 mm lang ist. Vergrößern
+    ändert nichts an tatsächlichen Überschneidungen. Normale Teile (Kanten ≥ 1 mm, Größe ≥ 20 mm) werden unverändert geprüft."""
     groesse = max(mesh.BoundBox.XLength, mesh.BoundBox.YLength, mesh.BoundBox.ZLength)
+    faktor = 1.0
     if 0 < groesse < MESH_PRUEF_MINDESTGROESSE_MM:
+        faktor = MESH_PRUEF_MINDESTGROESSE_MM / groesse
+    kante = _kleinste_kante(shape) if shape is not None else None
+    if kante is not None and kante < 1.0:
+        faktor = max(faktor, min(MESH_PRUEF_MAX_FAKTOR, 1.0 / kante))
+    if faktor > 1.0 + 1e-9:
         import FreeCAD as App
 
-        faktor = MESH_PRUEF_MINDESTGROESSE_MM / groesse
         matrix = App.Matrix()
         matrix.scale(faktor, faktor, faktor)
         gross = mesh.copy()
@@ -158,7 +180,7 @@ def _selbstschnitt(mesh) -> bool:
     return bool(mesh.hasSelfIntersections())
 
 
-def _mesh_info(Mesh, pfad: Path) -> dict:
+def _mesh_info(Mesh, pfad: Path, shape=None) -> dict:
     mesh = Mesh.Mesh(str(pfad))
     bb = mesh.BoundBox
     info = {
@@ -172,7 +194,7 @@ def _mesh_info(Mesh, pfad: Path) -> dict:
     if hasattr(mesh, "hasNonManifolds"):
         info["nicht_mannigfaltig"] = bool(mesh.hasNonManifolds())
     if hasattr(mesh, "hasSelfIntersections"):
-        info["selbstschnitt"] = _selbstschnitt(mesh)
+        info["selbstschnitt"] = _selbstschnitt(mesh, shape)
     ok = info.get("is_solid", False) and not info.get("nicht_mannigfaltig", False)
     if info.get("selbstschnitt"):
         ok = False
@@ -1684,7 +1706,7 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
             % (datei_id, teil.get("name") or name)
         ) + formen_text
         _speichern(App, fcstd, datei_id, params, {name: shape}, HAUSRASTER_SRC, bemerkung)
-        mesh = _mesh_info(Mesh, stl)
+        mesh = _mesh_info(Mesh, stl, shape)
         reload = _neu_laden(App, fcstd)
         # Abweichung Netz gegen BRep: höchstens 0,8 mm und höchstens die halbe kleinste BRep-Abmessung (sonst prüft sie bei kleinen Teilen nichts)
         mesh_tol = min(0.8, 0.5 * min([m for m in info["bbox_mm"] if m > 0] or [0.8]))
