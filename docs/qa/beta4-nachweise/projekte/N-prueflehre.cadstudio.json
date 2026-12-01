@@ -1,0 +1,239 @@
+{
+  "format": "cadstudio.projekt",
+  "version": 2,
+  "name": "Eigene Teile",
+  "schublade": {
+    "innenbreite_mm": 480,
+    "innentiefe_mm": 420,
+    "nutzhoehe_mm": 80,
+    "spiel_mm": 1,
+    "rand_links_mm": 0,
+    "rand_rechts_mm": 0,
+    "rand_vorne_mm": 0,
+    "rand_hinten_mm": 0,
+    "verbinder_spiel_mm": 0.2,
+    "wandstaerke_mm": 1.2,
+    "boden_platte_mm": 0.8,
+    "material": "PLA",
+    "bauraum_mm": [
+      256,
+      256,
+      256
+    ]
+  },
+  "boxen": [],
+  "eigene": [
+    {
+      "id": "E1",
+      "name": "Eigenes Teil 1",
+      "hoehe_mm": 24,
+      "boden_mm": 0,
+      "anzahl": 1,
+      "formen": [
+        {
+          "typ": "rechteck",
+          "fid": "3f5bab89-194e-46c4-945d-1416ed6f0a77",
+          "x": 0,
+          "y": 0,
+          "b": 71,
+          "t": 51,
+          "h_mm": 24,
+          "loch": false,
+          "dreh3d": {
+            "schritte": [
+              {
+                "art": "achse",
+                "w": 17,
+                "p": [
+                  35.5,
+                  0,
+                  0
+                ],
+                "r": [
+                  71,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "notiz": "",
+      "platziert": false,
+      "x_mm": 0,
+      "y_mm": 0,
+      "z_mm": 0.0,
+      "drehung": 0,
+      "sichtbar": true,
+      "gruppe_id": "",
+      "kante_oben_art": "keine",
+      "kante_oben_mm": 0,
+      "kante_unten_mm": 0,
+      "seitenloecher": [],
+      "profil": [],
+      "dreh_x_mm": 0,
+      "dreh_y_mm": 0,
+      "mesh_stl": null,
+      "bedingungen": [],
+      "skizzen": [],
+      "kanten_ops": [],
+      "auswertung_modus": "chronologisch",
+      "dreh3d": null,
+      "flaechen_features": [
+        {
+          "id": "55d53e9d-4334-4dd0-a5c3-06dd83d4a252",
+          "name": "Aufbau auf Fläche 1",
+          "operation": "hinzufuegen",
+          "tiefe_mm": 5.137,
+          "ebene": {
+            "ursprung": [
+              35.5,
+              17.369,
+              30.407
+            ],
+            "normal": [
+              0,
+              -0.292371703,
+              0.956304756
+            ],
+            "u": [
+              1,
+              0,
+              0
+            ],
+            "v": [
+              0,
+              0.956304756,
+              0.292371703
+            ]
+          },
+          "kontur": {
+            "typ": "rechteck",
+            "x": -5,
+            "y": -5.000000000000002,
+            "b": 18,
+            "t": 16
+          }
+        },
+        {
+          "id": "ae2d15c6-8d38-417c-86b0-ed88c0b19ac4",
+          "name": "Tasche auf Fläche 2",
+          "operation": "ausschneiden",
+          "tiefe_mm": 2.273,
+          "ebene": {
+            "ursprung": [
+              37.5,
+              18.803,
+              30.845
+            ],
+            "normal": [
+              0,
+              -0.292371701,
+              0.956304757
+            ],
+            "u": [
+              1,
+              1e-09,
+              0
+            ],
+            "v": [
+              -1e-09,
+              0.956304757,
+              0.292371701
+            ]
+          },
+          "kontur": {
+            "typ": "rechteck",
+            "x": -2.9999999984193875,
+            "y": -3.4998981360240813,
+            "b": 10,
+            "t": 8
+          }
+        },
+        {
+          "id": "0ef4cc70-d911-4c5f-9535-832a8a5a47b1",
+          "name": "Tasche auf Fläche 3",
+          "operation": "ausschneiden",
+          "tiefe_mm": 0.0731,
+          "ebene": {
+            "ursprung": [
+              37.5,
+              18.803,
+              30.845
+            ],
+            "normal": [
+              0,
+              -0.292371701,
+              0.956304757
+            ],
+            "u": [
+              1,
+              1e-09,
+              0
+            ],
+            "v": [
+              -1e-09,
+              0.956304757,
+              0.292371701
+            ]
+          },
+          "kontur": {
+            "typ": "rechteck",
+            "x": -7.000000001580613,
+            "y": -6.500101863975915,
+            "b": 5,
+            "t": 4
+          }
+        }
+      ]
+    }
+  ],
+  "nur_eigene": true,
+  "ersatzteile": [],
+  "nur_ersatz": false,
+  "kabel": [],
+  "nur_kabel": false,
+  "gehaeuse": {
+    "innen_b_mm": 100,
+    "innen_t_mm": 72,
+    "innen_h_mm": 32,
+    "wand_mm": 1.6,
+    "boden_mm": 1.6,
+    "deckel_mm": 1.6,
+    "radius_mm": 2,
+    "spiel_mm": 0.2,
+    "deckel": "schraube",
+    "schraube": "m3",
+    "senkung": "nein",
+    "platine": "raspberry_pi_4",
+    "platine_b_mm": 85,
+    "platine_t_mm": 56,
+    "loch_x_mm": 50,
+    "loch_y_mm": 30,
+    "standoff_h_mm": 8,
+    "standoff_d_mm": 6,
+    "standoff_loch": "m2_5",
+    "lueftung": "nein",
+    "laschen": "nein",
+    "oeffnungen": [
+      {
+        "seite": "vorne",
+        "form": "rechteck",
+        "pos_mm": 51.6,
+        "unten_mm": 12,
+        "breite_mm": 14,
+        "hoehe_mm": 6
+      },
+      {
+        "seite": "links",
+        "form": "rund",
+        "pos_mm": 38,
+        "unten_mm": 16,
+        "durchmesser_mm": 8
+      }
+    ]
+  },
+  "nur_gehaeuse": false,
+  "notiz": ""
+}

@@ -1,0 +1,60 @@
+{
+  "aenderung": [
+    {
+      "typ": "kreis",
+      "r": 0.3066085,
+      "h_mm": 9.73127
+    },
+    {
+      "typ": "kreis",
+      "r": 0.229956375,
+      "h_mm": 9.73127
+    }
+  ],
+  "nach_wiederoeffnen": [
+    {
+      "typ": "kreis",
+      "r": 0.3066085,
+      "h_mm": 9.73127
+    },
+    {
+      "typ": "kreis",
+      "r": 0.229956375,
+      "h_mm": 9.73127
+    }
+  ],
+  "bestand": [
+    {
+      "typ": "kegel",
+      "r": 3,
+      "r2": 0.0125,
+      "h_mm": 10,
+      "bestand_mass": true
+    }
+  ],
+  "kopie": [
+    {
+      "typ": "kegel",
+      "r": 3,
+      "r2": 0.0125,
+      "h_mm": 10,
+      "bestand_mass": true
+    },
+    {
+      "typ": "kegel",
+      "r": 3,
+      "r2": 0.0125,
+      "h_mm": 10,
+      "bestand_mass": true
+    }
+  ],
+  "sackloch_durchbruch": {
+    "typ": "kreis",
+    "x": 30.5,
+    "y": 21.5,
+    "r": 1.6585,
+    "loch": true,
+    "z_mm": 0,
+    "h_mm": 5.7317
+  }
+}
