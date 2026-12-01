@@ -294,3 +294,12 @@ Die drei neuen Codex-Reproduktionen (B4-01, B4-02, B4-04) bestehen unverändert.
 | Geometrieskripte `final_geometrie`, `beta4_native`, `beta4_flachenaudit`, `beta3-unabhaengig`, `beta2_native` | ohne Fehler durchgelaufen |
 
 Die drei Codex-Tests aus `qa_094_beta5.spec.ts` und die früheren aus `qa_094_beta4.spec.ts` bestehen unverändert. Slicebarkeit ungeprüft, kein Testdruck.
+
+### Installer 0.9.4-beta.6 (Commit `001d7c0`, Push-Lauf 46647633331, PR-Lauf 46647638732, beide grün)
+
+| Artefakt | SHA-256 |
+|---|---|
+| `CAD Studio_0.9.4-beta.6_x64-setup.exe` | `2df15f76bd1a4abe00b36942e7c15e19955701a4e08e09483d7c1553bce9e3d6` |
+| `CAD Studio_0.9.4-beta.6_x64_en-US.msi` | `9c6741e51a57fcc3e1c77754f64d59c46401d2814f9b990d3a8df3576a29f5cc` |
+
+Beide stimmen mit `SHA256SUMS.txt` überein. Geprüft an der still installierten Setup-EXE: Installation, Programmstart (Prozess `cad-studio` und eingebetteter Python-Dienst laufen, `/health` antwortet), die Fehlerreproduktionen und Sackloch-Fälle über Sidecar und FreeCAD der Installation (versetzte Tasche: abgelehnt; leere Tiefe und Z: „Das Sackloch ist unvollständig“; gültiges Sackloch: Volumen exakt, STL/STEP/3MF/FCStd; zu tiefes und seitliches Sackloch: abgelehnt; Sackloch Ø 0,057 mm: exakt in allen vier Formaten), Deinstallation. **Nicht durchgeführt:** Bedienung der installierten Oberfläche per Maus (das UI-Automationspaket des Codex-Skripts `beta5-windows-uia.py` ist nicht installiert und wurde nicht nachgeladen); die Oberflächenabläufe sind durch Playwright gegen denselben Quellstand abgedeckt. Die MSI wurde nicht lokal installiert (keine Administratorrechte), nur die CI-Prüfung. Slicebarkeit und Testdruck ungeprüft.
