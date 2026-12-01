@@ -1,0 +1,79 @@
+name: QA beta.4 official installers
+
+on:
+  push:
+    branches: ["qa/0.9.4-beta4-validation"]
+    paths:
+      - ".github/workflows/qa-beta4-official-installers.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  official-installers:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      FREECAD_VERSION: "1.1.4"
+      FREECAD_ARCHIV: FreeCAD_1.1.4-Windows-x86_64-py311.7z
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 96d6e5a5f7d2d197afae16254b1b3617ac15d4a4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cad-studio-windows-*
+          path: official-installers
+          run-id: 46603556398
+          github-token: ${{ github.token }}
+      - name: Verify exact official binaries
+        shell: pwsh
+        run: |
+          $hashes = @{
+            "CAD Studio_0.9.4-beta.4_x64-setup.exe" = "4074ac5174bc21faeb31e44400d08c08b4af681cd05c3fc7ac5879a995da0fc9"
+            "CAD Studio_0.9.4-beta.4_x64_en-US.msi" = "d184bef0346a5b7ce0bb9a1a76ab97074440905c86577055bf03614c443d70a6"
+          }
+          $manifest = @(Get-ChildItem official-installers -Filter SHA256SUMS.txt -Recurse)
+          if ($manifest.Count -ne 1) { throw "Expected one checksum manifest" }
+          foreach ($name in $hashes.Keys) {
+            $file = @(Get-ChildItem official-installers -Recurse -File | Where-Object Name -eq $name)
+            if ($file.Count -ne 1) { throw "Expected one binary: $name" }
+            $line = "$($hashes[$name])  $name"
+            if ($line -notin (Get-Content -LiteralPath $manifest[0].FullName)) { throw "Manifest mismatch: $name" }
+            $actual = (Get-FileHash -LiteralPath $file[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $hashes[$name]) { throw "Binary checksum mismatch: $name" }
+            Write-Host "$actual  $name"
+            $kind = if ($name.EndsWith(".msi")) { "msi" } else { "nsis" }
+            $directory = New-Item -ItemType Directory -Force "src-tauri/target/release/bundle/$kind"
+            Copy-Item -LiteralPath $file[0].FullName -Destination $directory.FullName
+          }
+      - name: Install and exercise the downloaded binaries on Windows
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $lines = Get-Content .github/workflows/windows.yml
+          $steps = @(
+            "Installierte App starten und Dienst prüfen",
+            "Installierte FreeCAD-Anbindung, Projekt und Export prüfen",
+            "EXE-Deinstallation und MSI-Installation prüfen"
+          )
+          foreach ($step in $steps) {
+            $index = [Array]::IndexOf($lines, "      - name: $step")
+            if ($index -lt 0) { throw "Missing smoke step: $step" }
+            $i = $index + 1
+            while ($i -lt $lines.Length -and $lines[$i] -ne "        run: |") {
+              if ($lines[$i] -like "      - *") { throw "Missing script: $step" }
+              $i++
+            }
+            $script = @()
+            for ($i++; $i -lt $lines.Length -and ($lines[$i] -eq "" -or $lines[$i].StartsWith("          ")); $i++) {
+              $script += if ($lines[$i].Length -ge 10) { $lines[$i].Substring(10) } else { "" }
+            }
+            if ($script.Count -eq 0) { throw "Empty script: $step" }
+            Write-Host "::group::$step"
+            & ([scriptblock]::Create($script -join "`n"))
+            if (-not $?) { throw "Failed: $step" }
+            Write-Host "::endgroup::"
+          }
