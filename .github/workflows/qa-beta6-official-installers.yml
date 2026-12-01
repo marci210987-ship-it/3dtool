@@ -80,6 +80,17 @@ jobs:
             }
             if ($script.Count -eq 0) { throw "Empty script: $step" }
             Write-Host "::group::$step"
+            if ($step -eq "EXE-Deinstallation und MSI-Installation prüfen") {
+              $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-beta6-msi-ui"
+              $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-beta6-msi-webview"
+              $hook = '$env:PYTHONUTF8 = "1"'
+              $hook += "`n" + 'python docs/qa/beta5-windows-uia.py $app.Id'
+              $hook += "`n" + 'if ($LASTEXITCODE -ne 0) { $failures += "Installed MSI UI Automation did not complete" }'
+              $testLine = 'if (-not $gesund) { throw "Installierte MSI-App antwortet nicht" }'
+              $original = $script -join "`n"
+              if (-not $original.Contains($testLine)) { throw "MSI health-check insertion point missing" }
+              $script = @($original.Replace($testLine, "$testLine`n$hook"))
+            }
             . ([scriptblock]::Create($script -join "`n"))
             if (-not $?) { throw "Failed: $step" }
             Write-Host "::endgroup::"
