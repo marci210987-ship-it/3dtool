@@ -79,7 +79,7 @@ jobs:
             }
             if ($script.Count -eq 0) { throw "Empty script: $step" }
             Write-Host "::group::$step"
-            & ([scriptblock]::Create($script -join "`n"))
+            . ([scriptblock]::Create($script -join "`n"))
             if (-not $?) { throw "Failed: $step" }
             Write-Host "::endgroup::"
             if ($step -eq "Installierte FreeCAD-Anbindung, Projekt und Export prüfen") {
