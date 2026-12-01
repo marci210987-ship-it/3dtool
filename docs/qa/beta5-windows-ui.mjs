@@ -86,7 +86,7 @@ async function main() {
   await screenshot("Bestandshinweis");
 
   await load("docs/qa/beta4-nachweise/T-breitenkopplung.cadstudio.json");
-  await expect(page.getByText(/Maßkonflikt in einer gespeicherten Bedingung/).first()).toBeVisible();
+  await expect(page.getByText(/Die Kopplung ergibt für die Breite 0,049 mm/).first()).toBeVisible();
   await screenshot("Masskonflikt");
   await page.getByRole("button", {name: /E1 · /}).first().click();
   await page.getByText("Erweiterte Bauteil-Einstellungen").click();

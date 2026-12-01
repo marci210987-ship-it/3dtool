@@ -5,6 +5,7 @@ on:
     branches: ["qa/0.9.4-beta.5-validation"]
     paths:
       - ".github/workflows/qa-beta5-official-installers.yml"
+      - "docs/qa/beta5-windows-ui.mjs"
 
 permissions:
   actions: read
