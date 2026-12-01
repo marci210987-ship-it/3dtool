@@ -119,7 +119,6 @@ try:
     open_project(Path("docs/qa/beta3-fixtures/Kegelstumpf-Alt.cadstudio.json"))
     action("E1 · Kegelstumpf", "ButtonControl")
     press("Duplizieren")
-    action("Kegel", "ButtonControl")
     find("TextControl", "Bestandsmaß", contains=True)
     press("Speichern")
     legacy = json.loads(wait_file(project_dir).read_text(encoding="utf-8"))
