@@ -1,0 +1,310 @@
+[
+  {
+    "case": "Konzentrische Senkung nach Sackloch / Bohrung",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Konzentrische Senkung nach Sackloch",
+    "expected_export": true,
+    "accepted": false,
+    "result_mm3": 3530.130979384163,
+    "diagnostic": "Form 2: Das Sackloch würde das Bauteil durchbrechen. Ein später angelegter Ausschnitt öffnet es. Verringere die Bohrtiefe, verschiebe den Ausschnitt oder wähle eine Durchgangsbohrung.",
+    "distance_mm": 0.0
+  },
+  {
+    "case": "Konzentrische Senkung vor Sackloch",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3567.8300912272402,
+    "result_mm3": 3530.130979384163,
+    "axial_floor_mm": 2.0,
+    "coincident_result": true,
+    "symmetric_difference_mm3": 0.0,
+    "floor_material": true,
+    "side_floor_material": true
+  },
+  {
+    "case": "Planschnitt der Oberseite nach Sackloch / Bohrung",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Planschnitt der Oberseite nach Sackloch",
+    "expected_export": true,
+    "accepted": false,
+    "result_mm3": 2962.300888156922,
+    "diagnostic": "Form 2: Das Sackloch würde das Bauteil durchbrechen. Ein später angelegter Ausschnitt öffnet es. Verringere die Bohrtiefe, verschiebe den Ausschnitt oder wähle eine Durchgangsbohrung.",
+    "distance_mm": 0.0
+  },
+  {
+    "case": "Planschnitt der Oberseite vor Sackloch",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3000.0,
+    "result_mm3": 2962.300888156922,
+    "axial_floor_mm": 2.0,
+    "coincident_result": true,
+    "symmetric_difference_mm3": 0.0,
+    "floor_material": true,
+    "side_floor_material": true
+  },
+  {
+    "case": "Lokale flache Bearbeitung am Eintritt nach Sackloch / Bohrung",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Lokale flache Bearbeitung am Eintritt nach Sackloch",
+    "expected_export": true,
+    "accepted": false,
+    "result_mm3": 3539.9966697068626,
+    "diagnostic": "Form 2: Das Sackloch würde das Bauteil durchbrechen. Ein später angelegter Ausschnitt öffnet es. Verringere die Bohrtiefe, verschiebe den Ausschnitt oder wähle eine Durchgangsbohrung.",
+    "distance_mm": 0.0
+  },
+  {
+    "case": "Lokale flache Bearbeitung am Eintritt vor Sackloch",
+    "expected_export": true,
+    "accepted": false,
+    "body_mm3": 3582.0,
+    "result_mm3": 3539.9966697068635,
+    "axial_floor_mm": 2.0,
+    "coincident_result": true,
+    "floor_material": true,
+    "side_floor_material": true
+  },
+  {
+    "case": "Spätere Tasche durch den Lochboden nach Sackloch / Bohrung",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Spätere Tasche durch den Lochboden nach Sackloch",
+    "expected_export": false,
+    "accepted": false,
+    "result_mm3": 3526.611079341787,
+    "diagnostic": "Form 2: Das Sackloch würde das Bauteil durchbrechen. Ein später angelegter Ausschnitt öffnet es. Verringere die Bohrtiefe, verschiebe den Ausschnitt oder wähle eine Durchgangsbohrung.",
+    "distance_mm": 0.0
+  },
+  {
+    "case": "Spätere Tasche durch den Lochboden vor Sackloch",
+    "expected_export": false,
+    "accepted": false,
+    "body_mm3": 3573.0,
+    "result_mm3": 3526.611079341787,
+    "axial_floor_mm": 2.0,
+    "coincident_result": true,
+    "floor_material": true,
+    "side_floor_material": false
+  },
+  {
+    "case": "Kantentangente später nach Sackloch / Bohrung",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Kantentangente später nach Sackloch",
+    "expected_export": true,
+    "accepted": false,
+    "result_mm3": 3499.469035085126,
+    "diagnostic": "Form 2: Das Sackloch würde das Bauteil durchbrechen. Ein später angelegter Ausschnitt öffnet es. Verringere die Bohrtiefe, verschiebe den Ausschnitt oder wähle eine Durchgangsbohrung.",
+    "distance_mm": 0.0
+  },
+  {
+    "case": "Kantentangente später vor Sackloch",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3549.7345175425635,
+    "result_mm3": 3499.469035085126,
+    "axial_floor_mm": 2.0,
+    "coincident_result": true,
+    "floor_material": true,
+    "side_floor_material": true
+  },
+  {
+    "case": "Spätere Bohrung, Wand 0,000008 mm nach Sackloch / Bohrung",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Spätere Bohrung, Wand 0,000008 mm nach Sackloch",
+    "expected_export": true,
+    "accepted": false,
+    "result_mm3": 3499.469035085126,
+    "diagnostic": "Form 2: Das Sackloch würde das Bauteil durchbrechen. Ein später angelegter Ausschnitt öffnet es. Verringere die Bohrtiefe, verschiebe den Ausschnitt oder wähle eine Durchgangsbohrung.",
+    "distance_mm": 8.000000001118224e-06
+  },
+  {
+    "case": "Spätere Bohrung, Wand 0,000008 mm vor Sackloch",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3549.734517542563,
+    "result_mm3": 3499.469035085126,
+    "axial_floor_mm": 2.0,
+    "coincident_result": true,
+    "floor_material": true,
+    "side_floor_material": true
+  },
+  {
+    "case": "Spätere Bohrung, Wand 0,000012 mm nach Sackloch / Bohrung",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Spätere Bohrung, Wand 0,000012 mm nach Sackloch",
+    "expected_export": true,
+    "accepted": true,
+    "result_mm3": 3499.469035085126,
+    "diagnostic": null,
+    "distance_mm": 1.2000000001677336e-05
+  },
+  {
+    "case": "Spätere Bohrung, Wand 0,000012 mm vor Sackloch",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3549.734517542563,
+    "result_mm3": 3499.469035085126,
+    "axial_floor_mm": 2.0,
+    "coincident_result": true,
+    "floor_material": true,
+    "side_floor_material": true
+  },
+  {
+    "case": "Ursprüngliche versetzte Tasche",
+    "expected_export": false,
+    "accepted": false,
+    "body_mm3": 3540.0,
+    "result_mm3": 3492.191256939781,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Seitendurchbruch, Achsenboden vorhanden",
+    "expected_export": false,
+    "accepted": false,
+    "body_mm3": 3600.0,
+    "result_mm3": 3553.361011574384,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Dünner Boden 0,002 mm",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3524.6269090550736,
+    "axial_floor_mm": 0.002
+  },
+  {
+    "case": "Dünne Seitenwand 0,001 mm",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Seitentangente",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3549.734517542563,
+    "axial_floor_mm": 2.0
+  },
+  {
+    "case": "Kleinstsackloch Ø 0,057",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3599.999855315285,
+    "axial_floor_mm": 5.9433
+  },
+  {
+    "case": "Kleinstkörper 0,2 × 0,2 × 0,08 mm",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 0.0032,
+    "result_mm3": 0.0030553152855158,
+    "axial_floor_mm": 0.0233
+  },
+  {
+    "case": "Großer Körper, Kleinstsackloch",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 5390000.0,
+    "result_mm3": 5389999.999855315,
+    "axial_floor_mm": 99.9433
+  },
+  {
+    "case": "Kugelfläche",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 7238.229473870883,
+    "result_mm3": 7189.016088315868,
+    "axial_floor_mm": 20.0
+  },
+  {
+    "case": "Seitwärts gebohrt",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.0,
+    "result_mm3": 3581.9044263153223,
+    "axial_floor_mm": 26.0
+  },
+  {
+    "case": "Gedreht und ins negative Z verschoben",
+    "expected_export": true,
+    "accepted": true,
+    "body_mm3": 3600.000000000001,
+    "result_mm3": 3549.7345175425644,
+    "axial_floor_mm": 2.0000000000000004
+  },
+  {
+    "case": "Einzige Eintrittsfläche auf steiler Rampe",
+    "expected_export": true,
+    "accepted": false,
+    "body_mm3": 2800.0,
+    "result_mm3": 2774.867258771126,
+    "axial_floor_mm": 20.0,
+    "entry_normal_dot": 0.19611613513818404,
+    "floor_probe": true,
+    "closed_side_probe": true
+  },
+  {
+    "case": "Schnittfolge: Kantenferne Tasche",
+    "expected_export": true,
+    "accepted": true,
+    "result_mm3": 3533.734517542563
+  },
+  {
+    "case": "Schnittfolge: Benachbartes Loch ohne Kontakt",
+    "expected_export": true,
+    "accepted": true,
+    "result_mm3": 3524.3097395817936
+  },
+  {
+    "case": "Schnittfolge: Versetzte Tasche öffnet den Boden",
+    "expected_export": false,
+    "accepted": false,
+    "result_mm3": 3501.1863013810184
+  }
+]
