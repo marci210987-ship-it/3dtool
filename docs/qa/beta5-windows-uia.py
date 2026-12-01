@@ -20,41 +20,42 @@ window.SetActive()
 window.SetFocus()
 
 
+def find(kind, name, contains=False):
+    for _ in range(10):
+        for control, _ in auto.WalkControl(window, maxDepth=40):
+            label = control.Name.strip()
+            if control.ControlTypeName == kind and (
+                name in label if contains else label == name
+            ):
+                return control
+        time.sleep(0.5)
+    raise RuntimeError(f"{kind} unavailable: {name}")
+
+
 def press(name):
-    button = window.ButtonControl(Name=name, searchDepth=45)
-    if not button.Exists(8):
-        raise RuntimeError(f"Button unavailable: {name}")
-    button.GetInvokePattern().Invoke()
+    find("ButtonControl", name).GetInvokePattern().Invoke()
 
 
 def text(name, value):
-    field = window.EditControl(Name=name, searchDepth=45)
-    if not field.Exists(8):
-        raise RuntimeError(f"Input unavailable: {name}")
+    field = find("EditControl", name)
     field.SetFocus()
     auto.SendKeys("{Ctrl}a" + value + "{Tab}", waitTime=0.15)
 
 
 try:
     press("Neues Bauteil")
-    text("Breite (mm)", "61")
-    text("Tiefe (mm)", "43")
-    text("Höhe (mm)", "4")
-    press("Hinzufügen")
+    text("B", "61")
+    text("T", "43")
+    text("H", "4")
+    press("+ Hinzufügen")
     press("Bohrung")
-    combo = window.ComboBoxControl(Name="Bohrungsart", searchDepth=45)
-    if not combo.Exists(8):
-        raise RuntimeError("Bohrungsart unavailable")
+    combo = find("ComboBoxControl", "Bohrungsart")
     combo.SetFocus()
     auto.SendKeys("{Home}{Down}{Tab}", waitTime=0.2)
     text("Durchmesser Ø (mm)", "3,317")
     text("Tiefe (mm)", "4,7317")
     press("Bohrung setzen")
-    alert = window.TextControl(
-        SubName="Das Sackloch würde das Bauteil durchbrechen", searchDepth=45,
-    )
-    if not alert.Exists(8):
-        raise RuntimeError("Expected through-hole diagnostic missing")
+    find("TextControl", "Das Sackloch würde das Bauteil durchbrechen", contains=True)
     print("Windows UI Automation: original invalid blind hole rejected", flush=True)
     text("Tiefe (mm)", "3,713")
     press("Bohrung setzen")
