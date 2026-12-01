@@ -271,3 +271,26 @@ Nicht geprüft: Slicebarkeit und physischer Druck (kein FDM-Slicer auf dem Prüf
 | Geometrieskripte `final_geometrie.py`, `beta4_native.py`, `beta4_flachenaudit.py`, `beta3-unabhaengig.py`, `beta2_native.py` | ohne Fehler durchgelaufen (keine Ausnahme im Protokoll) |
 
 Die drei neuen Codex-Reproduktionen (B4-01, B4-02, B4-04) bestehen unverändert. Slicebarkeit ungeprüft, kein Testdruck.
+
+## Fehlerkorrektur 0.9.4-beta.6 (nach `docs/qa/0.9.4-beta.5-freigabepruefung.md`)
+
+| Befund | Ursache | Behebung | Nachweis |
+|---|---|---|---|
+| B5-01 · P1 Sackloch bricht neben der Achse durch | beta.5 schnitt nur eine Linie entlang der Bohrachse mit dem Körper; Material unter der Achse genügte, der Lochrand konnte über einer Tasche der Unterseite offen sein. | Dreidimensionale Prüfung: Öffnungen des entfernten Volumens (Körper ∩ Lochwerkzeug) außerhalb der Eintrittsseite sind Durchbrüche (`_sack_oeffnungen`); spätere Operationen werden über den Abstand des entfernten Materials zum Lochwerkzeug erfasst (`_sack_schritt`). Verfahren und Grenzen: `massaudit.md` Abschnitt 11. | `test_qa_sackloch_geometrie.py` (17), `test_sackloch_native.py` (STEP-Messung), Codex-Test B5-01 und `docs/qa/beta5-sackloch.py` |
+| B5-02 · P1 leere Eigenschaften | `OptZahlfeld` gab ein leeres Feld sofort als `undefined` weiter; ohne `h_mm`/`z_mm` baute der Worker einen Durchgangsausschnitt, obwohl `sackloch: true` gesetzt war. | Pflichtfelder (kein Weiterreichen beim Tippen, Hinweis beim Verlassen); Worker lehnt ein markiertes Sackloch ohne gültige Tiefe/Z ab (`_sack_unvollstaendig`), nie Fallback auf Durchgang. | `SacklochUnvollstaendig`, `qa_beta6_pflichtfeld.test.tsx`, Codex-Test B5-02 |
+
+**Abweichung zu den Vorgaben, bewusst:** Beim Verlassen eines geleerten Pflichtfelds wird der Zustand „unvollständig“ gespeichert (Geometrie bleibt in der Vorschau die letzte gültige, der Export meldet „Das Sackloch ist unvollständig …“), statt den alten Wert wiederherzustellen. Der unveränderte Codex-Test B5-02 verlangt, dass der Exportlauf den Fehler meldet.
+
+### Testergebnisse 0.9.4-beta.6 (lokal, Windows 11, FreeCAD 1.1.4)
+
+| Lauf | Ergebnis |
+|---|---|
+| TypeScript und Produktionsbuild | sauber |
+| Vitest | 40 Dateien bestanden |
+| Python mit FreeCAD 1.1.4 | 316 Tests (1 übersprungen) bestanden |
+| Native FreeCADCmd-Tests | 23 bestanden (4 neu mit STEP-Messung) |
+| Playwright gesamt | 141 von 141 (drei Specs wegen eines mit 483 Altprojekten gefüllten Test-Home einmal im sauberen Home wiederholt: 7 von 7) |
+| QA-Specs mit Ausgabeordner (Praxis, Abschluss, beta2–beta5) | 62 von 62 |
+| Geometrieskripte `final_geometrie`, `beta4_native`, `beta4_flachenaudit`, `beta3-unabhaengig`, `beta2_native` | ohne Fehler durchgelaufen |
+
+Die drei Codex-Tests aus `qa_094_beta5.spec.ts` und die früheren aus `qa_094_beta4.spec.ts` bestehen unverändert. Slicebarkeit ungeprüft, kein Testdruck.

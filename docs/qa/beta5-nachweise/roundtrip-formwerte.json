@@ -1,0 +1,63 @@
+{
+  "sackloch": [
+    {
+      "id": "E1",
+      "formen": [
+        {
+          "typ": "rechteck",
+          "h_mm": 4,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "typ": "kreis",
+          "r": 1.7565,
+          "h_mm": 3,
+          "z_mm": 2,
+          "x": 30.5,
+          "y": 21.5,
+          "sackloch": true
+        },
+        {
+          "typ": "kreis",
+          "r": 1.7565,
+          "h_mm": 3,
+          "z_mm": 2,
+          "x": 38.2,
+          "y": 21.5,
+          "sackloch": true
+        }
+      ]
+    }
+  ],
+  "bestandskegel": [
+    {
+      "id": "E1",
+      "formen": [
+        {
+          "typ": "kegel",
+          "r": 3,
+          "r2": 0.0125,
+          "h_mm": 10,
+          "x": 10,
+          "y": 10,
+          "bestand_mass": true
+        }
+      ]
+    },
+    {
+      "id": "E2",
+      "formen": [
+        {
+          "typ": "kegel",
+          "r": 3,
+          "r2": 0.0125,
+          "h_mm": 10.131,
+          "x": 10,
+          "y": 10,
+          "bestand_mass": true
+        }
+      ]
+    }
+  ]
+}

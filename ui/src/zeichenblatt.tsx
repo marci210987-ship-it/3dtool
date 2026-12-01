@@ -3802,6 +3802,7 @@ export function Zeichnen({
                   <OptZahlfeld art="laenge"
                     label={gewaehlt.loch ? "Lochtiefe (mm)" : "Höhe (mm)"}
                     wert={gewaehlt.h_mm}
+                    pflicht={gewaehlt.sackloch ? "Das Sackloch braucht eine Lochtiefe. Gib einen Wert ein oder wähle eine Durchgangsbohrung." : undefined}
                     testid="form-h"
                     onChange={(v) => setzeFeld(auswahl, { h_mm: v })}
                   />
@@ -3824,6 +3825,7 @@ export function Zeichnen({
                   <OptZahlfeld
                     label="Z (mm)"
                     wert={gewaehlt.z_mm}
+                    pflicht={gewaehlt.sackloch ? "Das Sackloch braucht eine Z-Position (Starthöhe des Lochbodens)." : undefined}
                     testid="form-z"
                     onChange={(v) => setzeFeld(auswahl, { z_mm: v })}
                   />

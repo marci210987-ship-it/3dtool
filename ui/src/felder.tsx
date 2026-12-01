@@ -76,7 +76,7 @@ export function Zahlfeld({ label, wert, onChange, testid, art }: { label: string
   );
 }
 
-export function OptZahlfeld({ label, wert, onChange, testid, art }: { label: string; wert: number | undefined; onChange: (v: number | undefined) => void; testid?: string; art?: MassArt }) {
+export function OptZahlfeld({ label, wert, onChange, testid, art, pflicht }: { label: string; wert: number | undefined; onChange: (v: number | undefined) => void; testid?: string; art?: MassArt; /** Pflichtfeld (z. B. Lochtiefe eines Sacklochs): leer ist beim Tippen erlaubt und ändert nichts, beim Verlassen wird die Lücke gemeldet. */ pflicht?: string }) {
   const [text, setText] = useState(() => (wert === undefined ? "" : String(wert)));
   const [fokus, setFokus] = useState(false);
   const [meldung, setMeldung] = useState<string | null>(null);
@@ -88,8 +88,9 @@ export function OptZahlfeld({ label, wert, onChange, testid, art }: { label: str
 
   const norm = text.trim().replace(",", ".");
   const pruefung = art && norm !== "" ? pruefeMass(text, art, "Dieses Maß") : null;
-  const ungueltig = (fokus && !istTeilZahl(norm)) || meldung !== null;
-  const hinweis = meldung ?? (pruefung && !pruefung.ok && fokus && istTeilZahl(norm) && norm !== "-" && !norm.endsWith(".") ? pruefung.meldung : null);
+  const fehltPflicht = pflicht !== undefined && wert === undefined && !fokus;
+  const ungueltig = (fokus && !istTeilZahl(norm)) || meldung !== null || fehltPflicht;
+  const hinweis = meldung ?? (fehltPflicht ? pflicht : null) ?? (pruefung && !pruefung.ok && fokus && istTeilZahl(norm) && norm !== "-" && !norm.endsWith(".") ? pruefung.meldung : null);
   const markiert = ungueltig || hinweis !== null;
 
   return (
@@ -110,7 +111,7 @@ export function OptZahlfeld({ label, wert, onChange, testid, art }: { label: str
           const roh = e.target.value;
           setText(roh);
           const n = roh.trim().replace(",", ".");
-          if (n === "") return onChange(undefined);
+          if (n === "") return pflicht ? undefined : onChange(undefined);
           if (n === "-" || n.endsWith(".")) return;
           const zahl = Number(n);
           if (!Number.isFinite(zahl)) return;
@@ -119,7 +120,10 @@ export function OptZahlfeld({ label, wert, onChange, testid, art }: { label: str
         }}
         onBlur={() => {
           setFokus(false);
-          if (norm === "") return onChange(undefined);
+          if (norm === "") {
+            if (pflicht) setMeldung(pflicht);
+            return onChange(undefined);
+          }
           if (art) {
             const p = pruefeMass(text, art, "Dieses Maß");
             if (!p.ok) return setMeldung(p.meldung);

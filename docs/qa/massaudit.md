@@ -235,3 +235,11 @@ Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS
 **Kopplungen (B4-04).** `breite_gleich`/`tiefe_gleich` begrenzen nicht mehr: ein Ergebnis unter `MASS_MIN_MM` ist ein Konflikt (`KopplungsKonflikt` bzw. Fehler in `bedingungenAnwenden`). Der Eckenradius eines gekoppelten Rechtecks wird weiterhin auf `min(radius, b/2, t/2)` begrenzt, weil der Radius geometrisch nicht größer sein kann (kein Mindestmaß, keine stille Maßänderung der Eingabe).
 
 **Bestandsmaße in der Oberfläche (B4-02).** Kegel mit Ø > 0 und < 0,05 mm zeigen einen Hinweis (`istBestandsmass`).
+
+## 11. Sackloch-Prüfverfahren (beta.6)
+
+**Verfahren.** (a) Beim Schnitt: R = Körper ∩ Lochwerkzeug; jede Berandungsfläche von R, die an die Oberfläche des Körpers grenzt (Abstand des inneren Punkts zur Körperhülle ≤ `KONTAKT_TOL_MM` / 2), muss zur Bohrungsöffnung zeigen (cos ≥ 0,25), sonst Durchbruch; Flächen ≤ 1e-9 mm² ignoriert. (b) Nach jedem späteren Schritt: Abstand des entfernten Materials zum Lochwerkzeug ≤ `KONTAKT_TOL_MM` (Kategorie K) ist ein Durchbruch. (c) Achsenprüfung als zusätzliche Schranke für exakt bündige Böden. Alle Toleranzen sind OpenCascade-Toleranzen (1e-7 mm) mit Sicherheitsfaktor, keine Druckgrenzen; die bisherigen Maßregeln gelten unverändert (Boden 0,002 mm, Wand 0,0115 mm bleiben gültig, getestet).
+
+**Grenzen.** Das Verfahren bewertet Geometrie, nicht Druckbarkeit (Boden unter 0,4 mm erzeugt nur den Druckhinweis). Berührung ohne Fläche (Tangente) ist keine Öffnung. Die Flächenklassifikation nutzt einen inneren Punkt je Fläche; Flächen mit gemischter Lage (teils Außenhaut, teils Material) entstehen bei der Schnittbildung nicht. Spätere Operationen, die die Wand nur nahe (aber über 1e-5 mm entfernt) berühren, sind erlaubt. Kantenbearbeitungen (Fase, Rundung) werden nach den Ausschnitten angewandt und nicht als Öffnung gewertet. Die Prüfung gilt nur für Objekte mit `sackloch: true`.
+
+**Pflichtfelder.** Ein markiertes Sackloch ohne gültige Lochtiefe (> 0) oder Z-Position wird nie zur Durchgangsbohrung ergänzt, sondern abgelehnt (`_sack_unvollstaendig`).

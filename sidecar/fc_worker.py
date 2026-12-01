@@ -720,6 +720,116 @@ def _boden_dicke(koerper, achse) -> float:
     return ende
 
 
+DURCHBRUCH_SPAETER = (
+    "Das Sackloch würde das Bauteil durchbrechen. Ein später angelegter Ausschnitt öffnet es. "
+    "Verringere die Bohrtiefe, verschiebe den Ausschnitt oder wähle eine Durchgangsbohrung."
+)
+UNVOLLSTAENDIG_MELDUNG = (
+    "Das Sackloch ist unvollständig: Lochtiefe und Z-Position müssen angegeben sein. "
+    "Ergänze beide Werte oder wähle eine Durchgangsbohrung."
+)
+# Eintrittsrichtung: Eine Öffnung des Körpers im Bohrungsquerschnitt ist nur zulässig, wenn ihre Außennormale
+# im Wesentlichen zur Bohrungsöffnung zeigt (cos > 0,25, also höchstens rund 75° Abweichung von der Bohrachse).
+EINTRITT_COS = 0.25
+_SACK_REGISTER: list = []
+
+
+def _sack_oeffnungen(davor, werkzeug, achse) -> bool:
+    """Bricht das Sackloch `werkzeug` aus dem Körper `davor` an anderer Stelle als an der Öffnung durch?
+
+    Verfahren (dreidimensional, nicht nur entlang der Bohrachse): Das entfernte Volumen R = davor ∩ Werkzeug wird als
+    Körper betrachtet. Seine Berandungsflächen sind entweder Lochwand und Lochboden (liegen im Inneren von `davor`) oder
+    Öffnungen, an denen R an die Oberfläche von `davor` grenzt (Außenfläche, vorhandene Tasche, Bohrung, Hohlraum). Eine
+    Öffnung ist nur an der Eintrittsseite zulässig: ihre Außennormale muss zur Bohrungsöffnung zeigen. Jede andere
+    Öffnung (Boden, Seitenwand, anderer Hohlraum) ist ein Durchbruch. Flächen unter 1e-9 mm² gelten als Rechenrauschen.
+    Die Fläche wird an einem inneren Punkt (Schwerpunkt des größten Dreiecks, auf die Fläche projiziert) klassifiziert;
+    Berührung ohne Fläche ergibt keine Öffnung."""
+    import FreeCAD as App
+    import Part
+
+    boden = App.Vector(*achse[0])
+    aus = App.Vector(*achse[1]) - boden
+    if aus.Length < 1e-9:
+        return False
+    aus.normalize()
+    try:
+        r = davor.common(werkzeug)
+    except Exception:
+        return False
+    if r.isNull() or not r.Faces:
+        return False
+    huelle = Part.Compound(list(davor.Faces))
+    for f in r.Faces:
+        if f.Area <= 1e-9:
+            continue
+        try:
+            punkte, dreiecke = f.tessellate(max(1e-6, 0.01 * f.Area ** 0.5))
+            if not dreiecke:
+                continue
+            kandidaten = sorted(
+                dreiecke,
+                key=lambda t: -(punkte[t[1]] - punkte[t[0]]).cross(punkte[t[2]] - punkte[t[0]]).Length,
+            )[:8]
+            q = None
+            for t in kandidaten:
+                c = (punkte[t[0]] + punkte[t[1]] + punkte[t[2]]) * (1.0 / 3.0)
+                u, v = f.Surface.parameter(c)
+                if f.isPartOfDomain(u, v):
+                    q = f.Surface.value(u, v)
+                    break
+            if q is None:
+                continue
+            if huelle.distToShape(Part.Vertex(q))[0] > KONTAKT_TOL_MM / 2.0:
+                continue  # Lochwand oder Lochboden im Inneren des Materials
+            n = f.normalAt(u, v)
+        except Exception:
+            continue
+        if n.dot(aus) <= EINTRITT_COS:
+            return True
+    return False
+
+
+def _sack_unvollstaendig(form: dict) -> bool:
+    """Ein markiertes Sackloch braucht Lochtiefe (> 0) und Z-Position als Zahlen."""
+    for schluessel in ("h_mm", "z_mm"):
+        wert = form.get(schluessel)
+        if wert in (None, ""):
+            return True
+        try:
+            zahl = float(wert)
+        except (TypeError, ValueError):
+            return True
+        if zahl != zahl or (schluessel == "h_mm" and zahl <= 0):
+            return True
+    return False
+
+
+def _sack_schritt(vorher, nachher) -> None:
+    """Hat ein späterer Schritt (Ausschnitt, Schnittmenge, Seitenloch, Flächenfunktion) Material neben einem bereits
+    gebohrten Sackloch entfernt? Gemessen wird der Abstand des entfernten Materials zum Lochwerkzeug (≤ KONTAKT_TOL_MM:
+    Wand durchbrochen oder verschwunden). Die Reihenfolge der Operationen spielt so keine Rolle."""
+    if not _SACK_REGISTER:
+        return
+    try:
+        entfernt = vorher.cut(nachher)
+    except Exception:
+        return
+    for stueck in (entfernt.Solids if not entfernt.isNull() else []):
+        if float(stueck.Volume) <= 1e-10:
+            continue
+        for eintrag in _SACK_REGISTER:
+            try:
+                abstand = stueck.distToShape(eintrag["werkzeug"])[0]
+            except Exception:
+                continue
+            if abstand <= KONTAKT_TOL_MM:
+                raise FormFehler("%s: %s" % (eintrag["marke"], DURCHBRUCH_SPAETER), eintrag["nr"])
+
+
+def _sack_registrieren(marke: str, nr, werkzeug) -> None:
+    _SACK_REGISTER.append({"marke": marke, "nr": nr, "werkzeug": werkzeug})
+
+
 def _formen_abziehen(shape, liste: list):
     """Zieht die Werkzeuge ab. Jede Form (mehrere Werkzeuge derselben Form zählen zusammen) muss
     tatsächlich Material entfernen, sonst Fehler statt stillschweigendem Überspringen."""
@@ -744,16 +854,21 @@ def _formen_abziehen(shape, liste: list):
             if any(t for _, t in tools):
                 raise FormFehler("%s: Die Gravur berührt die Bauteiloberfläche nicht. Prüfe Position und Tiefe." % marke, nr)
             raise FormFehler("%s: Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe." % marke, nr)
-        if form and form.get("sackloch") and form.get("_sack") and _boden_dicke(shape, form["_sack"]) <= KONTAKT_TOL_MM:
-            raise FormFehler("%s: %s" % (marke, DURCHBRUCH_MELDUNG), nr)
+        _sack_schritt(shape, ergebnis)
+        if form and form.get("sackloch") and form.get("_sack"):
+            if _boden_dicke(shape, form["_sack"]) <= KONTAKT_TOL_MM or _sack_oeffnungen(shape, tools[0][0], form["_sack"]):
+                raise FormFehler("%s: %s" % (marke, DURCHBRUCH_MELDUNG), nr)
+            _sack_registrieren(marke, nr, tools[0][0])
         shape = ergebnis
     return shape
 
 
 def _werkzeuge_mit_sack(form: dict, z0: float, h0: float, schraege: float, hoehe: float, boden: float, hoehe_gesamt: float) -> list:
     """Werkzeuge einer abziehenden Form (gedreht). Bei einem Sackloch wird zusätzlich die gedrehte Achse in `_sack` vermerkt."""
+    if form.get("sackloch") and _sack_unvollstaendig(form):
+        raise FormFehler("%s: %s" % (_form_marke(form), UNVOLLSTAENDIG_MELDUNG), form.get("_nr"))
     liste = [_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt)
-    sack = bool(form.get("sackloch")) and form.get("h_mm") not in (None, "")
+    sack = bool(form.get("sackloch"))
     if sack:
         liste.append(_sack_probe(form, z0, h0))
     werkzeuge = _form_gedreht(liste, form, hoehe, boden, True, _app())
@@ -832,7 +947,9 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             if plus is None:
                 nachlauf_schnitt.append(wk)
             else:
-                plus = plus.common(wk)
+                neu = plus.common(wk)
+                _sack_schritt(plus, neu)
+                plus = neu
         else:
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -892,9 +1009,15 @@ def _seitenloecher_anwenden(plus, seitenloecher: list, chronologisch: bool):
                     "Seitenausschnitt (%s): Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe."
                     % (seitenloch.get("seite") or "Seite")
                 )
-            achse = _seiten_achse(seitenloch, box) if seitenloch.get("sackloch") else None
-            if achse is not None and _boden_dicke(davor, achse) <= KONTAKT_TOL_MM:
-                raise ValueError("Seitenausschnitt (%s): %s" % (seitenloch.get("seite") or "Seite", DURCHBRUCH_MELDUNG))
+            _sack_schritt(davor, plus)
+            if seitenloch.get("sackloch"):
+                seite = seitenloch.get("seite") or "Seite"
+                achse = _seiten_achse(seitenloch, box)
+                if achse is None:
+                    raise ValueError("Seitenausschnitt (%s): %s" % (seite, UNVOLLSTAENDIG_MELDUNG))
+                if _boden_dicke(davor, achse) <= KONTAKT_TOL_MM or _sack_oeffnungen(davor, wk, achse):
+                    raise ValueError("Seitenausschnitt (%s): %s" % (seite, DURCHBRUCH_MELDUNG))
+                _sack_registrieren("Seitenausschnitt (%s)" % seite, None, wk)
         if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
             raise ValueError("Die Flächen-Operation ergibt keinen gültigen Volumenkörper.")
         if not plus.isValid():
@@ -1096,9 +1219,15 @@ def _flaechen_feature_versuch(plus, feature: dict, bezeichnung: str):
         raise ValueError("%s: Die Operation hat eine ungültige Geometrie erzeugt." % bezeichnung)
     if feature.get("operation") != "hinzufuegen" and not _hat_abtrag(plus, neu, werkzeug):
         raise ValueError("%s: Der Ausschnitt trifft den Körper nicht. Lage, Tiefe oder Richtung prüfen." % bezeichnung)
-    achse = _flaechen_achse(feature) if feature.get("sackloch") else None
-    if achse is not None and _boden_dicke(plus, achse) <= KONTAKT_TOL_MM:
-        raise ValueError("%s: %s" % (bezeichnung, DURCHBRUCH_MELDUNG.replace("Das Sackloch", "Der Ausschnitt")))
+    if feature.get("operation") != "hinzufuegen":
+        _sack_schritt(plus, neu)
+        if feature.get("sackloch"):
+            achse = _flaechen_achse(feature)
+            if achse is None:
+                raise ValueError("%s: %s" % (bezeichnung, UNVOLLSTAENDIG_MELDUNG))
+            if _boden_dicke(plus, achse) <= KONTAKT_TOL_MM or _sack_oeffnungen(plus, werkzeug, achse):
+                raise ValueError("%s: %s" % (bezeichnung, DURCHBRUCH_MELDUNG.replace("Das Sackloch", "Der Ausschnitt")))
+            _sack_registrieren(bezeichnung, None, werkzeug)
     if feature.get("operation") == "hinzufuegen" and not _hat_zuwachs(plus, werkzeug):
         raise ValueError("%s: Das Hinzufügen verändert den Körper nicht. Die Kontur liegt vielleicht im vorhandenen Material." % bezeichnung)
     return neu
@@ -1177,6 +1306,7 @@ def _eigen_shape(params: dict):
             )
     from sidecar.eigenteil import form_oberkante
 
+    _SACK_REGISTER.clear()
     for nr, f in enumerate(params["Formen"], 1):
         f["_nr"] = nr
     for f in params["Formen"]:
@@ -1216,6 +1346,8 @@ def _eigen_shape(params: dict):
 
     for gid in gruppen_ids:
         grp = gruppen_map[gid]
+        haupt_sack = list(_SACK_REGISTER)
+        _SACK_REGISTER.clear()
         grp_solid = _formen_zu_solid(grp["formen"], hoehe, boden, hoehe_gesamt, True)
         if grp_solid is None or grp_solid.isNull() or len(grp_solid.Solids) == 0 or grp_solid.Volume <= 1e-6:
             raise ValueError("Der kombinierte Teilkörper enthält kein gültiges Volumen.")
@@ -1225,10 +1357,12 @@ def _eigen_shape(params: dict):
         ]
         if grp_seiten:
             grp_solid = _seitenloecher_anwenden(grp_solid, grp_seiten, True)
+        _SACK_REGISTER[:] = haupt_sack
         bop = grp["op"]
         if bop == "abziehen":
             davor = plus
             plus = davor.cut(grp_solid)
+            _sack_schritt(davor, plus)
             if not _hat_abtrag(davor, plus, grp_solid):
                 erste = grp["formen"][0] if grp["formen"] else {}
                 raise FormFehler(
@@ -1236,7 +1370,9 @@ def _eigen_shape(params: dict):
                     erste.get("_nr"),
                 )
         elif bop == "schnittmenge":
-            plus = plus.common(grp_solid)
+            neu = plus.common(grp_solid)
+            _sack_schritt(plus, neu)
+            plus = neu
         else:
             plus = plus.fuse(grp_solid)
     if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
