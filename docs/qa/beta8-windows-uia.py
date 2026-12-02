@@ -38,9 +38,10 @@ def find(kind, name, contains=False):
                     name in label if contains else label == name
                 ):
                     return control
-        except OSError:
-            # Flüchtiger COM-Fehler der UI-Automation („An event was unable to invoke any of the subscribers“, ctypes.COMError
-            # ist eine OSError-Unterklasse) beim Durchlaufen der Steuerelemente: erneut versuchen statt abbrechen.
+        except Exception:
+            # Flüchtiger COM-Fehler der UI-Automation („An event was unable to invoke any of the subscribers“, _ctypes.COMError)
+            # beim Durchlaufen der Steuerelemente: erneut versuchen statt abbrechen. Ein dauerhafter Fehler endet nach 10 Versuchen
+            # in der RuntimeError unten.
             pass
         time.sleep(0.5)
     raise RuntimeError(f"{kind} unavailable: {name}")
