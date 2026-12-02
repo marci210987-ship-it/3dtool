@@ -1,9 +1,9 @@
 """Exercise the installed app using Windows UI Automation instead of WebView debugging.
 
 Variante für 0.9.4-beta.8 (Kopie von beta5-windows-uia.py). Anforderungsänderung: Die Sackloch-Durchbruchprüfung ist abgeschaltet;
-das zu tiefe Sackloch (Ø 3,317 mm, Tiefe 4,7317 mm in 4 mm Material) wird übernommen und exportiert (früher: abgelehnt). Danach
-folgen der bisherige Ablauf mit gültigem Sackloch (Restboden 0,287 mm), Altprojekt, Maßkopplung und die Beta-7-Fixture mit
-Öffnung von unten im Sacklochboden (früher: Export gesperrt, jetzt: exportierbar).
+neben dem gültigen Sackloch (Restboden 0,287 mm) wird das zu tiefe Sackloch (Ø 3,317 mm, Tiefe 4,7317 mm in 4 mm Material)
+übernommen und exportiert (früher: abgelehnt). Danach folgen Altprojekt, Maßkopplung und die Beta-7-Fixture mit Öffnung von
+unten im Sacklochboden (früher: Export gesperrt, jetzt: exportierbar).
 """
 import json
 import os
@@ -104,17 +104,19 @@ try:
     combo.SetFocus()
     auto.SendKeys("{Home}{Down}{Tab}", waitTime=0.2)
     text("Durchmesser Ø (mm)", "3,317")
+    text("Tiefe (mm)", "3,713")
+    press("Bohrung setzen")
+    # Das zu tiefe Sackloch (4,7317 mm in 4 mm Material) folgt als zweites Loch im selben Ort: Es entfernt den Restboden von
+    # 0,287 mm und wird ohne Durchbruchsperre übernommen (ein zweites Loch ohne Materialabtrag wäre ein Abtragsfehler).
     text("Tiefe (mm)", "4,7317")
     press("Bohrung setzen")
     print("Windows UI Automation: too deep blind hole accepted (no breakthrough check)", flush=True)
-    text("Tiefe (mm)", "3,713")
-    press("Bohrung setzen")
     press("Auswählen")
     press("Speichern")
     project_dir = Path(os.environ["CADSTUDIO_HOME"]) / "projekte"
     saved = wait_file(project_dir)
     formen = json.loads(saved.read_text(encoding="utf-8"))["eigene"][0]["formen"]
-    deep, hole = formen[1], formen[2]
+    hole, deep = formen[1], formen[2]
     assert deep["sackloch"] is True and deep["z_mm"] == 0 and abs(deep["h_mm"] - 5.7317) < 1e-9, deep
     assert hole["sackloch"] is True and hole["z_mm"] == 0.287, hole
     print("Windows UI Automation: deep and valid blind holes added and saved with marker", flush=True)
