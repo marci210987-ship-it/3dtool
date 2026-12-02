@@ -732,7 +732,7 @@ def eigenteil_pruefen(teil: Eigenteil, bauraum_mm=(256.0, 256.0, 256.0)) -> list
             z0 = float(form.get("z_mm") or 0.0)
             hh = form.get("h_mm")
             if z0 < 0:
-                fehler.append("%s: Starthöhe darf nicht negativ sein." % marke)
+                fehler.append("%s: Die lokale Starthöhe (Z) der Form darf nicht negativ sein; zum Verschieben des ganzen Bauteils (auch ins Negative) die Bauteilposition Z verwenden." % marke)
             elif not form.get("loch"):
                 z0, hh = form_hoehen(form, hoehe)
                 if hh < MIN_MASS_MM:

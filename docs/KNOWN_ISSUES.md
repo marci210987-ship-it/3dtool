@@ -16,3 +16,9 @@
    - Das 3MF wird mit 0,08 mm Toleranz tesselliert (`shape.tessellate(0.08)` in `fc_worker.py`). Gekrümmte Details unter etwa 0,2 mm werden dort grob angenähert. STEP, FCStd und STL sind nicht betroffen. Der Exportalgorithmus wurde bewusst nicht geändert.
 7. **Geometrische Mindestgröße 0,05 mm, Druckempfehlung 0,4 mm:**
    - Kleinere Details sind konstruierbar und exportierbar (`MIN_MASS_MM`), Maße unter dem Düsendurchmesser erzeugen nur einen Druckhinweis (`DRUCK_MIN_MM`). Ob solche Details gedruckt werden können, ist nicht geprüft.
+
+8. **Sackloch-Prüfung (0.9.4-beta.7):**
+   - Die Prüfung bewertet den fertigen Körper (Boden, Wandring, Decken, `docs/qa/massaudit.md` Abschnitt 12). Öffnungen unterhalb der Toleranzen (CAD 10 nm, STL-Netz 2 µm) gelten als Berührung.
+   - Bei STL-Teilen dauert die Prüfung im Mittel 1,3 s, höchstens rund 11 s je Sackloch.
+   - Unmarkierte Sacklöcher aus Altprojekten werden nicht geprüft. Die lokale Starthöhe einer Form darf nicht negativ sein (Bauteilposition Z verwenden).
+   - Verbesserungsvorschlag (P3): Im Fehlerzustand eines Pflichtfelds die Vorschau ausdrücklich als „letzte gültige Vorschau“ kennzeichnen.

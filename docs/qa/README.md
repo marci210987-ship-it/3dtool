@@ -303,3 +303,30 @@ Die drei Codex-Tests aus `qa_094_beta5.spec.ts` und die früheren aus `qa_094_be
 | `CAD Studio_0.9.4-beta.6_x64_en-US.msi` | `9c6741e51a57fcc3e1c77754f64d59c46401d2814f9b990d3a8df3576a29f5cc` |
 
 Beide stimmen mit `SHA256SUMS.txt` überein. Geprüft an der still installierten Setup-EXE: Installation, Programmstart (Prozess `cad-studio` und eingebetteter Python-Dienst laufen, `/health` antwortet), die Fehlerreproduktionen und Sackloch-Fälle über Sidecar und FreeCAD der Installation (versetzte Tasche: abgelehnt; leere Tiefe und Z: „Das Sackloch ist unvollständig“; gültiges Sackloch: Volumen exakt, STL/STEP/3MF/FCStd; zu tiefes und seitliches Sackloch: abgelehnt; Sackloch Ø 0,057 mm: exakt in allen vier Formaten), Deinstallation. **Nicht durchgeführt:** Bedienung der installierten Oberfläche per Maus (das UI-Automationspaket des Codex-Skripts `beta5-windows-uia.py` ist nicht installiert und wurde nicht nachgeladen); die Oberflächenabläufe sind durch Playwright gegen denselben Quellstand abgedeckt. Die MSI wurde nicht lokal installiert (keine Administratorrechte), nur die CI-Prüfung. Slicebarkeit und Testdruck ungeprüft.
+
+## Fehlerkorrektur 0.9.4-beta.7 (nach `docs/qa/0.9.4-beta.6-freigabepruefung.md`)
+
+| Befund | Ursache | Behebung | Nachweis |
+|---|---|---|---|
+| B6-01 · P1 Eintrittsbearbeitung blockiert | `_sack_schritt` wertete Abstand null zum Lochwerkzeug als Durchbruch und unterschied Eintritt nicht von einer zweiten Öffnung; Ergebnis hing von der Reihenfolge ab. | Endkörperprüfung (Boden, Wandring, Decken); Senkung und Planschnitt haben keine Decke. | `senkung-nachher/-vorher`, `planschnitt-nachher/-vorher` (Codex-Tests, Python-Tests, Volumen gleich auf 1e-6 mm³) |
+| B6-02 · P1 steile Eintrittsfläche | feste Schwelle cos 0,25 auf die Normale der Eintrittsfläche (Rampe: 0,196). | Keine Winkelgrenze: Die Lage der Material-Seite entscheidet (Punktprobe). | `steiler-keil-sackloch` (Codex-Test, Python-Test), Matrix „Rampe“ |
+| B6-03 · P1 Gegenbohrung von unten | Registrierung und Prüfung bezogen sich nur auf das erste Werkzeug des Formobjekts. | Der fertige Körper enthält alle Werkzeuge; Boden-Sonde findet den offenen Boden. Gilt auch für STEP- und STL-Körper. | `untere-gegenbohrung-durchbruch` (Codex-Test, Python-Test), STL-Import-Tests |
+| B6-04 · P2 Rückgängig nach Tab | Blur eines unveränderten Felds erzeugte einen Historieneintrag mit dem fehlerhaften Stand. | Unveränderte Werte melden nichts. | Codex-Test, `qa_beta6_pflichtfeld.test.tsx` |
+| P2 negatives Z (Form/Teil) | Dokumentierte Regel; Meldung unklar. | Regel bleibt (Bestand), Meldung nennt die Bauteilposition Z. | – |
+| P3 Kennzeichnung „letzte gültige Vorschau“ | Fehlerzustand zeigt alte Geometrie mit Fehlermarke. | Unverändert (Status „nicht möglich“, Feldmarkierung und Blockiermeldung sind vorhanden); als Verbesserungsvorschlag in `docs/KNOWN_ISSUES.md`. | – |
+
+### Testergebnisse 0.9.4-beta.7 (lokal, Windows 11, FreeCAD 1.1.4)
+
+| Lauf | Ergebnis |
+|---|---|
+| TypeScript und Produktionsbuild | sauber |
+| Vitest | 384 von 384 (40 Dateien) |
+| Python mit FreeCAD 1.1.4 | 325 Tests (1 übersprungen) bestanden |
+| Native FreeCADCmd-Tests | 27 bestanden (darunter die Sackloch-Matrix mit 97 Bewertungen ohne Abweichung) |
+| Playwright gesamt | 155 von 155 |
+| QA-Specs mit Ausgabeordner (Praxis, Abschluss, beta2–beta6) | 73 von 73 |
+| Codex-Geometriematrix `beta6-sackloch-matrix.py` | 36 von 36 mit fachlicher Erwartung übereinstimmend |
+| Geometrieskripte `final_geometrie`, `beta4_native`, `beta4_flachenaudit`, `beta3-unabhaengig`, `beta2_native` | ohne Fehler durchgelaufen |
+| Praxisprojekte A–N (17 Exporte, `docs/qa/beta7-praxis-vergleich.py`) | 17 von 17: STEP gültig, ein Solid, STL geschlossen, 3MF-Dreiecke gleich STL, FCStd neu berechenbar; Volumina gleich den Referenzständen (F und H exakt auf ihren dokumentierten Alternativständen, siehe `F-Planvergleich.json`, `H-referenzvergleich.json`) |
+
+Isolierte Testverzeichnisse: eigenes `CADSTUDIO_HOME`/Test-Home je Lauf, Ausgabe nach `%TEMP%`; ein mit Altdateien gefülltes Playwright-Home wird vor dem Lauf geleert. Slicebarkeit und Testdruck ungeprüft.

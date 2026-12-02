@@ -64,11 +64,13 @@ export function Zahlfeld({ label, wert, onChange, testid, art }: { label: string
           if (art) {
             const p = pruefeMass(text, art, "Dieses Maß");
             if (!p.ok) return setMeldung(p.meldung);
-            return onChange(p.wert);
+            // Ein unveränderter Wert erzeugt keine Änderung (und keinen Historieneintrag), z. B. beim Klick auf „Rückgängig“.
+            return p.wert === wert ? undefined : onChange(p.wert);
           }
           const zahl = Number(norm);
-          if (norm !== "" && Number.isFinite(zahl)) onChange(zahl);
-          else setText(String(wert));
+          if (norm !== "" && Number.isFinite(zahl)) {
+            if (zahl !== wert) onChange(zahl);
+          } else setText(String(wert));
         }}
       />
       {hinweis ? <span className="feld-fehler" role="alert">{hinweis}</span> : ungueltig && <span className="feld-fehler">Bitte gültige Zahl eingeben</span>}
@@ -122,16 +124,17 @@ export function OptZahlfeld({ label, wert, onChange, testid, art, pflicht }: { l
           setFokus(false);
           if (norm === "") {
             if (pflicht) setMeldung(pflicht);
-            return onChange(undefined);
+            return wert === undefined ? undefined : onChange(undefined);
           }
           if (art) {
             const p = pruefeMass(text, art, "Dieses Maß");
             if (!p.ok) return setMeldung(p.meldung);
-            return onChange(p.wert);
+            return p.wert === wert ? undefined : onChange(p.wert);
           }
           const zahl = Number(norm);
-          if (Number.isFinite(zahl)) onChange(zahl);
-          else setText(wert === undefined ? "" : String(wert));
+          if (Number.isFinite(zahl)) {
+            if (zahl !== wert) onChange(zahl);
+          } else setText(wert === undefined ? "" : String(wert));
         }}
       />
       {hinweis ? <span className="feld-fehler" role="alert">{hinweis}</span> : ungueltig && <span className="feld-fehler">Bitte gültige Zahl eingeben</span>}

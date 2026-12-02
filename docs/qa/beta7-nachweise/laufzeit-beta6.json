@@ -1,0 +1,72 @@
+[
+ {
+  "fall": "Platte ohne Sackloch",
+  "ok": true,
+  "median_s": 1.24,
+  "zeiten_s": [
+   1.33,
+   1.23,
+   1.24
+  ]
+ },
+ {
+  "fall": "Platte, 1 Sackloch (markiert)",
+  "ok": true,
+  "median_s": 1.29,
+  "zeiten_s": [
+   1.29,
+   1.4,
+   1.29
+  ]
+ },
+ {
+  "fall": "Platte, 1 Sackloch (ohne Marker, Altprojekt)",
+  "ok": true,
+  "median_s": 1.27,
+  "zeiten_s": [
+   1.27,
+   1.27,
+   1.28
+  ]
+ },
+ {
+  "fall": "Platte, 5 Sacklöcher (markiert)",
+  "ok": true,
+  "median_s": 1.61,
+  "zeiten_s": [
+   1.61,
+   1.61,
+   1.61
+  ]
+ },
+ {
+  "fall": "Platte, 15 Sacklöcher (markiert)",
+  "ok": true,
+  "median_s": 3.27,
+  "zeiten_s": [
+   3.27,
+   3.27,
+   3.29
+  ]
+ },
+ {
+  "fall": "Platte, 15 Sacklöcher (ohne Marker)",
+  "ok": true,
+  "median_s": 2.04,
+  "zeiten_s": [
+   2.04,
+   2.04,
+   2.03
+  ]
+ },
+ {
+  "fall": "Platte, Sackloch + Senkung",
+  "ok": false,
+  "median_s": 0.9,
+  "zeiten_s": [
+   0.9,
+   0.9,
+   0.9
+  ]
+ }
+]

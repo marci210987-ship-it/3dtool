@@ -1,0 +1,875 @@
+[
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Normales Sackloch",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0224,
+  "volumen_mm3": 9575.45630739383
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Konzentrische Senkung (vor/nach gleich)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0225,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Versetzte Senkung",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0377,
+  "volumen_mm3": 9559.278328537392
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Planschnitt der Oberseite",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0224,
+  "volumen_mm3": 7782.819415175681
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Lokale flache Bearbeitung am Eintritt",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0244,
+  "volumen_mm3": 9528.819415175678
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Stufe neben dem Loch (offene Tasche, Boden höher als Lochboden)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0396,
+  "volumen_mm3": 8862.819415175682
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Steile Eintrittsfläche (Rampe 64 %)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0254,
+  "volumen_mm3": 23371.725666141745
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Gekrümmte Eintrittsfläche (Zylinder)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.1597,
+  "volumen_mm3": 18066.20780461518
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Gekrümmte Eintrittsfläche (Kugel)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0197,
+  "volumen_mm3": 7219.445443746386
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Dünner Boden 0.05 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0214,
+  "volumen_mm3": 9560.97552875619
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Dünner Boden 0.003 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0208,
+  "volumen_mm3": 9560.74481804569
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Dünner Boden 0.0005 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0213,
+  "volumen_mm3": 9560.73254619939
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Tasche knapp neben der Wand (0,02 mm)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.024,
+  "volumen_mm3": 9431.45630739383
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Innerer Hohlraum mit 0,05 mm Wand",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0319,
+  "volumen_mm3": 9548.45630739383
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Nachbarbohrung tangential",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0468,
+  "volumen_mm3": 9550.912614787656
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Sehr kleines Teil (0,5 × 0,5 × 0,3 mm)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0214,
+  "volumen_mm3": 0.07443451332235383
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Tasche unter dem Loch, versetzt",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.01,
+  "volumen_mm3": 9496.694859620595
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Gegenbohrung von unten, koaxial (B6-03)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0064,
+  "volumen_mm3": 9465.315995949788
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Gegenbohrung von unten, exzentrisch",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0094,
+  "volumen_mm3": 9528.547219029115
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Innerer Hohlraum an der Wand, Hinterschnitt",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0348,
+  "volumen_mm3": 9558.854104950084
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Querbohrung durch die Wand",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0806,
+  "volumen_mm3": 9547.673418527662
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Nachbarloch von unten, überlappt die Wand",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.01,
+  "volumen_mm3": 9560.569384955379
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Mehrere Ausschnitte unter dem Boden (Vereinigung)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0071,
+  "volumen_mm3": 9525.965045915058
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Loch ragt über die Kante (Überhang)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0089,
+  "volumen_mm3": 9578.460511454246
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Tiefe gleich Materialdicke",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0056,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "gedreht+negatives Z",
+  "fall": "Tiefe größer als Materialdicke",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0052,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "gerade",
+  "fall": "Normales Sackloch",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0172,
+  "volumen_mm3": 9575.45630739383
+ },
+ {
+  "variante": "gerade",
+  "fall": "Konzentrische Senkung (vor/nach gleich)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0195,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "gerade",
+  "fall": "Versetzte Senkung",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0321,
+  "volumen_mm3": 9559.278328537393
+ },
+ {
+  "variante": "gerade",
+  "fall": "Planschnitt der Oberseite",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0179,
+  "volumen_mm3": 7782.819415175681
+ },
+ {
+  "variante": "gerade",
+  "fall": "Lokale flache Bearbeitung am Eintritt",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0206,
+  "volumen_mm3": 9528.81941517568
+ },
+ {
+  "variante": "gerade",
+  "fall": "Stufe neben dem Loch (offene Tasche, Boden höher als Lochboden)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0334,
+  "volumen_mm3": 8862.81941517568
+ },
+ {
+  "variante": "gerade",
+  "fall": "Steile Eintrittsfläche (Rampe 64 %)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0233,
+  "volumen_mm3": 23371.72566614175
+ },
+ {
+  "variante": "gerade",
+  "fall": "Gekrümmte Eintrittsfläche (Zylinder)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.1521,
+  "volumen_mm3": 18066.20780461518
+ },
+ {
+  "variante": "gerade",
+  "fall": "Gekrümmte Eintrittsfläche (Kugel)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0167,
+  "volumen_mm3": 7219.445443746386
+ },
+ {
+  "variante": "gerade",
+  "fall": "Dünner Boden 0.05 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.018,
+  "volumen_mm3": 9560.97552875619
+ },
+ {
+  "variante": "gerade",
+  "fall": "Dünner Boden 0.003 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0177,
+  "volumen_mm3": 9560.744818045692
+ },
+ {
+  "variante": "gerade",
+  "fall": "Dünner Boden 0.0005 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0177,
+  "volumen_mm3": 9560.73254619939
+ },
+ {
+  "variante": "gerade",
+  "fall": "Tasche knapp neben der Wand (0,02 mm)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0201,
+  "volumen_mm3": 9431.456307393832
+ },
+ {
+  "variante": "gerade",
+  "fall": "Innerer Hohlraum mit 0,05 mm Wand",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0209,
+  "volumen_mm3": 9548.45630739383
+ },
+ {
+  "variante": "gerade",
+  "fall": "Nachbarbohrung tangential",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0367,
+  "volumen_mm3": 9550.912614787658
+ },
+ {
+  "variante": "gerade",
+  "fall": "Sehr kleines Teil (0,5 × 0,5 × 0,3 mm)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0179,
+  "volumen_mm3": 0.07443451332235385
+ },
+ {
+  "variante": "gerade",
+  "fall": "Großes Teil, Ø 0,057 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0178,
+  "volumen_mm3": 8999999.999855315
+ },
+ {
+  "variante": "gerade",
+  "fall": "Tasche unter dem Loch, versetzt",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0088,
+  "volumen_mm3": 9496.694859620597
+ },
+ {
+  "variante": "gerade",
+  "fall": "Gegenbohrung von unten, koaxial (B6-03)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0054,
+  "volumen_mm3": 9465.315995949788
+ },
+ {
+  "variante": "gerade",
+  "fall": "Gegenbohrung von unten, exzentrisch",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0082,
+  "volumen_mm3": 9528.547219029117
+ },
+ {
+  "variante": "gerade",
+  "fall": "Innerer Hohlraum an der Wand, Hinterschnitt",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0262,
+  "volumen_mm3": 9558.854104950084
+ },
+ {
+  "variante": "gerade",
+  "fall": "Querbohrung durch die Wand",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0925,
+  "volumen_mm3": 9547.673418527662
+ },
+ {
+  "variante": "gerade",
+  "fall": "Nachbarloch von unten, überlappt die Wand",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0086,
+  "volumen_mm3": 9560.56938495538
+ },
+ {
+  "variante": "gerade",
+  "fall": "Mehrere Ausschnitte unter dem Boden (Vereinigung)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0062,
+  "volumen_mm3": 9525.96504591506
+ },
+ {
+  "variante": "gerade",
+  "fall": "Loch ragt über die Kante (Überhang)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0076,
+  "volumen_mm3": 9578.460511454246
+ },
+ {
+  "variante": "gerade",
+  "fall": "Tiefe gleich Materialdicke",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0046,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "gerade",
+  "fall": "Tiefe größer als Materialdicke",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0046,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Normales Sackloch",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0208,
+  "volumen_mm3": 9575.45630739383
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Konzentrische Senkung (vor/nach gleich)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0212,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Versetzte Senkung",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0365,
+  "volumen_mm3": 9559.278328537393
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Planschnitt der Oberseite",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0213,
+  "volumen_mm3": 7782.819415175681
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Lokale flache Bearbeitung am Eintritt",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0235,
+  "volumen_mm3": 9528.81941517568
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Stufe neben dem Loch (offene Tasche, Boden höher als Lochboden)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0397,
+  "volumen_mm3": 8862.81941517568
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Steile Eintrittsfläche (Rampe 64 %)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0232,
+  "volumen_mm3": 23371.725608050074
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Gekrümmte Eintrittsfläche (Zylinder)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.1571,
+  "volumen_mm3": 18066.199758152256
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Gekrümmte Eintrittsfläche (Kugel)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0211,
+  "volumen_mm3": 7219.445443746337
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Dünner Boden 0.05 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0209,
+  "volumen_mm3": 9560.97552875619
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Dünner Boden 0.003 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0208,
+  "volumen_mm3": 9560.744818045692
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Dünner Boden 0.0005 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0204,
+  "volumen_mm3": 9560.73254619939
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Tasche knapp neben der Wand (0,02 mm)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0234,
+  "volumen_mm3": 9431.456307393832
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Innerer Hohlraum mit 0,05 mm Wand",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0252,
+  "volumen_mm3": 9548.45630739383
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Nachbarbohrung tangential",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0414,
+  "volumen_mm3": 9550.912614787658
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Sehr kleines Teil (0,5 × 0,5 × 0,3 mm)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.0206,
+  "volumen_mm3": 0.07443451332235385
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Tasche unter dem Loch, versetzt",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0094,
+  "volumen_mm3": 9496.694859620597
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Gegenbohrung von unten, koaxial (B6-03)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0064,
+  "volumen_mm3": 9465.315995949788
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Gegenbohrung von unten, exzentrisch",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0096,
+  "volumen_mm3": 9528.547219029117
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Innerer Hohlraum an der Wand, Hinterschnitt",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0325,
+  "volumen_mm3": 9558.854104950084
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Querbohrung durch die Wand",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.3309,
+  "volumen_mm3": 9547.67343696773
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Nachbarloch von unten, überlappt die Wand",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.009,
+  "volumen_mm3": 9560.56938495538
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Mehrere Ausschnitte unter dem Boden (Vereinigung)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0069,
+  "volumen_mm3": 9525.96504591506
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Loch ragt über die Kante (Überhang)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0087,
+  "volumen_mm3": 9578.460511454246
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Tiefe gleich Materialdicke",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.005,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "STEP-Import",
+  "fall": "Tiefe größer als Materialdicke",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0051,
+  "volumen_mm3": 9560.730091830128
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Normales Sackloch",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.8447,
+  "volumen_mm3": 9575.458854799324
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Konzentrische Senkung (vor/nach gleich)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 1.0189,
+  "volumen_mm3": 9560.734161546052
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Versetzte Senkung",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 1.5794,
+  "volumen_mm3": 9559.281923454495
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Planschnitt der Oberseite",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.8228,
+  "volumen_mm3": 7782.821198359529
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Lokale flache Bearbeitung am Eintritt",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.7791,
+  "volumen_mm3": 9528.821198359516
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Stufe neben dem Loch (offene Tasche, Boden höher als Lochboden)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.8114,
+  "volumen_mm3": 8862.821198359527
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Steile Eintrittsfläche (Rampe 64 %)",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 11.424,
+  "volumen_mm3": 23371.728430360097
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Dünner Boden 0.05 mm",
+  "erwartet_intakt": true,
+  "pruefung_intakt": true,
+  "orakel_intakt": true,
+  "dauer_s": 0.9966,
+  "volumen_mm3": 9560.979579134573
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Tasche unter dem Loch, versetzt",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0905,
+  "volumen_mm3": 9496.696683739348
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Gegenbohrung von unten, koaxial (B6-03)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0829,
+  "volumen_mm3": 9465.329952508166
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Gegenbohrung von unten, exzentrisch",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.1931,
+  "volumen_mm3": 9528.554331210333
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Innerer Hohlraum an der Wand, Hinterschnitt",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 1.1074,
+  "volumen_mm3": 9558.856254263465
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Querbohrung durch die Wand",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 3.1471,
+  "volumen_mm3": 9547.67723627243
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Nachbarloch von unten, überlappt die Wand",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.2207,
+  "volumen_mm3": 9560.572450137797
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Mehrere Ausschnitte unter dem Boden (Vereinigung)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0532,
+  "volumen_mm3": 9525.966808664212
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Loch ragt über die Kante (Überhang)",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0449,
+  "volumen_mm3": 9578.462339654596
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Tiefe gleich Materialdicke",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0344,
+  "volumen_mm3": 9560.734167678927
+ },
+ {
+  "variante": "STL-Import",
+  "fall": "Tiefe größer als Materialdicke",
+  "erwartet_intakt": false,
+  "pruefung_intakt": false,
+  "orakel_intakt": false,
+  "dauer_s": 0.0339,
+  "volumen_mm3": 9560.734167678927
+ }
+]

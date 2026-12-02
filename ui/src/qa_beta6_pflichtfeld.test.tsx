@@ -38,3 +38,34 @@ describe("B5-02 Pflichtfeld (Lochtiefe/Z eines Sacklochs)", () => {
     expect(onChange2).toHaveBeenCalledWith(undefined);
   });
 });
+
+describe("B6-04 Unveränderter Wert beim Verlassen erzeugt keine Änderung", () => {
+  it("OptZahlfeld und Zahlfeld melden beim bloßen Verlassen nichts (kein Historieneintrag)", async () => {
+    const benutzer = userEvent.setup();
+    const onOpt = vi.fn();
+    const onZahl = vi.fn();
+    const { Zahlfeld } = await import("./felder");
+    render(
+      <>
+        <OptZahlfeld label="Z" testid="zo" wert={2} onChange={onOpt} pflicht="x" />
+        <Zahlfeld label="B" testid="zz" wert={5} onChange={onZahl} />
+      </>,
+    );
+    await benutzer.click(screen.getByTestId("zo"));
+    await benutzer.click(screen.getByTestId("zz"));
+    await benutzer.click(document.body);
+    expect(onOpt).not.toHaveBeenCalled();
+    expect(onZahl).not.toHaveBeenCalled();
+  });
+
+  it("ein geänderter Wert wird beim Verlassen weiter übernommen", async () => {
+    const benutzer = userEvent.setup();
+    const onChange = vi.fn();
+    render(<OptZahlfeld label="Z" testid="zo" wert={2} onChange={onChange} />);
+    const feld = screen.getByTestId("zo");
+    await benutzer.clear(feld);
+    await benutzer.type(feld, "3");
+    await benutzer.tab();
+    expect(onChange).toHaveBeenLastCalledWith(3);
+  });
+});

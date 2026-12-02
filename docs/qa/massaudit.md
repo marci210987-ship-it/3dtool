@@ -236,10 +236,43 @@ Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS
 
 **Bestandsmaße in der Oberfläche (B4-02).** Kegel mit Ø > 0 und < 0,05 mm zeigen einen Hinweis (`istBestandsmass`).
 
-## 11. Sackloch-Prüfverfahren (beta.6)
+## 11. Sackloch-Prüfverfahren (beta.6, durch Abschnitt 12 ersetzt)
 
 **Verfahren.** (a) Beim Schnitt: R = Körper ∩ Lochwerkzeug; jede Berandungsfläche von R, die an die Oberfläche des Körpers grenzt (Abstand des inneren Punkts zur Körperhülle ≤ `KONTAKT_TOL_MM` / 2), muss zur Bohrungsöffnung zeigen (cos ≥ 0,25), sonst Durchbruch; Flächen ≤ 1e-9 mm² ignoriert. (b) Nach jedem späteren Schritt: Abstand des entfernten Materials zum Lochwerkzeug ≤ `KONTAKT_TOL_MM` (Kategorie K) ist ein Durchbruch. (c) Achsenprüfung als zusätzliche Schranke für exakt bündige Böden. Alle Toleranzen sind OpenCascade-Toleranzen (1e-7 mm) mit Sicherheitsfaktor, keine Druckgrenzen; die bisherigen Maßregeln gelten unverändert (Boden 0,002 mm, Wand 0,0115 mm bleiben gültig, getestet).
 
 **Grenzen.** Das Verfahren bewertet Geometrie, nicht Druckbarkeit (Boden unter 0,4 mm erzeugt nur den Druckhinweis). Berührung ohne Fläche (Tangente) ist keine Öffnung. Die Flächenklassifikation nutzt einen inneren Punkt je Fläche; Flächen mit gemischter Lage (teils Außenhaut, teils Material) entstehen bei der Schnittbildung nicht. Spätere Operationen, die die Wand nur nahe (aber über 1e-5 mm entfernt) berühren, sind erlaubt. Kantenbearbeitungen (Fase, Rundung) werden nach den Ausschnitten angewandt und nicht als Öffnung gewertet. Die Prüfung gilt nur für Objekte mit `sackloch: true`.
 
 **Pflichtfelder.** Ein markiertes Sackloch ohne gültige Lochtiefe (> 0) oder Z-Position wird nie zur Durchgangsbohrung ergänzt, sondern abgelehnt (`_sack_unvollstaendig`).
+
+## 12. Sackloch-Prüfung am fertigen Körper (beta.7, ersetzt Abschnitt 11)
+
+**Aufgabe.** Ein mit `sackloch: true` markiertes Werkzeug T (Achse vom Lochboden zur Öffnung) muss im fertigen Körper F ein Sackloch bleiben: Boden und Wand dürfen nicht in einen anderen Hohlraum oder nach außen durchbrochen sein. Bearbeitungen der Eintrittsseite (Senkung, Planschnitt, schräge oder gekrümmte Eintrittsfläche) sind zulässig. Entscheidend ist allein die Geometrie des Endkörpers; Reihenfolge und Entstehungsgeschichte spielen keine Rolle, ebenso wenig, ob Hohlräume in CAD Studio oder einem anderen CAD-System (STEP, STL) entstanden sind.
+
+**Verfahren** (`fc_worker._sack_pruefen`, Endprüfung `_sack_endpruefung` nach allen Operationen, vor einer Gesamtdrehung). Bezeichnungen: aus = Einheitsvektor Boden → Öffnung, Kappe = ebene Bodenfläche von T, delta = Wandstärke, eps = Sondendicke.
+1. **Boden (A).** Die Kappe, um 0,25·eps verschoben und eps dick unter den Boden gezogen, muss in F vollständig Material sein (Fehlvolumen ≤ SACK_REL der Sonde).
+2. **Wandring am Boden (B).** Der Ring der Breite delta um die Kappe, in den ersten eps über dem Boden, muss Material sein. Das verhindert, dass ein Hohlraum oder die Außenseite die Wand schon am Boden öffnet.
+3. **Wand darüber (C).** Der Ring der Breite delta um T bis zum Werkzeugende wird mit F geschnitten. Der verbleibende Leerraum darf keine **Decke** haben: Jede Randfläche des Leerraums, die an F grenzt (Abstand ≤ 0,3·delta zur Hülle von F), wird an einem inneren Punkt klassifiziert. Die Seite des Materials bestimmt eine Punktprobe (`isInside` im Abstand 0,2·delta), nicht die Flächenorientierung. Zeigt die Außennormale des Leerraums zur Öffnung (cos > 1e-4), liegt Material über Leerraum (Tasche, Querbohrung, Hinterschnitt): Durchbruch. Senkungen, Planschnitte, Stufen, schräge und gekrümmte Eintrittsflächen haben nur Flächen, deren Leerraum-Normale von der Öffnung wegzeigt oder senkrecht steht, und gelten als Bearbeitung der Eintrittsseite.
+4. **Nicht prüfbar.** Scheitern eine Boolesche Operation, die Bodenfläche oder die Flächenklassifikation, meldet CAD Studio „Das Sackloch konnte geometrisch nicht zuverlässig geprüft werden (Grund)“ und gibt den Export nicht frei. Eine nicht durchführbare Prüfung gilt nie als bestanden.
+
+**Toleranzen.** CAD-Körper (BREP, STEP): delta = 1e-5 mm (`KONTAKT_TOL_MM`, 10 nm, 100-fache OpenCascade-Toleranz), eps = 2e-5 mm, Fehlvolumen-Schwelle SACK_REL = 2e-3 der Prüffläche (Tangenten und Rechenrauschen zählen als Berührung, ein Streifen der Breite 2·sqrt(2·R·delta), bei R = 2 mm rund 6 µm), Mindestfläche 1e-14 mm². Importierte STL-Netze haben nur Netzgenauigkeit (float32-Koordinaten, Sewing mit 0,1 mm, Sehnenfehler): delta = eps = `SACK_NETZ_MM` = 2e-3 mm, Randflächen unter 4·delta² gelten als Netzrauschen, Boolesche Operationen mit Unschärfe 0,05·delta. Die bisherigen Maßregeln bleiben: Boden 0,0005 mm und Wand 0,0115 mm bleiben gültig, Ø 0,057 mm / 0,0567 mm Tiefe exportiert maßgetreu, Druckhinweise unter 0,4 mm sind nur Hinweise.
+
+**Verworfene Ansätze** (jeweils an konkreten Geometrien geprüft; Referenz: unabhängige QA beta.5/beta.6):
+| Ansatz | Ergebnis an konkreten Geometrien | Grund für die Verwerfung |
+|---|---|---|
+| Linie entlang der Bohrachse (beta.5) | Versetzte Tasche unter dem Lochrand (Platte 61 × 43 × 4, Tasche ab X 31,5) wird akzeptiert, obwohl der Boden offen ist | Prüft nur einen Punkt des Bodens |
+| Entferntes Volumen R = F ∩ T mit Randflächen, feste Normalenschwelle cos 0,25, plus Abstandsprüfung jedes späteren Schritts (beta.6) | Senkung und Planschnitt nach dem Loch abgelehnt (Abstand null zum Werkzeug), Rampe mit cos 0,196 abgelehnt, Gegenbohrung von unten im selben Formobjekt nicht erkannt | Hängt von Reihenfolge und festem Winkel ab; unterscheidet Eintritt nicht von zweiter Öffnung; prüft nur das erste Werkzeug |
+| Pauschale Ablehnung jeder späteren Berührung des Lochwerkzeugs | blockiert jede Senkung und jeden Planschnitt | zu streng, Reihenfolgeabhängigkeit |
+| Void-Komponenten mit Deckel (Eintritt abdecken, Zusammenhang des Leerraums prüfen) | nicht umgesetzt | Ein Planschnitt entfernt die ganze Oberseite; ein Deckel müsste die frühere, unbekannte Oberfläche kennen |
+| Sweep des Leerraums in Öffnungsrichtung („nach oben offen“) | nicht umgesetzt | Boolesche Sweeps beliebiger Leerräume sind unzuverlässig; die Decken-Klassifikation ist äquivalent und billiger |
+| Punktraster mit `isInside` als Entscheidung | nur als unabhängiges Orakel der Tests | Stichproben können schmale Öffnungen verfehlen; zu langsam |
+
+**Grenzen.**
+- Öffnungen, die kleiner sind als die Schwellen (Tangenten, Streifen unter SACK_REL der Prüffläche, bei Netzen unter 4·delta²), gelten als Berührung. Eine Wand dünner als delta (10 nm, bei Netzen 2 µm) ist nicht von einer Öffnung unterscheidbar.
+- Das Verfahren bewertet Geometrie, nicht Druckbarkeit.
+- Ein Sackloch, das seitlich in eine nach oben offene Tasche mündet, deren Boden höher liegt als der Lochboden, gilt als Bearbeitung der Eintrittsseite (Ergebnis wie Stufe/Senkung). Reicht der Hohlraum bis auf Bodenhöhe, ist es ein Durchbruch.
+- Ein Loch, das über die Kante des Bauteils ragt, ist ein Durchbruch (Boden unvollständig).
+- Hohlräume, die nur über Netzrauschen entstehen (importierte STL mit unsauberer Fläche), können bei Netzkörpern zu „nicht prüfbar“ oder zu einer falschen Meldung führen. Bei STL-Teilen dauert die Prüfung im Mittel 1,3 s, höchstens 11 s je Sackloch.
+- Unmarkierte Sacklöcher (Altprojekte, Programmierschnittstelle) werden nicht geprüft und nicht verändert.
+- Ein Sackloch ohne Lochtiefe oder Z-Position ist nie eine Durchgangsbohrung, sondern eine Ablehnung (`_sack_unvollstaendig`).
+
+**Testmatrix** (`tests/test_sackloch_matrix_native.py`, nativ in FreeCADCmd): 27 Fälle (17 gültig, 10 ungültig), je gerade, gedreht und ins negative Z verschoben, als STEP neu eingelesen und als STL-Netz (97 Bewertungen). Sollwert aus der Konstruktion, zusätzlich ein unabhängiges Punktraster-Orakel (Bodenraster und Spaltenfolge Material → Leerraum an der Lochwand mit `isInside`, ohne Boolesche Operationen). Konstruktion, Orakel und Prüfung stimmen in allen 97 Bewertungen überein. Dazu: Codex-Geometriematrix 36 von 36, die elf neuen UI-Sollwerttests von Codex, Projekttests mit den Codex-Fixtures, beiden Reihenfolgen von Senkung und Planschnitt (Volumen gleich auf 1e-6 mm³) und STL-Import durch den Worker (`tests/test_qa_sackloch_beta7.py`). Laufzeit des Gesamtexports: 15 Sacklöcher 2,55 s (beta.6: 3,27 s), ein Loch 1,30 s ohne messbaren Aufschlag (`docs/qa/beta7-nachweise/laufzeit-beta7.json`).
