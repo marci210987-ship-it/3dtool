@@ -31,12 +31,17 @@ window.SetFocus()
 
 def find(kind, name, contains=False):
     for _ in range(10):
-        for control, _ in auto.WalkControl(window, maxDepth=40):
-            label = control.Name.strip()
-            if (kind is None or control.ControlTypeName == kind) and (
-                name in label if contains else label == name
-            ):
-                return control
+        try:
+            for control, _ in auto.WalkControl(window, maxDepth=40):
+                label = control.Name.strip()
+                if (kind is None or control.ControlTypeName == kind) and (
+                    name in label if contains else label == name
+                ):
+                    return control
+        except OSError:
+            # Flüchtiger COM-Fehler der UI-Automation („An event was unable to invoke any of the subscribers“, ctypes.COMError
+            # ist eine OSError-Unterklasse) beim Durchlaufen der Steuerelemente: erneut versuchen statt abbrechen.
+            pass
         time.sleep(0.5)
     raise RuntimeError(f"{kind} unavailable: {name}")
 
