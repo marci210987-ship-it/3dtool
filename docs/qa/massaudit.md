@@ -244,7 +244,7 @@ Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS
 
 **Pflichtfelder.** Ein markiertes Sackloch ohne gültige Lochtiefe (> 0) oder Z-Position wird nie zur Durchgangsbohrung ergänzt, sondern abgelehnt (`_sack_unvollstaendig`).
 
-## 12. Sackloch-Prüfung am fertigen Körper (beta.7, ersetzt Abschnitt 11)
+## 12. Sackloch-Prüfung am fertigen Körper (beta.7; seit beta.8 abgeschaltet, Code erhalten, siehe Abschnitt 13)
 
 **Aufgabe.** Ein mit `sackloch: true` markiertes Werkzeug T (Achse vom Lochboden zur Öffnung) muss im fertigen Körper F ein Sackloch bleiben: Boden und Wand dürfen nicht in einen anderen Hohlraum oder nach außen durchbrochen sein. Bearbeitungen der Eintrittsseite (Senkung, Planschnitt, schräge oder gekrümmte Eintrittsfläche) sind zulässig. Entscheidend ist allein die Geometrie des Endkörpers; Reihenfolge und Entstehungsgeschichte spielen keine Rolle, ebenso wenig, ob Hohlräume in CAD Studio oder einem anderen CAD-System (STEP, STL) entstanden sind.
 
@@ -276,3 +276,13 @@ Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS
 - Ein Sackloch ohne Lochtiefe oder Z-Position ist nie eine Durchgangsbohrung, sondern eine Ablehnung (`_sack_unvollstaendig`).
 
 **Testmatrix** (`tests/test_sackloch_matrix_native.py`, nativ in FreeCADCmd): 27 Fälle (17 gültig, 10 ungültig), je gerade, gedreht und ins negative Z verschoben, als STEP neu eingelesen und als STL-Netz (97 Bewertungen). Sollwert aus der Konstruktion, zusätzlich ein unabhängiges Punktraster-Orakel (Bodenraster und Spaltenfolge Material → Leerraum an der Lochwand mit `isInside`, ohne Boolesche Operationen). Konstruktion, Orakel und Prüfung stimmen in allen 97 Bewertungen überein. Dazu: Codex-Geometriematrix 36 von 36, die elf neuen UI-Sollwerttests von Codex, Projekttests mit den Codex-Fixtures, beiden Reihenfolgen von Senkung und Planschnitt (Volumen gleich auf 1e-6 mm³) und STL-Import durch den Worker (`tests/test_qa_sackloch_beta7.py`). Laufzeit des Gesamtexports: 15 Sacklöcher 2,55 s (beta.6: 3,27 s), ein Loch 1,30 s ohne messbaren Aufschlag (`docs/qa/beta7-nachweise/laufzeit-beta7.json`).
+
+## 13. Anforderungsänderung 0.9.4-beta.8: Sackloch-Endkörperprüfung abgeschaltet
+
+**Entscheidung des Nutzers.** Die automatische Sacklochprüfung des fertigen Körpers (Abschnitte 10 bis 12) wird vorerst nicht benötigt. Der Anwender entscheidet selbst, ob sich Bohrungen und Ausschnitte überschneiden; nachträgliche Durchbrüche sind zulässige Bearbeitungen. Abschnitt 12 beschreibt das Verfahren weiterhin als **erhaltenen, abgeschalteten Code** für eine optionale spätere Verwendung (Boden, Wandring, Decken; Toleranzen 10 nm für CAD-Körper, 2 µm für Netze). Die Grenzen des Verfahrens (Fehlvolumen-Schwelle von 0,2 % der Prüffläche, die den Befund B7-01 verursachte, Netzrauschen, „nicht prüfbar“) sind damit gegenstandslos, solange es abgeschaltet ist.
+
+**Schalter.** Backend: `SACK_ENDPRUEFUNG_AKTIV` (Standard aus; einschaltbar mit der Umgebungsvariablen `CADSTUDIO_SACK_ENDPRUEFUNG=1`, die der FreeCAD-Worker erbt). Oberfläche: `SACKLOCH_VORABPRUEFUNG` in `lochkreis_panel.tsx` (Standard `false`).
+
+**Was weiter gilt.** Maße (Mindestgrenze 0,05 mm, keine stille Rundung oder Größenänderung, Ø 0,057 mm / 0,0567 mm Tiefe exakt in STL, STEP, 3MF, FCStd), Pflichtfelder (kein markiertes Sackloch ohne Lochtiefe und Z-Position, nie Fallback auf Durchgangsbohrung), Bestandsprojekte, Abtragsprüfung („Ausschnitt berührt den Körper nicht“) und die allgemeine Exportvalidierung (gültiger einzelner Solid, geschlossenes Netz, FCStd in zweitem Lauf gültig, Volumenvergleich). Ein zu tiefes Sackloch ergibt bei Z-Position 0 eine Durchgangsbohrung; die Maße des Werkzeugs bleiben unverändert (Tiefe 4,7317 mm → `z_mm` 0, `h_mm` 5,7317 mm). Das Verhalten ist dokumentiert, nicht gewarnt.
+
+**Testabsicherung.** Statt der Ablehnung prüfen die angepassten Tests Maßtreue und gültige Geometrie: exakt gerechnete Sollvolumen (unabhängig mit `Part`-Booleschen Operationen in `tests/test_sackloch_native.py`), Schranken aus den Werkzeugvolumina bei Überschneidungen, ein gültiger einzelner Solid.

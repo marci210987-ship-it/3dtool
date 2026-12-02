@@ -575,9 +575,12 @@ class KopplungKonfliktB5(unittest.TestCase):
 
 
 class SacklochDurchbruchB5(unittest.TestCase):
-    """B4-01: Ein markiertes Sackloch (`sackloch: True`) muss einen Lochboden behalten; sonst Fehler, keine stille Änderung."""
+    """Sacklöcher mit Marker (`sackloch: True`) bei zu großer Tiefe.
 
-    MELDUNG = "Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung."
+    Bis 0.9.4-beta.7 lehnte die Endkörperprüfung einen Durchbruch ab (B4-01 bis B7-01). Anforderungsänderung 0.9.4-beta.8: Der
+    Anwender entscheidet selbst, ob eine Bohrung durchgeht. Die Tests prüfen jetzt Maßtreue und gültige Exportgeometrie des
+    Ergebnisses (Volumen gleich dem unabhängig gerechneten Sollvolumen), nicht mehr die Ablehnung.
+    """
 
     def _sack(self, tiefe, h=4.0, **kw):
         z = max(0.0, h - tiefe)
@@ -585,12 +588,13 @@ class SacklochDurchbruchB5(unittest.TestCase):
         loch.update(kw)
         return _export(teil([platte(b=61, t=43, h=h), loch], hoehe=h))
 
-    def test_zu_tief_wird_abgelehnt(self):
+    def test_zu_tiefes_sackloch_wird_zur_durchgangsbohrung_ohne_sperre(self):
+        import math
+
         for tiefe in (4.0, 4.0 + 1e-3, 4.7317):
             res = self._sack(tiefe)
-            self.assertFalse(res["ok"], "Tiefe %s" % tiefe)
-            self.assertIn(self.MELDUNG, _text(res))
-            self.assertIn("Form 2", _text(res))
+            self.assertTrue(res["ok"], "Tiefe %s: %s" % (tiefe, _text(res)))
+            self.assertAlmostEqual(res["_volumen"], 61 * 43 * 4 - math.pi * 1.6585 ** 2 * 4.0, delta=1e-6)
 
     def test_knapp_darunter_geht(self):
         import math
@@ -601,30 +605,39 @@ class SacklochDurchbruchB5(unittest.TestCase):
             self.assertTrue(res["ok"], "Boden %s: %s" % (rest, _text(res)))
             self.assertAlmostEqual(res["_volumen"], 61 * 43 * 4 - math.pi * 1.6585 ** 2 * tiefe, delta=1e-6)
 
-    def test_ohne_marker_bleibt_bestand(self):
-        res = self._sack(4.7317, sackloch=False)
-        self.assertTrue(res["ok"], _text(res))
+    def test_ohne_marker_gleiches_ergebnis(self):
+        mit = self._sack(4.7317)
+        ohne = self._sack(4.7317, sackloch=False)
+        self.assertTrue(ohne["ok"], _text(ohne))
+        self.assertAlmostEqual(ohne["_volumen"], mit["_volumen"], delta=1e-9)
 
-    def test_seitenloch_durchbruch_nur_mit_marker(self):
+    def test_seitenloch_durch_die_ganze_wand_mit_und_ohne_marker(self):
+        import math
+
         def seite(tiefe, marker):
             sl = {"seite": "hinten", "art": "rund", "pos_mm": 30, "z_mm": 2, "d_mm": 2, "tiefe_mm": tiefe}
             if marker:
                 sl["sackloch"] = True
             return _export(teil([platte(b=61, t=43, h=4)], hoehe=4, seitenloecher=[sl]))
 
-        res = seite(43.0, True)
-        self.assertFalse(res["ok"])
-        self.assertIn(self.MELDUNG, _text(res))
-        self.assertTrue(seite(42.0, True)["ok"])
-        self.assertTrue(seite(43.0, False)["ok"], "Altprojekt ohne Marker bleibt unverändert exportierbar")
+        for marker in (True, False):
+            for tiefe in (42.0, 43.0):
+                res = seite(tiefe, marker)
+                self.assertTrue(res["ok"], "Tiefe %s, Marker %s: %s" % (tiefe, marker, _text(res)))
+                self.assertAlmostEqual(res["_volumen"], 61 * 43 * 4 - math.pi * 1.0 ** 2 * tiefe, delta=1e-4)
 
-    def test_vorhandener_ausschnitt_zaehlt(self):
-        # Unter dem Loch liegt eine Tasche: nur der Rest zählt als Boden.
+    def test_sackloch_ueber_vorhandener_tasche_ist_zulaessig(self):
+        import math
+
         tasche = {"typ": "rechteck", "x": 28, "y": 18, "b": 5, "t": 5, "z_mm": 0, "h_mm": 3.0, "loch": True}
         loch = {"typ": "kreis", "x": 30, "y": 20, "r": 1.0, "z_mm": 1.5, "h_mm": 3.0, "loch": True, "sackloch": True}
         res = _export(teil([platte(b=61, t=43, h=4), tasche, loch], hoehe=4))
-        self.assertFalse(res["ok"])
-        self.assertIn(self.MELDUNG, _text(res))
+        self.assertTrue(res["ok"], _text(res))
+        # Loch (Ø 2, von z = 1,5 bis 4) liegt im Bereich der Tasche (z 0 bis 3): Überschneidung wird einmal entfernt
+        tasche_vol = 5 * 5 * 3.0
+        loch_vol = math.pi * 1.0 ** 2 * 2.5
+        ueberlappung = math.pi * 1.0 ** 2 * 1.5  # z 1,5 bis 3 innerhalb der Tasche
+        self.assertAlmostEqual(res["_volumen"], 61 * 43 * 4 - tasche_vol - loch_vol + ueberlappung, delta=1e-4)
 
 
 if __name__ == "__main__":

@@ -344,3 +344,31 @@ Tatsächlich durchgeführte Prüfungen:
 - **Windows-UI-Automation auf dem GitHub-Runner** (Workflow `.github/workflows/qa-beta7-installers-ui.yml`, Lauf 46857863643, grün, Kopie des Codex-Workflows für die offiziellen beta.7-Binärdateien, `docs/qa/beta5-windows-uia.py`): EXE und MSI installiert, gestartet, mit der echten Oberfläche bedient und deinstalliert. Die Schritte: zu tiefes Sackloch abgelehnt, gültiges Sackloch gesetzt und mit Marker gespeichert, gespeichertes Sackloch geöffnet und exportiert (STL, STEP, 3MF, FCStd), Altprojekt (Kegelstumpf) geöffnet, dupliziert und mit Hinweis gespeichert, gespeicherte Maßkopplung diagnostiziert, repariert und exportiert; dazu Healthcheck und FreeCAD-Anbindung.
 - **Lokal, still installierte Setup-EXE:** Installation, Programmstart (`cad-studio.exe` und eingebetteter Dienst, `/health` antwortet), Deinstallation. Über Sidecar und FreeCAD der Installation: die fünf Codex-Fixtures (Senkung/Planschnitt in beiden Reihenfolgen, steiler Keil) exportieren in STL, STEP, 3MF und FCStd mit den Referenzvolumina (3530,1310 / 2962,3009 / 2774,8673 mm³), die Gegenbohrung von unten wird abgelehnt; gültiges Sackloch exakt (10 474,7173 mm³), versetzte Tasche, zu tiefes und seitliches Sackloch abgelehnt, leere Tiefe und Z als „unvollständig“ abgelehnt, Sackloch Ø 0,057 mm / 0,0567 mm Tiefe exakt in allen vier Formaten.
 - **Nicht durchgeführt:** Lokale MSI-Installation (keine Administratorrechte; die MSI wurde nur auf dem Runner installiert), manuelle Mausbedienung der lokal installierten Oberfläche (stattdessen UI-Automation auf dem Runner), Slicebarkeit und Testdruck.
+
+## Anforderungsänderung 0.9.4-beta.8 (Sackloch-Endkörperprüfung abgeschaltet)
+
+Bewusste Anforderungsänderung auf Anweisung des Nutzers (Beschreibung und Begründung: `CHANGELOG.md`, `docs/qa/massaudit.md` Abschnitt 13). Der Anwender entscheidet selbst, ob sich Bohrungen und Ausschnitte überschneiden; Durchbrüche verhindern den Export nicht. Der Prüfcode bleibt erhalten (optional mit `CADSTUDIO_SACK_ENDPRUEFUNG=1`).
+
+| Bereich | Bis beta.7 | Ab beta.8 |
+|---|---|---|
+| Tiefe über der Materialdicke, Tasche unter dem Loch, Gegenbohrung von unten, Querbohrung, Überhang | Export gesperrt („Das Sackloch würde das Bauteil durchbrechen“) | Export gelingt; Maße unverändert, Geometrie gültig, Volumen gleich dem Sollvolumen |
+| Bohrungs-Panel bei zu tiefem Sackloch | Form wird nicht angelegt, Meldung am Tiefenfeld | Form wird mit Marker, `z_mm` 0 und exakter Tiefe angelegt |
+| Sackloch ohne Lochtiefe/Z-Position | abgelehnt („unvollständig“) | unverändert abgelehnt |
+| Maße, Pflichtfelder, Kopplungen, Bestandsprojekte, Abtragsprüfung, Exportvalidierung | aktiv | unverändert aktiv |
+
+**Angepasste Tests** (nur Erwartungen, die durch die Änderung entfallen; je Test mit Kommentar im Quelltext): `tests/test_qa_regression.py::SacklochDurchbruchB5`, `tests/test_qa_sackloch_geometrie.py::SacklochGeometrie`, `tests/test_qa_sackloch_beta7.py` (Gegenbohrung, Reihenfolge, Importierter Körper, Boden-Durchbruch-Fixture), `tests/test_sackloch_native.py` (frühere Ablehnungsfälle mit unabhängig mit `Part` gerechnetem Sollvolumen), `tests/e2e/qa_094_beta4.spec.ts` (B4 „tiefer als Wand“), `qa_094_beta5.spec.ts` (B5-01), `qa_094_beta6.spec.ts` (Gegensenkung von unten), `qa_094_beta7.spec.ts` (B7-01), `docs/qa/beta8-windows-uia.py` (Kopie des Codex-Skripts mit zu tiefem Sackloch als gültigem Fall). Neue Tests: `OptionaleEndpruefung` (Standard aus; mit Umgebungsvariable wieder aktiv; unvollständiges Sackloch bleibt abgelehnt), `BohrungPanel` übernimmt ein zu tiefes Sackloch. Nicht verändert wurden die Tests der Maße, Pflichtfelder (B5-02, B6-04), Kopplungen, Bestandsprojekte und Exportvalidierung sowie die Tests des erhaltenen Prüfcodes (`tests/test_sackloch_matrix_native.py`, `ui/src/qa_beta5_sackloch.test.ts`).
+
+### Testergebnisse 0.9.4-beta.8 (lokal, Windows 11, FreeCAD 1.1.4)
+
+| Lauf | Ergebnis |
+|---|---|
+| TypeScript und Produktionsbuild | sauber |
+| Vitest | 385 von 385 (40 Dateien) |
+| Python mit FreeCAD 1.1.4 | 328 Tests (1 übersprungen) bestanden |
+| Native FreeCADCmd-Tests | 27 bestanden (darunter die Matrix des erhaltenen Prüfcodes mit 97 Bewertungen) |
+| Playwright gesamt | 159 Tests; beim Volllauf scheiterte einmal `drehen.spec.ts` „Geneigtes Bauteil aufsetzen“ (Zeitüberschreitung beim Messklick auf das Canvas unter Parallellast, kein Bezug zur Änderung); isoliert 8 von 8 und in der Wiederholung 11 von 12 bestanden |
+| QA-Specs mit Ausgabeordner (Praxis, Abschluss, beta2–beta7) | 77 von 77 |
+| Geometrieskripte `final_geometrie`, `beta4_native`, `beta4_flachenaudit`, `beta3-unabhaengig`, `beta2_native` | ohne Fehler durchgelaufen |
+| Praxisprojekte A–N (17 Exporte, `docs/qa/beta7-praxis-vergleich.py`, `docs/qa/beta8-nachweise/praxis-vergleich.json`) | 17 von 17: STEP gültig und ein Solid, STL geschlossen, 3MF-Dreiecke gleich STL, FCStd neu berechenbar, Volumina gleich den Referenzständen |
+
+Slicebarkeit und Testdruck ungeprüft.

@@ -1,0 +1,158 @@
+"""Exercise the installed app using Windows UI Automation instead of WebView debugging.
+
+Variante für 0.9.4-beta.8 (Kopie von beta5-windows-uia.py). Anforderungsänderung: Die Sackloch-Durchbruchprüfung ist abgeschaltet;
+das zu tiefe Sackloch (Ø 3,317 mm, Tiefe 4,7317 mm in 4 mm Material) wird übernommen und exportiert (früher: abgelehnt). Danach
+folgen der bisherige Ablauf mit gültigem Sackloch (Restboden 0,287 mm), Altprojekt, Maßkopplung und die Beta-7-Fixture mit
+Öffnung von unten im Sacklochboden (früher: Export gesperrt, jetzt: exportierbar).
+"""
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+import uiautomation as auto
+
+auto.SetGlobalSearchTimeout(4)
+pid = int(sys.argv[1])
+root = auto.GetRootControl()
+window = next((w for w in root.GetChildren() if w.ProcessId == pid), None)
+for _ in range(25):
+    if window:
+        break
+    time.sleep(1)
+    window = next((w for w in root.GetChildren() if w.ProcessId == pid), None)
+if not window:
+    raise RuntimeError(f"No Windows desktop window for installed process {pid}")
+
+window.SetActive()
+window.SetFocus()
+
+
+def find(kind, name, contains=False):
+    for _ in range(10):
+        for control, _ in auto.WalkControl(window, maxDepth=40):
+            label = control.Name.strip()
+            if (kind is None or control.ControlTypeName == kind) and (
+                name in label if contains else label == name
+            ):
+                return control
+        time.sleep(0.5)
+    raise RuntimeError(f"{kind} unavailable: {name}")
+
+
+def press(name):
+    find("ButtonControl", name).GetInvokePattern().Invoke()
+
+
+def action(name, kind=None):
+    control = find(kind, name)
+    try:
+        control.GetInvokePattern().Invoke()
+    except Exception:
+        control.Click()
+
+
+def wait_file(folder):
+    for _ in range(20):
+        files = sorted(folder.glob("*.cadstudio.json"), key=lambda f: f.stat().st_mtime)
+        if files:
+            return files[-1]
+        time.sleep(0.5)
+    raise RuntimeError(f"No project saved in {folder}")
+
+
+def open_project(file):
+    press("← Startseite")
+    find("TextControl", "Projekt öffnen").Click()
+    for _ in range(10):
+        if any(c.Name in {"Open", "Öffnen"} for c in root.GetChildren()):
+            break
+        time.sleep(0.5)
+    auto.SendKeys(str(file.resolve()) + "{Enter}", waitTime=0.3)
+    time.sleep(1.0)
+
+
+def export_project():
+    press("Exportieren")
+    press("Export berechnen & prüfen")
+    for artifact in ("STL", "STEP", "3MF", "FCStd"):
+        for _ in range(18):
+            try:
+                find("HyperlinkControl", artifact)
+                break
+            except RuntimeError:
+                continue
+        else:
+            raise RuntimeError(f"Export link missing: {artifact}")
+
+
+def text(name, value):
+    field = find("EditControl", name)
+    field.SetFocus()
+    auto.SendKeys("{Ctrl}a" + value + "{Tab}", waitTime=0.15)
+
+
+try:
+    press("Neues Bauteil")
+    text("B", "61")
+    text("T", "43")
+    text("H", "4")
+    press("+ Hinzufügen")
+    press("Bohrung")
+    combo = find("ComboBoxControl", "Bohrungsart")
+    combo.SetFocus()
+    auto.SendKeys("{Home}{Down}{Tab}", waitTime=0.2)
+    text("Durchmesser Ø (mm)", "3,317")
+    text("Tiefe (mm)", "4,7317")
+    press("Bohrung setzen")
+    print("Windows UI Automation: too deep blind hole accepted (no breakthrough check)", flush=True)
+    text("Tiefe (mm)", "3,713")
+    press("Bohrung setzen")
+    press("Auswählen")
+    press("Speichern")
+    project_dir = Path(os.environ["CADSTUDIO_HOME"]) / "projekte"
+    saved = wait_file(project_dir)
+    formen = json.loads(saved.read_text(encoding="utf-8"))["eigene"][0]["formen"]
+    deep, hole = formen[1], formen[2]
+    assert deep["sackloch"] is True and deep["z_mm"] == 0 and abs(deep["h_mm"] - 5.7317) < 1e-9, deep
+    assert hole["sackloch"] is True and hole["z_mm"] == 0.287, hole
+    print("Windows UI Automation: deep and valid blind holes added and saved with marker", flush=True)
+    open_project(saved)
+    export_project()
+    print("Windows UI Automation: saved blind hole opened and exported", flush=True)
+
+    press("← Zurück zur Workbench")
+    open_project(Path("docs/qa/beta3-fixtures/Kegelstumpf-Alt.cadstudio.json"))
+    action("E1 · Kegelstumpf", "ButtonControl")
+    press("Duplizieren")
+    find("TextControl", "Bestandsmaß", contains=True)
+    press("Speichern")
+    legacy = json.loads(wait_file(project_dir).read_text(encoding="utf-8"))
+    assert [t["formen"][0]["r2"] for t in legacy["eigene"]] == [0.0125, 0.0125]
+    print("Windows UI Automation: legacy project opened, duplicated and saved with notice", flush=True)
+
+    open_project(Path("docs/qa/beta4-nachweise/T-breitenkopplung.cadstudio.json"))
+    find("TextControl", "Die Kopplung ergibt für die Breite 0,049 mm", contains=True)
+    action("E1 · Eigenes Teil 1", "ButtonControl")
+    summary = find("ButtonControl", "Erweiterte Bauteil-Einstellungen")
+    summary.SetFocus()
+    auto.SendKeys("{Enter}", waitTime=0.25)
+    press("Bearbeiten")
+    text("Versatz Breite (mm, z. B. -4)", "-5")
+    press("Bedingung übernehmen")
+    press("Speichern")
+    corrected = json.loads(wait_file(project_dir).read_text(encoding="utf-8"))
+    assert corrected["eigene"][0]["formen"][1]["b"] == 3.12731
+    export_project()
+    print("Windows UI Automation: saved constraint diagnosed, repaired, and exported", flush=True)
+
+    press("← Zurück zur Workbench")
+    open_project(Path("docs/qa/beta7-unabhaengig/sackloch-boden-durchbruch.cadstudio.json"))
+    export_project()
+    print("Windows UI Automation: floor-opening fixture exported (intentional overlap allowed)", flush=True)
+except Exception:
+    for control, depth in auto.WalkControl(window, maxDepth=40):
+        if control.Name and depth < 40:
+            print(f"{depth}: {control.ControlTypeName}: {control.Name}")
+    raise

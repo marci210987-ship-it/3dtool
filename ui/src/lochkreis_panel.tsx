@@ -3,6 +3,11 @@ import { formatMm, MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung"
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
 import { aussenBox, bodenDickeUnterLoch, bereinigen, bereinigenFein, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
 
+/**
+ * Anforderungsänderung 0.9.4-beta.8: Die Vorabprüfung der Materialtiefe ist abgeschaltet. Der Anwender entscheidet selbst, ob eine
+ * Bohrung durchgeht. Der Code (`bodenDickeUnterLoch`) bleibt für eine optionale spätere Verwendung erhalten.
+ */
+export const SACKLOCH_VORABPRUEFUNG = false;
 const SACKLOCH_DURCHBRUCH = "Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.";
 
 function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: number; name: string; form?: Form } {
@@ -411,7 +416,7 @@ export function BohrungPanel({
     if (bohrArt === "sackloch") {
       const t = tiefeW;
       // Vorabprüfung (B4-01): Unter dem Lochboden muss Material bleiben. Keine automatische Kürzung; verbindlich prüft das Backend.
-      const boden = bodenDickeUnterLoch(teil, x, y, bereinigenFein(teil.hoehe_mm - t));
+      const boden = SACKLOCH_VORABPRUEFUNG ? bodenDickeUnterLoch(teil, x, y, bereinigenFein(teil.hoehe_mm - t)) : null;
       if (boden !== null && boden <= 1e-9) {
         setBohrFehler({ tiefe: SACKLOCH_DURCHBRUCH });
         return;

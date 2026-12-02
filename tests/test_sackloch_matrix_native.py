@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Beta 7: Geometrische Testmatrix der Sackloch-Prüfung (läuft nativ in FreeCADCmd, Gruppe NATIVE_MODULES).
+"""Geometrische Testmatrix der Sackloch-Prüfung (Prüfcode seit 0.9.4-beta.8 abgeschaltet, aber erhalten und hier weiter getestet) (läuft nativ in FreeCADCmd, Gruppe NATIVE_MODULES).
 
 Jeder Fall wird auf drei Wegen bewertet:
   1. erwartet: aus der Konstruktion des Falls (z. B. „Tasche unter dem Lochboden“ = Durchbruch),

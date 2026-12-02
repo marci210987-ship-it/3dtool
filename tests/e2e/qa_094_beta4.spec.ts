@@ -260,7 +260,9 @@ test("B4 Sackloch-Export · Originalmaß und zusätzlicher eigener Wert", async 
   }
 });
 
-test("B4 Sackloch tiefer als Wand darf nicht stillschweigend durchbrechen", async ({ page }) => {
+// Anforderungsänderung 0.9.4-beta.8: Die Sackloch-Durchbruchprüfung ist abgeschaltet. Der Anwender entscheidet selbst, ob eine
+// Bohrung durchgeht (frühere Erwartung: Form wird nicht angelegt). Geprüft werden jetzt Maßtreue und gültige Exportgeometrie.
+test("B4 Sackloch tiefer als Wand wird übernommen, Maße bleiben exakt und der Export ist gültig", async ({ page }) => {
   await neu(page);
   await quader(page, 61, 43, 4);
   await page.getByTestId("werkzeug-bohrung").click();
@@ -269,13 +271,12 @@ test("B4 Sackloch tiefer als Wand darf nicht stillschweigend durchbrechen", asyn
   await page.getByTestId("bohrung-tiefe").fill("4,7317");
   await page.getByTestId("bohrung-setzen").click();
   const daten = await speichern(page, "S-sackloch-durchbruch");
-  if (daten.eigene[0].formen.length > 1) {
-    await page.getByTestId("werkzeug-wahl").click();
-    await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", {timeout: 90000});
-    await screenshot(page, "S-sackloch-durchbruch");
-    await exportieren(page, "S-sackloch-durchbruch");
-  }
-  expect(daten.eigene[0].formen, "Ein Sackloch darf nur nach ausdrücklicher Umstellung durchgehen").toHaveLength(1);
+  expect(daten.eigene[0].formen).toHaveLength(2);
+  expect(daten.eigene[0].formen[1]).toMatchObject({ sackloch: true, r: 1.6585, z_mm: 0, h_mm: 5.7317 });
+  await page.getByTestId("werkzeug-wahl").click();
+  await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", {timeout: 90000});
+  await screenshot(page, "S-sackloch-durchbruch");
+  await exportieren(page, "S-sackloch-durchbruch");
 });
 
 test("B4 Breitenkopplung lehnt ein Ergebnis unter dem Mindestmaß ab", async ({ page }) => {

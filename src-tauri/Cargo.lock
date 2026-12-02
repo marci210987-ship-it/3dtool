@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "cad-studio"
-version = "0.9.4-beta.7"
+version = "0.9.4-beta.8"
 dependencies = [
  "rfd",
  "serde",

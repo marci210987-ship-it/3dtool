@@ -4,7 +4,9 @@ import { expect, test } from "@playwright/test";
 
 test.use({ viewport: { width: 1600, height: 1000 } });
 
-test("B5 Sacklochboden darf neben der Achse nicht in eine vorhandene Tasche durchbrechen", async ({ page }) => {
+// Anforderungsänderung 0.9.4-beta.8: Die Sackloch-Durchbruchprüfung ist abgeschaltet. Das Sackloch neben der Achse über der
+// vorhandenen Tasche ist eine zulässige Überschneidung und wird exportiert (frühere Erwartung: Fehlermeldung).
+test("B5 Sackloch über einer vorhandenen Tasche wird übernommen und exportiert", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("start-oeffnen").setInputFiles(path.resolve(
     "docs/qa/beta5-nachweise/platte-mit-unterseitiger-tasche.cadstudio.json",
@@ -14,22 +16,13 @@ test("B5 Sacklochboden darf neben der Achse nicht in eine vorhandene Tasche durc
   await page.getByTestId("bohrung-typ").selectOption("sackloch");
   await page.getByTestId("bohrung-d").fill("3,317");
   await page.getByTestId("bohrung-tiefe").fill("2");
-
-  const meldung = page.getByText(/Das Sackloch würde das Bauteil durchbrechen/).first();
-  const setzen = page.getByTestId("bohrung-setzen");
-  if (!(await setzen.isEnabled())) {
-    await expect(meldung).toBeVisible();
-    return;
-  }
-  await setzen.click();
-  const dritteForm = page.locator(".formliste li").nth(2);
-  await expect(meldung.or(dritteForm).first()).toBeVisible();
-  if (await meldung.isVisible()) return;
-
+  await page.getByTestId("bohrung-setzen").click();
+  await expect(page.locator(".formliste li").nth(2)).toBeVisible();
   await page.getByTestId("werkzeug-wahl").click();
   await page.getByTestId("weiter-export").click();
   await page.getByTestId("erzeugen").click();
-  await expect(meldung).toBeVisible();
+  await expect(page.getByTestId("export-erfolg")).toBeVisible({ timeout: 90000 });
+  await expect(page.getByRole("link", { name: "STEP", exact: true })).toBeVisible();
 });
 
 test("B5 gespeicherter Breitenkonflikt bleibt editierbar, blockiert aber den Export", async ({ page }) => {

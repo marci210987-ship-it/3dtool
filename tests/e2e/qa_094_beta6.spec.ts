@@ -100,13 +100,16 @@ test("B6 Rückgängig nach Tab aus leerer Sacklochtiefe stellt die Vorschau wied
   await expect(status).toHaveText("aktuell");
 });
 
-test("B6 Sackloch bleibt auch bei integrierter Gegensenkung von unten geschlossen", async ({ page }) => {
+// Anforderungsänderung 0.9.4-beta.8: Die Sackloch-Durchbruchprüfung ist abgeschaltet. Die Gegensenkung von unten ist eine zulässige
+// konstruktive Bearbeitung; der Export gelingt (frühere Erwartung: Meldung „Sackloch ... durchbrechen“).
+test("B6 integrierte Gegensenkung von unten durch den Lochboden ist exportierbar", async ({ page }) => {
   await open(page, "untere-gegenbohrung-durchbruch");
   await exportProject(page);
   const success = page.getByTestId("export-erfolg");
   const error = page.getByTestId("export-fehler");
   await expect(success.or(error)).toBeVisible({ timeout: 90000 });
-  await expect(error).toContainText(/Sackloch.*durchbrechen/);
+  expect(await error.count() ? await error.innerText() : "").toBe("");
+  await expect(page.getByRole("link", { name: "STEP", exact: true })).toBeVisible();
 });
 
 test("B6 Rückgängig und Wiederholen nach Maus-Fokuswechsel", async ({ page }) => {

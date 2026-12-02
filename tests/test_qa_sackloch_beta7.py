@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Beta 7: Sackloch-Prüfung auf Projektebene mit echtem FreeCAD (Fixtures von Codex, Reihenfolge, STL-Import)."""
+"""Sacklöcher auf Projektebene mit echtem FreeCAD (Fixtures von Codex, Reihenfolge, STL-Import).
+
+Anforderungsänderung 0.9.4-beta.8: Die Endkörperprüfung (beta.5 bis beta.7) ist abgeschaltet; Durchbrüche und Überschneidungen sind
+zulässige Bearbeitungen. Die Fälle, die bis beta.7 abgelehnt wurden, prüfen jetzt Maßtreue und gültige Exportgeometrie.
+"""
 
 import base64
 import math
@@ -73,10 +77,17 @@ class CodexFixtures(unittest.TestCase):
         self.assertTrue(res["ok"], _text(res))
         self.assertAlmostEqual(res["_volumen"], 2774.8672588, delta=1e-4)
 
-    def test_gegenbohrung_von_unten_wird_abgelehnt(self):
+    def test_gegenbohrung_von_unten_ist_exportierbar_und_massgetreu(self):
         res = _export(projekt_laden(FIXTURES / "untere-gegenbohrung-durchbruch.cadstudio.json"))
-        self.assertFalse(res["ok"])
-        self.assertIn(MELDUNG, _text(res))
+        self.assertTrue(res["ok"], _text(res))
+        # Sollvolumen der unabhängigen FreeCAD-Messung des STEP-Körpers durch Codex (docs/qa/beta6-nachweise/export-proben.json)
+        self.assertAlmostEqual(res["_volumen"], 3475.5929309, delta=1e-4)
+
+    def test_boden_durchbruch_fixture_beta7_ist_exportierbar(self):
+        pfad = Path(__file__).resolve().parents[1] / "docs" / "qa" / "beta7-unabhaengig" / "sackloch-boden-durchbruch.cadstudio.json"
+        res = _export(projekt_laden(pfad))
+        self.assertTrue(res["ok"], _text(res))
+        self.assertAlmostEqual(res["_volumen"], 3147.2179588, delta=1e-4)  # unabhängige STEP-Messung (B7-01)
 
 
 class Reihenfolge(unittest.TestCase):
@@ -99,7 +110,7 @@ class Reihenfolge(unittest.TestCase):
             self.assertTrue(vor["ok"] and nach["ok"], "%s / %s" % (_text(vor), _text(nach)))
             self.assertAlmostEqual(vor["_volumen"], nach["_volumen"], delta=1e-6)
 
-    def test_durchbrueche_in_beiden_reihenfolgen_abgelehnt(self):
+    def test_ueberschneidungen_in_beiden_reihenfolgen_gleich_exportierbar(self):
         faelle = (
             {"typ": "rechteck", "x": 20.5, "y": 13, "b": 4, "t": 4, "z_mm": 0, "h_mm": 4.0, "loch": True},
             {"typ": "kreis", "x": 20, "y": 15, "r": 3.2, "z_mm": 0, "h_mm": 3.5, "loch": True},
@@ -107,9 +118,9 @@ class Reihenfolge(unittest.TestCase):
         )
         for op in faelle:
             vor, nach = self._beide(op)
-            for res in (vor, nach):
-                self.assertFalse(res["ok"], op)
-                self.assertIn(MELDUNG, _text(res))
+            self.assertTrue(vor["ok"] and nach["ok"], "%s / %s" % (_text(vor), _text(nach)))
+            self.assertAlmostEqual(vor["_volumen"], nach["_volumen"], delta=1e-6)
+            self.assertTrue(vor["_volumen"] < 40 * 30 * 8 - 0.0)
 
     def test_senkung_ohne_loch_bleibt_exakt(self):
         res = _export(_teil([_platte(), _sack()]))
@@ -141,21 +152,50 @@ class ImportierterKoerper(unittest.TestCase):
         self.assertTrue(gut["ok"], _text(gut))
         self.assertAlmostEqual(gut["_volumen"], 9000 + 8.0 - math.pi * 1.25 ** 2 * 6.0, delta=0.5)
 
-    def test_durchgang_nach_unten_wird_erkannt(self):
+    def test_durchgang_nach_unten_ist_exportierbar(self):
         for h in (10.5, 12.0):  # Boden genau auf der Unterseite bzw. Werkzeug länger als das Material
             res = _export(self._projekt([_sack(x=15, y=15, z=0.0, h=h)]))
-            self.assertFalse(res["ok"], h)
-            self.assertIn(MELDUNG, _text(res))
+            self.assertTrue(res["ok"], "h=%s: %s" % (h, _text(res)))
+            self.assertAlmostEqual(res["_volumen"], 9000 + 8.0 - math.pi * 1.25 ** 2 * 10.0, delta=0.5)
 
     def test_gegenbohrung_von_unten_im_importierten_koerper(self):
         gegen = {"typ": "kreis", "x": 15, "y": 15, "r": 3.0, "z_mm": 0.0, "h_mm": 5.0, "loch": True}
         res = _export(self._projekt([gegen, _sack(x=15, y=15, z=4.0, h=7.0)]))
-        self.assertFalse(res["ok"])
-        self.assertIn(MELDUNG, _text(res))
-        # Gegenbohrung endet unter dem Boden: intakt
-        flach = dict(gegen, h_mm=3.5)
+        self.assertTrue(res["ok"], _text(res))
+        flach = dict(gegen, h_mm=3.5)  # endet unter dem Boden: kein Durchbruch
         ok = _export(self._projekt([flach, _sack(x=15, y=15, z=4.0, h=7.0)]))
         self.assertTrue(ok["ok"], _text(ok))
+        # Sollvolumina (STL-Körper 30 × 30 × 10 mm plus Eckquader 8 mm³): Gegenbohrung Ø 6 z 0 bis 5 und Sackloch Ø 2,5 z 4 bis 10;
+        # im Überschneidungsbereich (z 4 bis 5, Ø 2,5) wird das Material nur einmal entfernt. Netz: Toleranz 0,6 mm³.
+        gegen_v, loch_v = math.pi * 3.0 ** 2 * 5.0, math.pi * 1.25 ** 2 * 6.0
+        self.assertAlmostEqual(res["_volumen"], 9008.0 - gegen_v - loch_v + math.pi * 1.25 ** 2 * 1.0, delta=0.6)
+        self.assertAlmostEqual(ok["_volumen"], 9008.0 - math.pi * 3.0 ** 2 * 3.5 - loch_v, delta=0.6)
+
+
+class OptionaleEndpruefung(unittest.TestCase):
+    """Der Prüfcode der beta.5 bis beta.7 bleibt erhalten: Mit CADSTUDIO_SACK_ENDPRUEFUNG=1 ist er wieder aktiv (Standard: aus)."""
+
+    def _tasche_unter_loch(self):
+        return _teil([_platte(), {"typ": "rechteck", "x": 20.5, "y": 13, "b": 4, "t": 4, "z_mm": 0, "h_mm": 4.0, "loch": True}, _sack()])
+
+    def test_standard_aus_und_optional_wieder_aktivierbar(self):
+        os.environ.pop("CADSTUDIO_SACK_ENDPRUEFUNG", None)
+        aus = _export(self._tasche_unter_loch())
+        self.assertTrue(aus["ok"], _text(aus))
+        os.environ["CADSTUDIO_SACK_ENDPRUEFUNG"] = "1"
+        try:
+            an = _export(self._tasche_unter_loch())
+        finally:
+            os.environ.pop("CADSTUDIO_SACK_ENDPRUEFUNG", None)
+        self.assertFalse(an["ok"])
+        self.assertIn(MELDUNG, _text(an))
+
+    def test_unvollstaendiges_sackloch_bleibt_auch_ohne_endpruefung_abgelehnt(self):
+        os.environ.pop("CADSTUDIO_SACK_ENDPRUEFUNG", None)
+        loch = {k: v for k, v in _sack().items() if k not in ("h_mm", "z_mm")}
+        res = _export(_teil([_platte(), loch]))
+        self.assertFalse(res["ok"])
+        self.assertIn("Sackloch ist unvollständig", _text(res))
 
 
 if __name__ == "__main__":

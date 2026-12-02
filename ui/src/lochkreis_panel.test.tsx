@@ -93,3 +93,22 @@ describe("BohrungPanel: Seitenflächen (vorne, hinten, links, rechts)", () => {
     expect((screen.getByTestId("bohrung-setzen") as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("BohrungPanel: Sackloch tiefer als das Material (Anforderungsänderung 0.9.4-beta.8)", () => {
+  it("übernimmt das Sackloch ohne Durchbruchsperre, mit Marker und exakten Maßen; der Anwender entscheidet", async () => {
+    const benutzer = userEvent.setup();
+    const teil = testQuader(61, 43, 4);
+    const onAnwenden = vi.fn();
+    render(<BohrungPanel teil={teil} auswahl={0} onAnwenden={onAnwenden} />);
+    await benutzer.selectOptions(screen.getByTestId("bohrung-typ"), "sackloch");
+    await benutzer.clear(screen.getByTestId("bohrung-d"));
+    await benutzer.type(screen.getByTestId("bohrung-d"), "3,317");
+    await benutzer.clear(screen.getByTestId("bohrung-tiefe"));
+    await benutzer.type(screen.getByTestId("bohrung-tiefe"), "4,7317");
+    await benutzer.click(screen.getByTestId("bohrung-setzen"));
+    expect(screen.queryByText(/würde das Bauteil durchbrechen/)).toBeNull();
+    const [neu] = onAnwenden.mock.calls.at(-1)!;
+    expect(neu.formen).toHaveLength(2);
+    expect(neu.formen[1]).toMatchObject({ typ: "kreis", loch: true, sackloch: true, r: 1.6585, z_mm: 0, h_mm: 5.7317 });
+  });
+});

@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
-"""B5-01: Sackloch-Prüfung mit Messung an den exportierten STEP-Körpern (läuft nativ in FreeCADCmd, Gruppe NATIVE_MODULES)."""
+"""Sacklöcher: Messung an den exportierten STEP-Körpern (läuft nativ in FreeCADCmd, Gruppe NATIVE_MODULES).
+
+Anforderungsänderung 0.9.4-beta.8: Die Endkörperprüfung ist abgeschaltet, Überschneidungen und Durchbrüche sind zulässig. Die
+früher abgelehnten Fälle (Tasche unter dem Loch, Gegenbohrung, Überhang, Tiefe gleich Materialdicke) müssen exportierbar sein
+und das Sollvolumen treffen, das hier unabhängig mit Part-Booleschen Operationen gerechnet wird.
+"""
 
 import math
 import tempfile
@@ -58,11 +63,30 @@ class SacklochStepMessung(unittest.TestCase):
         for z in (2.01, 3.99):
             self.assertFalse(s["inside"](30.0, 21.5, z), "Loch fehlt bei z=%s" % z)
 
-    def test_versetzte_tasche_wird_abgelehnt_und_nichts_exportiert(self):
-        res, s = self._export(_formen(_tasche(31.0, 19.0, 4.0, 5.0), _sack(2.0, 3.0)))
-        self.assertFalse(res["ok"])
-        self.assertIn("Das Sackloch würde das Bauteil durchbrechen", " ".join(res["fehler"]))
-        self.assertIsNone(s)
+    def _soll(self, *werkzeuge):
+        """Sollvolumen: Platte 61 × 43 × 4 minus alle Werkzeuge (unabhängig mit Part gerechnet)."""
+        koerper = Part.makeBox(61, 43, 4)
+        for w in werkzeuge:
+            koerper = koerper.cut(w)
+        return koerper.Volume
+
+    def test_frueher_abgelehnte_faelle_sind_exportierbar_und_massgetreu(self):
+        V = App.Vector
+        loch = Part.makeCylinder(R, 3.0, V(30, 21.5, 2.0), V(0, 0, 1))
+        faelle = {
+            "versetzte Tasche unter dem Loch": (_formen(_tasche(31.0, 19.0, 4.0, 5.0), _sack(2.0, 3.0)),
+                                                [Part.makeBox(4, 5, 2.5, V(31, 19, 0)), loch]),
+            "koaxiale Gegenbohrung von unten": (_formen({"typ": "kreis", "x": 30, "y": 21.5, "r": 3.2, "z_mm": 0.0, "h_mm": 3.5, "loch": True}, _sack(2.0, 3.0)),
+                                                [Part.makeCylinder(3.2, 3.5, V(30, 21.5, 0), V(0, 0, 1)), loch]),
+            "Loch ragt über die Kante": (_formen(_sack(2.0, 3.0, x=0.8)),
+                                         [Part.makeCylinder(R, 3.0, V(0.8, 21.5, 2.0), V(0, 0, 1))]),
+            "Tiefe gleich Materialdicke": (_formen(_sack(0.0, 5.0)), [Part.makeCylinder(R, 5.0, V(30, 21.5, 0.0), V(0, 0, 1))]),
+        }
+        for name, (formen, werkzeuge) in faelle.items():
+            res, s = self._export(formen)
+            self.assertTrue(res["ok"], "%s: %s" % (name, res.get("fehler")))
+            self.assertTrue(s["valid"] and s["solids"] == 1, name)
+            self.assertAlmostEqual(s["volume"], self._soll(*werkzeuge), delta=1e-6, msg=name)
 
     def test_dünner_boden_und_knappe_tasche_sind_gueltig(self):
         for rest in (0.05, 0.01):

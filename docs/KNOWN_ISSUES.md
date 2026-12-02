@@ -17,8 +17,12 @@
 7. **Geometrische Mindestgröße 0,05 mm, Druckempfehlung 0,4 mm:**
    - Kleinere Details sind konstruierbar und exportierbar (`MIN_MASS_MM`), Maße unter dem Düsendurchmesser erzeugen nur einen Druckhinweis (`DRUCK_MIN_MM`). Ob solche Details gedruckt werden können, ist nicht geprüft.
 
-8. **Sackloch-Prüfung (0.9.4-beta.7):**
+8. **Sackloch-Prüfung (0.9.4-beta.7, seit beta.8 abgeschaltet):**
    - Die Prüfung bewertet den fertigen Körper (Boden, Wandring, Decken, `docs/qa/massaudit.md` Abschnitt 12). Öffnungen unterhalb der Toleranzen (CAD 10 nm, STL-Netz 2 µm) gelten als Berührung.
    - Bei STL-Teilen dauert die Prüfung im Mittel 1,3 s, höchstens rund 11 s je Sackloch.
    - Unmarkierte Sacklöcher aus Altprojekten werden nicht geprüft. Die lokale Starthöhe einer Form darf nicht negativ sein (Bauteilposition Z verwenden).
    - Verbesserungsvorschlag (P3): Im Fehlerzustand eines Pflichtfelds die Vorschau ausdrücklich als „letzte gültige Vorschau“ kennzeichnen.
+
+9. **Sackloch-Endkörperprüfung abgeschaltet (0.9.4-beta.8, bewusste Anforderungsänderung):**
+   - Durchbrüche und Überschneidungen von Sacklöchern mit Taschen, Bohrungen oder Gegenbohrungen sind zulässige Bearbeitungen und verhindern den Export nicht; es erscheint keine Warnung. Ein Sackloch, dessen Tiefe das Material übersteigt, wird zur Durchgangsbohrung (Maße unverändert).
+   - Der Prüfcode ist erhalten (`CADSTUDIO_SACK_ENDPRUEFUNG=1`, siehe `docs/qa/massaudit.md` Abschnitt 13). Ein Sackloch ohne Lochtiefe oder Z-Position wird weiterhin abgelehnt.

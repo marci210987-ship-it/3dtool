@@ -749,6 +749,12 @@ def _sack_unvollstaendig(form: dict) -> bool:
 #      Decke und gelten daher als Bearbeitung der Eintrittsseite.
 # Fehlvolumina unter SACK_REL der Prüffläche (Tangenten, Rechenrauschen) zählen als Berührung. Ist ein Schritt nicht
 # berechenbar, gilt das Sackloch als „nicht prüfbar“ und wird nicht freigegeben.
+# Anforderungsänderung 0.9.4-beta.8: Die Endkörperprüfung ist ABGESCHALTEN. Der Anwender entscheidet selbst, ob sich Bohrungen
+# und Ausschnitte überschneiden; nachträgliche Durchbrüche sind zulässige Bearbeitungen und verhindern den Export nicht. Der
+# Prüfcode bleibt für eine optionale spätere Verwendung erhalten und wird mit `SACK_ENDPRUEFUNG_AKTIV = True` oder der
+# Umgebungsvariable CADSTUDIO_SACK_ENDPRUEFUNG=1 wieder eingeschaltet. Unverändert aktiv bleiben die Vollständigkeitsprüfung
+# (Lochtiefe und Z-Position, `_sack_unvollstaendig`), alle Maßregeln und die allgemeine Exportvalidierung.
+SACK_ENDPRUEFUNG_AKTIV = os.environ.get("CADSTUDIO_SACK_ENDPRUEFUNG") == "1"
 SACK_WAND_MM = KONTAKT_TOL_MM
 SACK_SONDE_MM = 2.0 * KONTAKT_TOL_MM
 SACK_REL = 2e-3
@@ -916,6 +922,12 @@ def _sack_registrieren(marke: str, nr, werkzeug, achse=None) -> None:
 
 
 def _sack_endpruefung(koerper, netz=False) -> None:
+    """Endprüfung aller registrierten Sacklöcher; ohne Wirkung, solange SACK_ENDPRUEFUNG_AKTIV nicht gesetzt ist."""
+    if SACK_ENDPRUEFUNG_AKTIV:
+        _sack_alle_pruefen(koerper, netz)
+
+
+def _sack_alle_pruefen(koerper, netz=False) -> None:
     """Prüft alle registrierten Sacklöcher am fertigen Körper (unabhängig von der Reihenfolge der Operationen)."""
     for eintrag in list(_SACK_REGISTER):
         try:
@@ -935,8 +947,8 @@ def _sack_oeffnungen(davor, werkzeug, achse) -> bool:
 
 
 def _sack_schritt(vorher, nachher) -> None:
-    """Kompatibilität: Prüft die registrierten Sacklöcher am Körper `nachher`."""
-    _sack_endpruefung(nachher)
+    """Kompatibilität: Prüft die registrierten Sacklöcher am Körper `nachher` (unabhängig vom Schalter)."""
+    _sack_alle_pruefen(nachher)
 
 
 def _formen_abziehen(shape, liste: list):
