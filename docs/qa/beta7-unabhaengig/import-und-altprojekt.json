@@ -1,0 +1,102 @@
+[
+  {
+    "imported_stl": false,
+    "marker": true,
+    "diameter_mm": 0.5,
+    "accepted": true,
+    "export_seconds": 4.131941760999325,
+    "valid_single_solid": true,
+    "vent_has_material": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "imported_stl": false,
+    "marker": true,
+    "diameter_mm": 0.6,
+    "accepted": false,
+    "export_seconds": 2.2695247269984975,
+    "diagnostic": "Form 3 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung."
+  },
+  {
+    "imported_stl": true,
+    "marker": true,
+    "diameter_mm": 0.5,
+    "accepted": true,
+    "export_seconds": 18.724483975998737,
+    "valid_single_solid": true,
+    "vent_has_material": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "imported_stl": true,
+    "marker": true,
+    "diameter_mm": 0.6,
+    "accepted": false,
+    "export_seconds": 4.592371468999772,
+    "diagnostic": "Form 2 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung."
+  },
+  {
+    "imported_stl": false,
+    "marker": false,
+    "diameter_mm": 0.5,
+    "accepted": true,
+    "export_seconds": 4.704530874998454,
+    "valid_single_solid": true,
+    "vent_has_material": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "imported_stl": false,
+    "marker": false,
+    "diameter_mm": 0.6,
+    "accepted": true,
+    "export_seconds": 4.4223992789993645,
+    "valid_single_solid": true,
+    "vent_has_material": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "imported_stl": true,
+    "marker": false,
+    "diameter_mm": 0.5,
+    "accepted": true,
+    "export_seconds": 18.241177578001952,
+    "valid_single_solid": true,
+    "vent_has_material": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "imported_stl": true,
+    "marker": false,
+    "diameter_mm": 0.6,
+    "accepted": true,
+    "export_seconds": 13.798664469999494,
+    "valid_single_solid": true,
+    "vent_has_material": [
+      false,
+      false,
+      false,
+      false
+    ]
+  }
+]
