@@ -330,3 +330,17 @@ Beide stimmen mit `SHA256SUMS.txt` überein. Geprüft an der still installierten
 | Praxisprojekte A–N (17 Exporte, `docs/qa/beta7-praxis-vergleich.py`) | 17 von 17: STEP gültig, ein Solid, STL geschlossen, 3MF-Dreiecke gleich STL, FCStd neu berechenbar; Volumina gleich den Referenzständen (F und H exakt auf ihren dokumentierten Alternativständen, siehe `F-Planvergleich.json`, `H-referenzvergleich.json`) |
 
 Isolierte Testverzeichnisse: eigenes `CADSTUDIO_HOME`/Test-Home je Lauf, Ausgabe nach `%TEMP%`; ein mit Altdateien gefülltes Playwright-Home wird vor dem Lauf geleert. Slicebarkeit und Testdruck ungeprüft.
+
+### Installer 0.9.4-beta.7 (Produktcommit `25ef7a6`, Push-Lauf 46851098340, PR-Lauf 46851101938, beide grün)
+
+| Artefakt | SHA-256 |
+|---|---|
+| `CAD Studio_0.9.4-beta.7_x64-setup.exe` | `6dfae30eb0c0827525379e75b6ed0042727ca2a74ec98f07fef0037efa06c52b` |
+| `CAD Studio_0.9.4-beta.7_x64_en-US.msi` | `b3f3f095a318be392a60198cb37717a660af11093d5f6dd5bdb85fbc2a3141bd` |
+
+Ablage: `CAD Studio Releases/0.9.4-beta.7/`. Beide Hashes stimmen mit `SHA256SUMS.txt` überein (lokal neu berechnet und im Workflow geprüft).
+
+Tatsächlich durchgeführte Prüfungen:
+- **Windows-UI-Automation auf dem GitHub-Runner** (Workflow `.github/workflows/qa-beta7-installers-ui.yml`, Lauf 46857863643, grün, Kopie des Codex-Workflows für die offiziellen beta.7-Binärdateien, `docs/qa/beta5-windows-uia.py`): EXE und MSI installiert, gestartet, mit der echten Oberfläche bedient und deinstalliert. Die Schritte: zu tiefes Sackloch abgelehnt, gültiges Sackloch gesetzt und mit Marker gespeichert, gespeichertes Sackloch geöffnet und exportiert (STL, STEP, 3MF, FCStd), Altprojekt (Kegelstumpf) geöffnet, dupliziert und mit Hinweis gespeichert, gespeicherte Maßkopplung diagnostiziert, repariert und exportiert; dazu Healthcheck und FreeCAD-Anbindung.
+- **Lokal, still installierte Setup-EXE:** Installation, Programmstart (`cad-studio.exe` und eingebetteter Dienst, `/health` antwortet), Deinstallation. Über Sidecar und FreeCAD der Installation: die fünf Codex-Fixtures (Senkung/Planschnitt in beiden Reihenfolgen, steiler Keil) exportieren in STL, STEP, 3MF und FCStd mit den Referenzvolumina (3530,1310 / 2962,3009 / 2774,8673 mm³), die Gegenbohrung von unten wird abgelehnt; gültiges Sackloch exakt (10 474,7173 mm³), versetzte Tasche, zu tiefes und seitliches Sackloch abgelehnt, leere Tiefe und Z als „unvollständig“ abgelehnt, Sackloch Ø 0,057 mm / 0,0567 mm Tiefe exakt in allen vier Formaten.
+- **Nicht durchgeführt:** Lokale MSI-Installation (keine Administratorrechte; die MSI wurde nur auf dem Runner installiert), manuelle Mausbedienung der lokal installierten Oberfläche (stattdessen UI-Automation auf dem Runner), Slicebarkeit und Testdruck.
