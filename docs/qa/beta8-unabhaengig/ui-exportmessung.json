@@ -1,0 +1,94 @@
+{
+  "B8-versetzte-Platte-1": {
+    "step_mm3": 10466.075996039795,
+    "stl_mm3": 10466.1083984375,
+    "3mf_mm3": 10466.111328125,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      61.0,
+      43.0,
+      4.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "durchmesser_mm": 3.317,
+    "z_im_export_mm": [
+      0.0,
+      3.0
+    ],
+    "bohrtiefe_mm": 3.0,
+    "material_auf_lochachse": {
+      "0.01": false,
+      "0.79": false,
+      "0.81": false,
+      "2.99": false,
+      "3.01": true,
+      "3.99": true
+    },
+    "soll_volumen_mm3": 10464.347729109119
+  },
+  "R-sackloch-0.057-1": {
+    "step_mm3": 23999.999855315287,
+    "stl_mm3": 23999.990234375,
+    "3mf_mm3": 23999.9921875,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      60.0,
+      40.0,
+      10.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "durchmesser_mm": 0.057,
+    "z_im_export_mm": [
+      9.9433,
+      10.0
+    ],
+    "bohrtiefe_mm": 0.056699999999999307,
+    "stl_ring_durchmesser_mm": [
+      0.056998004321119795,
+      0.057002376263511706
+    ],
+    "stl_ring_tiefe_mm": 0.05669975280761719,
+    "3mf_ring_durchmesser_mm": [
+      0.056997034151214,
+      0.05700241379055838
+    ],
+    "3mf_ring_tiefe_mm": 0.05669975280761719
+  },
+  "R-sackloch-0.064313-1": {
+    "step_mm3": 23999.999799490735,
+    "stl_mm3": 23999.990234375,
+    "3mf_mm3": 23999.990234375,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      60.0,
+      40.0,
+      10.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "durchmesser_mm": 0.064313,
+    "z_im_export_mm": [
+      9.938277,
+      10.0
+    ],
+    "bohrtiefe_mm": 0.06172300000000064,
+    "stl_ring_durchmesser_mm": [
+      0.06431074167848357,
+      0.06431477162370237
+    ],
+    "stl_ring_tiefe_mm": 0.061722755432128906,
+    "3mf_ring_durchmesser_mm": [
+      0.0643102994224099,
+      0.06431524665661352
+    ],
+    "3mf_ring_tiefe_mm": 0.061722755432128906
+  }
+}

@@ -320,6 +320,20 @@ export function formOberkante(form: Form, teilHoehe: number): number {
   return z + h + Math.max(0, keil);
 }
 
+/**
+ * Oberkante der Fläche, auf der eine Bohrung von oben beginnt (lokale Z-Koordinate des Bauteils): die Oberkante der gewählten Form
+ * (`z_mm + Höhe`), bei fehlender Form die höchste Oberkante des Bauteils. Nie die Standardhöhe `teil.hoehe_mm`: Sie ist nur die
+ * Voreinstellung für Formen ohne eigene Höhe und stimmt bei lokal angehobenen oder abgesenkten Formen nicht mit der Oberseite
+ * überein (B8-01). Bei einem Keil gilt die vordere Oberkante (`z_mm + Höhe`).
+ */
+export function bohrungsOberkante(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "mesh_stl">, form?: Form): number {
+  if (form && !form.loch) {
+    const { z, h } = formHoehen(form, teil.hoehe_mm);
+    return bereinigenFein(z + h);
+  }
+  return gesamthoehe(teil);
+}
+
 export function meshStlBox(teil: Pick<Eigenteil, "mesh_stl">): [number, number, number, number, number, number] | null {
   const m = teil.mesh_stl;
   if (!m) return null;

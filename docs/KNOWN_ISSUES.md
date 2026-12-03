@@ -26,3 +26,8 @@
 9. **Sackloch-Endkörperprüfung abgeschaltet (0.9.4-beta.8, bewusste Anforderungsänderung):**
    - Durchbrüche und Überschneidungen von Sacklöchern mit Taschen, Bohrungen oder Gegenbohrungen sind zulässige Bearbeitungen und verhindern den Export nicht; es erscheint keine Warnung. Ein Sackloch, dessen Tiefe das Material übersteigt, wird zur Durchgangsbohrung (Maße unverändert).
    - Der Prüfcode ist erhalten (`CADSTUDIO_SACK_ENDPRUEFUNG=1`, siehe `docs/qa/massaudit.md` Abschnitt 13). Ein Sackloch ohne Lochtiefe oder Z-Position wird weiterhin abgelehnt.
+
+10. **Höhenbezug der Bohrung (0.9.4-beta.9):**
+   - Sacklöcher, die mit beta.1 bis beta.8 an einer lokal angehobenen oder abgesenkten Form gesetzt wurden, behalten ihre gespeicherten `z_mm`/`h_mm` (keine Migration, kein Projektformatwechsel). Für die richtige Geometrie Tiefe und Z im Eigenschaftenfeld korrigieren oder das Loch neu setzen: `z_mm = Oberkante der Form − Tiefe`.
+   - Bei einem Keil gilt die vordere Oberkante (`z_mm + Höhe`) als Bohrungsstart.
+   - Offener P2-Befund der QA beta.8: Das Außenmaß im Eigenschaftenfeld und in der Statusleiste zeigt für eine lokal angehobene Platte die Höhe bis zur Oberkante (61 × 43 × 6 mm), die Maßbeschriftung am Körper die Materialdicke (4 mm). Beide Angaben sind richtig (Gesamthöhe ab Teilnullpunkt gegen Dicke), können aber verwechselt werden. Nicht geändert (keine neuen Funktionen).

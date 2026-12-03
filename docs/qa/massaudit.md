@@ -286,3 +286,23 @@ Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS
 **Was weiter gilt.** Maße (Mindestgrenze 0,05 mm, keine stille Rundung oder Größenänderung, Ø 0,057 mm / 0,0567 mm Tiefe exakt in STL, STEP, 3MF, FCStd), Pflichtfelder (kein markiertes Sackloch ohne Lochtiefe und Z-Position, nie Fallback auf Durchgangsbohrung), Bestandsprojekte, Abtragsprüfung („Ausschnitt berührt den Körper nicht“) und die allgemeine Exportvalidierung (gültiger einzelner Solid, geschlossenes Netz, FCStd in zweitem Lauf gültig, Volumenvergleich). Ein zu tiefes Sackloch ergibt bei Z-Position 0 eine Durchgangsbohrung; die Maße des Werkzeugs bleiben unverändert (Tiefe 4,7317 mm → `z_mm` 0, `h_mm` 5,7317 mm). Das Verhalten ist dokumentiert, nicht gewarnt.
 
 **Testabsicherung.** Statt der Ablehnung prüfen die angepassten Tests Maßtreue und gültige Geometrie: exakt gerechnete Sollvolumen (unabhängig mit `Part`-Booleschen Operationen in `tests/test_sackloch_native.py`), Schranken aus den Werkzeugvolumina bei Überschneidungen, ein gültiger einzelner Solid.
+
+## 14. Höhenbezug von Bohrungen (beta.9, B8-01)
+
+**Regel.** Ein Sackloch beginnt an der Oberkante der **gewählten Form** (lokale Koordinate, `z_mm + Höhe`, `bohrungsOberkante` in `zeichnen.ts`): `z_mm = Oberkante − Tiefe` (nie negativ), `h_mm = Tiefe + 1`. `teil.hoehe_mm` ist nur die Voreinstellung für Formen ohne eigene Höhe und darf nie als Oberkante dienen. Tiefen über der Materialdicke ergeben eine durchgehende Bohrung (Anwender entscheidet, siehe Abschnitt 13); keine Kürzung, keine stille Änderung.
+
+**Koordinatensysteme.** Lokal: Formkoordinaten `x`, `y`, `z_mm`, `h_mm` (Teil-Koordinatensystem, Z nach oben). Danach, nach dem Aufbau: globale Bauteilposition (`x_mm`, `y_mm`, `z_mm`), `drehung`, `dreh3d`. Flächen-Features arbeiten mit einer Ebene in Teilkoordinaten. Der Export legt den tiefsten Punkt auf Z = 0 (Druckbett). Eine Bohrung ist damit unabhängig von globaler Verschiebung, Drehung und Neigung, solange ihr lokaler Start stimmt.
+
+**Geprüfte Werkzeuge.**
+
+| Werkzeug | Höhenbezug | Ergebnis |
+|---|---|---|
+| Bohrungs-Panel, Sackloch (Start, Vorschau, Vorabprüfung) | `teil.hoehe_mm` | **Fehler B8-01, behoben** (`bohrungsOberkante`) |
+| Bohrungs-Panel, Mittig-/Randabstand-Bedingung | erste Form statt gewählter | **Fehler, behoben** (Bedingung bindet an die gewählte Form) |
+| Bohrungs-Panel, Durchgangsbohrung, Senkung, Schraube | keine Höhenangabe, Worker: Boden bis Oberkante + 1 | korrekt |
+| Seitenbohrungen | `gesamthoehe(teil)` | korrekt |
+| Lochkreis, Schnellform „Bohrung“ | keine Höhenangabe | korrekt |
+| Flächenbohrung und -ausschnitt | Weltebene aus dem Treffer | korrekt |
+| Skizzenformen mit `bezug_fid` | `formOberkante` des Bezugs | korrekt |
+
+**Messverfahren der Tests.** Unabhängig von der Anwendung und ohne Koordinatenannahme: Zylinderfläche der Bohrung (Radius, Achse, axiale Ausdehnung = Tiefe), Abstand zur Oberseite (aus einer Markiernase bestimmt, damit „oben“ auch bei gedrehten Körpern eindeutig ist), Restboden aus Zylinder und aus dem Linienschnitt durch die Bohrachse, zusätzlich das Volumen (genügt allein nicht). Toleranz 1e-6 mm.

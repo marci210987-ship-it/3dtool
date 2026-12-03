@@ -8,7 +8,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE_MODULES = ("test_qa_audit", "test_stl_plus_quader", "test_usb_organizer_regressions", "test_massmatrix_native", "test_qa_schnittvolumen_native", "test_sackloch_native", "test_sackloch_matrix_native")
+NATIVE_MODULES = ("test_qa_audit", "test_stl_plus_quader", "test_usb_organizer_regressions", "test_massmatrix_native", "test_qa_schnittvolumen_native", "test_sackloch_native", "test_sackloch_matrix_native", "test_bohrung_hoehenbezug_native")
 NATIVE_FLAG = "CADSTUDIO_CI_FREECAD_TESTS"
 NATIVE_DONE = "CADSTUDIO_CI_FREECAD_TESTS_FINISHED"
 

@@ -387,3 +387,32 @@ Tatsächlich durchgeführte Prüfungen:
 - **Entwicklung des Skripts:** Der erste Lauf scheiterte am Skript (das zweite Loch lag im Hohlraum des bereits durchgehenden ersten Lochs und entfernte kein Material; Reihenfolge vertauscht). Zwei weitere Läufe scheiterten einmal an einem flüchtigen COM-Fehler der UI-Automation beim Durchlaufen der Steuerelemente (`An event was unable to invoke any of the subscribers`, jeweils in einem der beiden Durchläufe EXE oder MSI an wechselnder Stelle); das Skript wiederholt die Suche jetzt bei einem COM-Fehler. Alle Läufe für `9da0d7a` und `f3efea8` sind grün.
 - **Lokal, still installierte Setup-EXE:** Installation, Programmstart (Prozess und eingebetteter Dienst, `/health` antwortet), Deinstallation. Über Sidecar und FreeCAD der Installation: gültiges Sackloch exakt (10 474,7173 mm³), zu tiefes Sackloch als Durchgangsbohrung exakt (10 457,4347 mm³), versetzte Tasche unter dem Loch (10 425,326 mm³), Querbohrung durch die ganze Wand (10 356,9115 mm³), Gegenbohrung von unten (3 475,5929 mm³) und Boden-Fixture der QA beta.7 (3 147,218 mm³) exportierbar mit gültigem einzelnem Solid und allen vier Formaten, leere Lochtiefe und Z-Position weiterhin abgelehnt („unvollständig“), Sackloch Ø 0,057 mm / 0,0567 mm Tiefe exakt (23 999,9999 mm³) in allen vier Formaten.
 - **Nicht durchgeführt:** Lokale MSI-Installation (keine Administratorrechte; die MSI wurde nur auf dem Runner installiert), manuelle Mausbedienung der lokal installierten Oberfläche (stattdessen UI-Automation auf dem Runner), Slicebarkeit und Testdruck.
+
+## Fehlerkorrektur 0.9.4-beta.9 (nach `docs/qa/0.9.4-beta.8-freigabepruefung.md`)
+
+| Befund | Ursache | Behebung | Nachweis |
+|---|---|---|---|
+| B8-01 · P1 obere Bohrung in angehobener Form nach unten geöffnet | Das Bohrungs-Panel berechnete Start (`z_mm`), Vorschau und Vorabprüfung des Sacklochs aus `teil.hoehe_mm` (Standardhöhe 4 mm) statt aus der Oberkante der gewählten Form (`z_mm + Höhe` = 6 mm): gespeichert `z_mm` 0,8 / `h_mm` 4,2 statt 2,8 / 4,2. | `bohrungsOberkante` (`zeichnen.ts`) für Start, Vorschau und Vorabprüfung. Backend, Worker und Projektformat unverändert. | `qa_beta9_bohrung_hoehe.test.tsx`, `test_bohrung_hoehenbezug_native.py` (Negativkontrolle mit den beta.8-Werten), `qa_094_beta9.spec.ts` + `docs/qa/beta9-ui-messung.py`, Codex-Skript `beta8-hoehenbezug.py` |
+| (neu nachgewiesen) Mittig-Bedingung bindet an die erste Form | `setzen()` verknüpfte die Bedingung mit der ersten Rechteck-/Kreisform statt mit der gewählten. | Bedingung bindet an die gewählte Form. | Vitest „mehrere Körper“, UI-Test „gestapelte Körper“ |
+| P2 widersprüchliche Maßanzeige | Außenmaß zeigt Gesamthöhe ab Teilnullpunkt (6 mm), Beschriftung die Dicke (4 mm). | Nicht geändert, in `docs/KNOWN_ISSUES.md` dokumentiert. | – |
+| P2 Netzgrenze bei Fase und Bohrung (bekannt seit beta.6) | FreeCADs Selbstschnittprüfung am erzeugten Netz. | Unverändert (kein Bezug zu B8-01). | – |
+
+**Messverfahren.** Unabhängig von der Anwendung und ohne Koordinatenannahme am exportierten STEP: Zylinderfläche der Bohrung (Radius, Achsrichtung, axiale Ausdehnung = Tiefe), Abstand zur Oberseite (die Richtung „oben“ liefert eine Markiernase, auch bei gedrehten Körpern), Restboden aus Zylinder und Linienschnitt durch die Bohrachse, Volumen. Das Volumen allein genügt nicht: Der fehlerhafte Export von beta.8 hat mit 10 466,0760 mm³ nur 1,73 mm³ Abweichung vom Sollwert 10 464,3477 mm³.
+
+Codex-Reproduktion (Platte 61 × 43 × 4 mm lokal um 2 mm angehoben, Sackloch Ø 3,317 mm, 3,2 mm tief) in beta.9 über die Oberfläche, gemessen im STEP: Zylinder Ø 3,317 mm von Z 0,8 bis 4,0 mm, Tiefe 3,2 mm, Restboden 0,8 mm, Öffnung an der Oberseite, Volumen 10 464,3477 mm³ (Soll 10 464,3477 mm³).
+
+### Testergebnisse 0.9.4-beta.9 (lokal, Windows 11, FreeCAD 1.1.4)
+
+| Lauf | Ergebnis |
+|---|---|
+| TypeScript und Produktionsbuild | sauber |
+| Vitest | 401 von 401 (41 Dateien, darunter 16 neue) |
+| Python mit FreeCAD 1.1.4 | 328 Tests (1 übersprungen) bestanden |
+| Native FreeCADCmd-Tests | 40 bestanden (davon 13 neu: Höhenbezug mit unabhängiger Messung) |
+| Playwright gesamt | 164 von 164 (davon 5 neu: `qa_094_beta9.spec.ts`) |
+| QA-Specs mit Ausgabeordner (Praxis, Abschluss, beta2–beta7) | 77 von 77 |
+| UI-Exporte `qa_094_beta9.spec.ts` unabhängig gemessen (`beta9-ui-messung.py`) | 5 Szenarien, 0 Abweichungen (angehoben, unverschoben, gestapelt, mehrere Bohrungen mit Wiederöffnen und Duplizieren, durchgehend) |
+| Geometrieskripte `final_geometrie`, `beta4_native`, `beta4_flachenaudit`, `beta3-unabhaengig`, `beta2_native` und die Codex-Skripte `beta8-unabhaengig`, `beta8-praxis-replay`, `beta8-hoehenbezug` | ohne Fehler durchgelaufen |
+| Praxisprojekte A–N (17 Exporte, `beta7-praxis-vergleich.py`) | 17 von 17: STEP gültig und ein Solid, STL geschlossen, 3MF-Dreiecke gleich STL, FCStd neu berechenbar, Volumina gleich den Referenzständen |
+
+Isolierte Testverzeichnisse (eigenes Test-Home, Ausgabe nach `%TEMP%`). Das Ergebnis von `beta8-hoehenbezug.py` für das gespeicherte beta.8-Projekt (`z_mm` 0,8) bleibt absichtlich unverändert (Bestand); mit `z_mm` 2,8 liegen 0,01 und 0,79 mm über dem Boden im Material und ab 0,81 mm im Hohlraum. Nachweise: `docs/qa/beta9-nachweise/`. Slicebarkeit und Testdruck ungeprüft.

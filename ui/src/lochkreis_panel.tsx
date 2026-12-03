@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatMm, MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import { aussenBox, bodenDickeUnterLoch, bereinigen, bereinigenFein, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bodenDickeUnterLoch, bereinigen, bereinigenFein, bohrungsOberkante, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
 
 /**
  * Anforderungsänderung 0.9.4-beta.8: Die Vorabprüfung der Materialtiefe ist abgeschaltet. Der Anwender entscheidet selbst, ob eine
@@ -344,8 +344,10 @@ export function BohrungPanel({
       vx = seiteX === "links" ? bx0 + ax : seiteX === "rechts" ? bx1 - ax : (bx0 + bx1) / 2;
       vy = seiteY === "unten" ? by0 + ay : seiteY === "oben" ? by1 - ay : (by0 + by1) / 2;
     }
-    const h = bohrArt === "sackloch" ? Math.max(MASS_MIN_MM, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, teil.hoehe_mm + 2);
-    const zStart = bohrArt === "sackloch" ? Math.max(0, teil.hoehe_mm - h) : -1;
+    // Oberkante der gewählten Form (nicht die Standardhöhe des Bauteils): B8-01
+    const oben = bohrungsOberkante(teil, bezug.form);
+    const h = bohrArt === "sackloch" ? Math.max(MASS_MIN_MM, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, oben + 2);
+    const zStart = bohrArt === "sackloch" ? Math.max(0, oben - h) : -1;
     onVorschau({ flaeche: "oben", x: gx + vx, y: gy + vy, z: gz + zStart + h / 2, d: effD, tiefe: h });
   }, [onVorschau, teil, auswahl, bohrArt, flaeche, tiefe, schraube, durchmesser, lage, seiteX, abstandX, seiteY, abstandY, randAbstandRund, winkelRund, wandPos, wandZ, wandLage, wandSeiteH, wandAbstandH, wandSeiteV, wandAbstandV, bezug.x, bezug.y, bezug.form, istRund]);
 
@@ -399,7 +401,10 @@ export function BohrungPanel({
     const r = bereinigenFein(effD / 2);
     const formen: Form[] = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
     const bedingungen: Bedingung[] = [...(teil.bedingungen || [])];
-    const bezugForm = formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
+    // Bezug der Mittig-/Randabstand-Bedingung ist die gewählte Form (dieselbe, auf deren Mitte und Oberkante gebohrt wird), nicht
+    // zwingend die erste: sonst springt das Loch bei mehreren Körpern auf den ersten.
+    const bezugIndex = bezug.form ? teil.formen.indexOf(bezug.form) : -1;
+    const bezugForm = (bezugIndex >= 0 ? formen[bezugIndex] : undefined) ?? formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
     const lochId = crypto.randomUUID();
     let x = bezug.x;
     let y = bezug.y;
@@ -416,13 +421,15 @@ export function BohrungPanel({
     if (bohrArt === "sackloch") {
       const t = tiefeW;
       // Vorabprüfung (B4-01): Unter dem Lochboden muss Material bleiben. Keine automatische Kürzung; verbindlich prüft das Backend.
-      const boden = SACKLOCH_VORABPRUEFUNG ? bodenDickeUnterLoch(teil, x, y, bereinigenFein(teil.hoehe_mm - t)) : null;
+      // Der Bohrungsstart ist die Oberkante der gewählten Form (z_mm + Höhe), nicht die Standardhöhe des Bauteils (B8-01).
+      const oberkante = bohrungsOberkante(teil, bezug.form);
+      const boden = SACKLOCH_VORABPRUEFUNG ? bodenDickeUnterLoch(teil, x, y, bereinigenFein(oberkante - t)) : null;
       if (boden !== null && boden <= 1e-9) {
         setBohrFehler({ tiefe: SACKLOCH_DURCHBRUCH });
         return;
       }
       extra.sackloch = true;
-      extra.z_mm = Math.max(0, bereinigenFein(teil.hoehe_mm - t));
+      extra.z_mm = Math.max(0, bereinigenFein(oberkante - t));
       extra.h_mm = bereinigenFein(t + 1);
     } else if (bohrArt === "senkung") {
       extra.senk_art = "senkung";
