@@ -306,3 +306,16 @@ Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS
 | Skizzenformen mit `bezug_fid` | `formOberkante` des Bezugs | korrekt |
 
 **Messverfahren der Tests.** Unabhängig von der Anwendung und ohne Koordinatenannahme: Zylinderfläche der Bohrung (Radius, Achse, axiale Ausdehnung = Tiefe), Abstand zur Oberseite (aus einer Markiernase bestimmt, damit „oben“ auch bei gedrehten Körpern eindeutig ist), Restboden aus Zylinder und aus dem Linienschnitt durch die Bohrachse, zusätzlich das Volumen (genügt allein nicht). Toleranz 1e-6 mm.
+
+
+## 15. Bezüge, Kopplungen und Eingabetreue (beta.10)
+
+**Bezugsauflösung.** `bohrungsBezug` (`zeichnen.ts`) bestimmt die Bezugsform einer Bohrung: die gewählte Form (jeder bohrbare Typ), bei gewähltem Loch dessen Bezugsform, sonst die erste aktive Materialform (sichtbar als „automatisch“ angezeigt). Eine andere Form wird nie still gewählt; nicht bohrbare Auswahl (Text) wird abgelehnt. Mittig-/Randabstand-Bedingungen unterstützen rechteck, kreis, ellipse, kegel, kugel (TS und Python übereinstimmend).
+
+**Kopplung.** Gekoppelte Bohrungen speichern `bezug_fid` und `bezug_tiefe_mm`; `z_mm = Oberkante − Tiefe` mit `bereinigenFein` (keine 3-Stellen-Rundung der Tiefe). Verschieben in Z, das Z-Feld und Kopien erhalten die Kopplung; mitkopierte Bezugsformen werden neu verbunden (`kopienNeuVerbinden`). Keil: Oberkante an der Bohrstelle (`oberflaecheBei`).
+
+**Flächentiefen.** Tiefe, Startwert und Höhe von Flächenskizzen werden mit `bereinigenFein` übernommen; 0 bedeutet durchgehend, jede positive Tiefe bleibt exakt.
+
+**Bauraum.** Der Worker prüft den Bauraum des Druckprofils (`bauraum_mm` im Auftrag, Voreinstellung 256 mm) mit Toleranz 0,2 mm.
+
+**Datenverlustschutz.** „Speichern“ in eine vorhandene fremde Datei verlangt Bestätigung (`existiert`, `ersetzen`); Kombinieren verwirft keine Features, sondern lehnt ab.
