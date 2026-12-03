@@ -160,3 +160,25 @@ test("Keil: Bohrung mittig, die Tiefe wird von der schrägen Fläche an der Bohr
   await erwartung("B10-keil", { bohrungen: [{ r: 1.55, x: 30, y: 20, z_von: 7.8, boden: 7.8 }] });
   await exportieren(page, "B10-keil");
 });
+
+test("Review: Relativ-Verschieben in Z hält gekoppelte Bohrungen gekoppelt, ungültiger Versatz verschiebt nichts", async ({ page }) => {
+  await neu(page);
+  await quader(page, 40, 30, 10);
+  await sackloch(page, "3", "3");
+  await formWaehlen(page, 0);
+  await page.getByTestId("werkzeug-verschieben").click();
+  await page.getByTestId("rel-dx").fill("10");
+  await page.getByTestId("rel-dy").fill("abc");
+  await page.getByTestId("rel-anwenden").click();
+  await expect(page.getByTestId("rel-fehler")).toBeVisible();
+  await expect(page.getByTestId("form-x")).toHaveValue("0");
+  // Quader in Z anheben: die gekoppelte Bohrung folgt mit unveränderter Tiefe unter der Oberkante
+  await page.getByTestId("rel-dx").fill("0");
+  await page.getByTestId("rel-dy").fill("0");
+  await page.getByTestId("rel-dz").fill("4");
+  await page.getByTestId("rel-anwenden").click();
+  const { saved } = await speichern(page, "B10-review-z");
+  const f = saved.eigene[0].formen;
+  expect(f[0].z_mm).toBe(4);
+  expect(f[1]).toMatchObject({ bezug_tiefe_mm: 3, z_mm: 11 });
+});

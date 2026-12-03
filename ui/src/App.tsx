@@ -55,6 +55,7 @@ export function App() {
   const [kabelSoll, setKabelSoll] = useState<number[] | null>(null);
   const [kabelStuecke, setKabelStuecke] = useState(1);
   const [gehaeuse, setGehaeuse] = useState<GehaeuseDaten>({ oeffnungen: [] });
+  const gehaeuseStandard = useRef<GehaeuseDaten | null>(null);
   const [nurGehaeuse, setNurGehaeuse] = useState(false);
 
   useEffect(() => {
@@ -106,7 +107,7 @@ export function App() {
   const exportEigene = useMemo(() => {
     if (!nurEigene) return eigene;
     if (exportUmfang === "ausgewaehltes") {
-      const ziel = eigene.find((t) => t.id === exportKontext.aktivTeilId) ?? eigene[0];
+      const ziel = eigene.find((t) => t.id === exportKontext.aktivTeilId);
       return ziel ? [ziel] : [];
     }
     if (exportUmfang === "ausgewaehlte" && exportKontext.teilIds.length > 0) {
@@ -116,8 +117,9 @@ export function App() {
     }
     if (exportUmfang === "alle_sichtbaren") {
       const sichtbar = eigene.filter((t) => t.sichtbar !== false);
-      return sichtbar.length > 0 ? sichtbar : eigene;
+      return sichtbar;
     }
+    if (exportUmfang === "ausgewaehlte") return [];
     return eigene;
   }, [nurEigene, eigene, exportUmfang, exportKontext]);
 
@@ -198,6 +200,7 @@ export function App() {
         if (!r.result) return;
         setVorlagen(r.result.vorlagen || {});
         // Eine verspätete (zweite) Antwort darf Eingaben des Benutzers nicht auf die Standardwerte zurücksetzen
+        gehaeuseStandard.current = r.result.standard;
         setGehaeuse((alt) => (alt.innen_b_mm ? alt : r.result!.standard));
       })
       .catch(() => undefined);
@@ -672,6 +675,11 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
             setNurErsatz(false);
             setNurKabel(false);
             setNurGehaeuse(false);
+            setErsatzteile([]);
+            setErsatzAktiv(null);
+            setKabel([]);
+            setKabelAktiv(null);
+            setGehaeuse(gehaeuseStandard.current ? { ...gehaeuseStandard.current, oeffnungen: [] } : { oeffnungen: [] });
             setPlan(null);
             setErgebnis(null);
             setSchritt(1);
@@ -1128,7 +1136,9 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
               <h1>Export &amp; 3D-Druck ({name})</h1>
               <p className="leise">
                 {nurEigene
-                  ? `${exportEigene.length} von ${eigene.length} Bauteil(en) bereit zur Geometrieprüfung und Ausgabe als 3MF, STL, STEP oder FCStd.`
+                  ? exportEigene.length === 0
+                    ? "Für den gewählten Umfang ist kein Bauteil vorhanden. Wähle einen anderen Umfang oder blende Bauteile ein."
+                    : `${exportEigene.length} von ${eigene.length} Bauteil(en) bereit zur Geometrieprüfung und Ausgabe als 3MF, STL, STEP oder FCStd.`
                   : "Schubladenteile bereit zur Geometrieprüfung und Ausgabe."}
               </p>
               {nurEigene && eigene.length > 0 && (

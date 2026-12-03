@@ -368,6 +368,7 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
             {
                 "cmd": "build_all",
                 "teile": auftrag["teile"],
+                "bauraum_mm": list(projekt.schublade.bauraum_mm),
                 "out_dir": str(out_dir),
                 "status_file": str(status_file) if status_file else "",
             },

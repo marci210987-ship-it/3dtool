@@ -215,6 +215,7 @@ export function Zeichnen({
   const [masseEdit, setMasseEdit] = useState<{ index: number; feld: MassFeld; text: string; x: number; y: number } | null>(null);
   const [fangAn, setFangAn] = useState(true);
   const [relVersatz, setRelVersatz] = useState({ dx: "0", dy: "0", dz: "0" });
+  const [relFehler, setRelFehler] = useState("");
   const [duplikatVersatz, setDuplikatVersatz] = useState({ dx: 10, dy: 0, dz: 0 });
   const [mitDuplikatVersatz, setMitDuplikatVersatz] = useState(true);
   const [ausrichtBezugIdx, setAusrichtBezugIdx] = useState<number>(0);
@@ -3864,15 +3865,26 @@ export function Zeichnen({
                       ΔZ (mm)
                       <input data-testid="rel-dz" inputMode="decimal" value={relVersatz.dz} onChange={(e) => setRelVersatz({ ...relVersatz, dz: e.target.value })} />
                     </label>
+                    {relFehler && (
+                      <p className="fehler" role="alert" data-testid="rel-fehler" style={{ gridColumn: "1 / -1" }}>
+                        {relFehler}
+                      </p>
+                    )}
                     <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
                       <button
                         type="button"
                         className="primaer"
                         data-testid="rel-anwenden"
                         onClick={() => {
-                          const dx = Number(relVersatz.dx.replace(",", ".")) || 0;
-                          const dy = Number(relVersatz.dy.replace(",", ".")) || 0;
-                          const dz = Number(relVersatz.dz.replace(",", ".")) || 0;
+                          const lesen = (t: string) => (t.trim() === "" ? 0 : Number(t.trim().replace(",", ".")));
+                          const dx = lesen(relVersatz.dx);
+                          const dy = lesen(relVersatz.dy);
+                          const dz = lesen(relVersatz.dz);
+                          if (![dx, dy, dz].every(Number.isFinite)) {
+                            setRelFehler("Ungültiger Versatz: Bitte nur Zahlen eingeben (z. B. 2,5). Es wurde nichts verschoben.");
+                            return;
+                          }
+                          setRelFehler("");
                           if (dx === 0 && dy === 0 && dz === 0) return;
                           formen(teil.formen.map((f, i) => (i === auswahl ? formVerschieben3D(f, dx, dy, dz) : f)));
                         }}

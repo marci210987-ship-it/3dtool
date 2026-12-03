@@ -1829,10 +1829,17 @@ def _passt_soll(ist, soll, tol=0.6) -> str:
     return ""
 
 
+_BAURAUM_MM = [256.0, 256.0, 256.0]
+
+
 def _bauraum_fehler(bbox) -> str:
-    grenzen = (256.0, 256.0, 256.0)
+    grenzen = tuple(_BAURAUM_MM)
     if any(bbox[i] > grenzen[i] + 0.2 for i in range(3)):
-        return "Teil überschreitet den Bauraum 256 mm: %.1f×%.1f×%.1f mm." % tuple(bbox)
+        if len(set(grenzen)) == 1:
+            text = "%s mm" % ("%g" % grenzen[0]).replace(".", ",")
+        else:
+            text = "%s mm" % "×".join(("%g" % g).replace(".", ",") for g in grenzen)
+        return "Teil überschreitet den Bauraum %s: %.1f×%.1f×%.1f mm." % ((text,) + tuple(bbox))
     return ""
 
 
@@ -1933,7 +1940,7 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
         bbox_mm = [float(bb.XLength), float(bb.YLength), float(bb.ZLength)]
         bauraum = _bauraum_fehler(bbox_mm)
         if bauraum:
-            return {"ok": False, "fehler": [bauraum], "dateien": [{"id": datei_id, "name": teil.get("name") or datei_id, "ok": False, "fehler": bauraum}], "hinweise": []}
+            return {"id": datei_id, "rolle": teil.get("rolle") or "eigen", "name": teil.get("name") or datei_id, "ok": False, "fehler": [bauraum], "dateien": [{"id": datei_id, "name": teil.get("name") or datei_id, "ok": False, "fehler": bauraum}], "hinweise": []}
         m.write(str(stl))
         punkte_3mf, dreiecke_3mf = m.Topology
         schreibe_3mf(threemf, [(teil.get("name") or datei_id, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf)])
@@ -2114,6 +2121,9 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
 
 
 def baue_alles(payload: dict) -> dict:
+    global _BAURAUM_MM
+    bauraum_roh = payload.get("bauraum_mm")
+    _BAURAUM_MM = [float(v) for v in bauraum_roh] if isinstance(bauraum_roh, (list, tuple)) and len(bauraum_roh) == 3 else [256.0, 256.0, 256.0]
     out_dir = Path(payload["out_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     status = Path(payload["status_file"]) if payload.get("status_file") else None

@@ -1,7 +1,7 @@
 {
   "ok": true,
   "freecad": {
-    "pfad": "C:\\Program Files\\FreeCAD 1.1\\bin\\FreeCADCmd.exe",
+    "pfad": "C:\\Users\\mfr\\AppData\\Local\\Programs\\FreeCAD 1.1\\bin\\freecadcmd.exe",
     "version": "1.1.4",
     "hausraster": "0.2-qs1"
   },
@@ -98,7 +98,7 @@
       "dateien": [
         {
           "id": "B2",
-          "bytes_stl": 351484,
+          "bytes_stl": 351884,
           "bbox": [
             83.5000002,
             83.5000002,
@@ -114,7 +114,7 @@
       "dateien": [
         {
           "id": "B3",
-          "bytes_stl": 300684,
+          "bytes_stl": 301084,
           "bbox": [
             125.5000002,
             41.5000002,
