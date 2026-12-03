@@ -1,0 +1,101 @@
+[
+ {
+  "szenario": "B9-angehoben",
+  "bohrungen": [
+   {
+    "r": 1.6585,
+    "tiefe": 3.2,
+    "offen_oben": true,
+    "boden": 0.7999999999999998,
+    "z_von": 0.8,
+    "z_bis": 4.0,
+    "abstand_zur_koerperoberkante": 0.0
+   }
+  ],
+  "gueltig": true,
+  "volumen_mm3": 10464.347729109117,
+  "z_oben": 4.0,
+  "z_unten": 0.0
+ },
+ {
+  "szenario": "B9-duplikat",
+  "bohrungen": [
+   {
+    "r": 1.6585,
+    "tiefe": 3.2,
+    "offen_oben": true,
+    "boden": 0.7999999999999998,
+    "z_von": 0.8,
+    "z_bis": 4.0,
+    "abstand_zur_koerperoberkante": 0.0
+   },
+   {
+    "r": 1,
+    "tiefe": 1.5,
+    "offen_oben": true,
+    "boden": 2.5,
+    "z_von": 2.5,
+    "z_bis": 4.0,
+    "abstand_zur_koerperoberkante": 0.0
+   }
+  ],
+  "gueltig": true,
+  "volumen_mm3": 10454.922951148345,
+  "z_oben": 4.0,
+  "z_unten": 0.0
+ },
+ {
+  "szenario": "B9-durchgang",
+  "bohrungen": [
+   {
+    "r": 1.6585,
+    "tiefe": 4.0,
+    "offen_oben": true,
+    "boden": null,
+    "z_von": 0.0,
+    "z_bis": 4.0,
+    "abstand_zur_koerperoberkante": 0.0
+   }
+  ],
+  "gueltig": true,
+  "volumen_mm3": 10457.434661386398,
+  "z_oben": 4.0,
+  "z_unten": 0.0
+ },
+ {
+  "szenario": "B9-gestapelt",
+  "bohrungen": [
+   {
+    "r": 1.5,
+    "tiefe": 6.0,
+    "offen_oben": true,
+    "boden": 8.0,
+    "z_von": 8.0,
+    "z_bis": 14.0,
+    "abstand_zur_koerperoberkante": 0.0
+   }
+  ],
+  "gueltig": true,
+  "volumen_mm3": 16449.588499176538,
+  "z_oben": 14.0,
+  "z_unten": 0.0
+ },
+ {
+  "szenario": "B9-unverschoben",
+  "bohrungen": [
+   {
+    "r": 1.6585,
+    "tiefe": 3.2,
+    "offen_oben": true,
+    "boden": 0.7999999999999998,
+    "z_von": 0.8,
+    "z_bis": 4.0,
+    "abstand_zur_koerperoberkante": 0.0
+   }
+  ],
+  "gueltig": true,
+  "volumen_mm3": 10464.347729109117,
+  "z_oben": 4.0,
+  "z_unten": 0.0
+ }
+]

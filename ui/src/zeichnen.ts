@@ -320,18 +320,61 @@ export function formOberkante(form: Form, teilHoehe: number): number {
   return z + h + Math.max(0, keil);
 }
 
+/** Höhe der Oberfläche einer Form an der Stelle (x, y): Oberkante `z_mm + Höhe`, beim Keil die schräge Fläche (steigt von vorne y nach hinten y + t um `keil_mm`). */
+export function oberflaecheBei(form: Form, teilHoehe: number, x: number, y: number): number {
+  const { z, h } = formHoehen(form, teilHoehe);
+  if (form.typ === "rechteck" && form.keil_mm) {
+    const anteil = form.t > 0 ? Math.min(1, Math.max(0, (y - form.y) / form.t)) : 0;
+    return bereinigenFein(z + h + form.keil_mm * anteil);
+  }
+  return bereinigenFein(z + h);
+}
+
 /**
- * Oberkante der Fläche, auf der eine Bohrung von oben beginnt (lokale Z-Koordinate des Bauteils): die Oberkante der gewählten Form
- * (`z_mm + Höhe`), bei fehlender Form die höchste Oberkante des Bauteils. Nie die Standardhöhe `teil.hoehe_mm`: Sie ist nur die
- * Voreinstellung für Formen ohne eigene Höhe und stimmt bei lokal angehobenen oder abgesenkten Formen nicht mit der Oberseite
- * überein (B8-01). Bei einem Keil gilt die vordere Oberkante (`z_mm + Höhe`).
+ * Oberkante der Fläche, auf der eine Bohrung von oben beginnt (lokale Z-Koordinate des Bauteils): die Oberfläche der gewählten Form an
+ * der Bohrstelle (`z_mm + Höhe`, beim Keil die schräge Fläche an dieser Stelle), bei fehlender Form die höchste Oberkante des Bauteils.
+ * Nie die Standardhöhe `teil.hoehe_mm`: Sie ist nur die Voreinstellung für Formen ohne eigene Höhe (B8-01).
  */
-export function bohrungsOberkante(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "mesh_stl">, form?: Form): number {
+export function bohrungsOberkante(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "mesh_stl">, form?: Form, x?: number, y?: number): number {
   if (form && !form.loch) {
+    if (x !== undefined && y !== undefined) return oberflaecheBei(form, teil.hoehe_mm, x, y);
     const { z, h } = formHoehen(form, teil.hoehe_mm);
     return bereinigenFein(z + h);
   }
   return gesamthoehe(teil);
+}
+
+/** Formtypen, auf denen eine Bohrung von oben gesetzt werden kann (Mitte und Oberfläche sind bestimmt). */
+const BOHRBARE_TYPEN: Form["typ"][] = ["rechteck", "kreis", "ellipse", "kegel", "kugel", "polygon"];
+/** Formtypen, deren Lage Bedingungen (Mittig, Randabstand, Abstand) festlegen können. */
+export const KOPPELBARE_TYPEN: Form["typ"][] = ["rechteck", "kreis", "ellipse", "kegel", "kugel"];
+
+export interface BohrBezug {
+  index: number;
+  form: Form;
+  /** Keine Form gewählt: die erste bohrbare Materialform wurde (sichtbar im Panel) als Bezug genommen. */
+  automatisch: boolean;
+}
+
+/**
+ * Bezugsform einer Bohrung. Ist eine Materialform gewählt, ist sie der Bezug (jeder bohrbare Typ); nie wird still eine andere Form
+ * genommen. Ist ein Loch gewählt, das an einer Form hängt (`bezug_fid`), ist es deren Form. Ohne gewählte Materialform gilt die erste
+ * bohrbare Materialform (`automatisch`). Eine gewählte, nicht bohrbare Form (Text) ergibt eine Fehlermeldung.
+ */
+export function bohrungsBezug(teil: Pick<Eigenteil, "formen">, auswahl: number | null): { bezug?: BohrBezug; fehler?: string } {
+  const gewaehlt = auswahl !== null ? teil.formen[auswahl] : undefined;
+  if (gewaehlt && !gewaehlt.loch && gewaehlt.operation !== "abziehen") {
+    if (!BOHRBARE_TYPEN.includes(gewaehlt.typ)) {
+      return { fehler: "Auf einem Text lässt sich keine Bohrung setzen. Wähle eine andere Form oder das Werkzeug „Auf Fläche“." };
+    }
+    return { bezug: { index: auswahl as number, form: gewaehlt, automatisch: false } };
+  }
+  if (gewaehlt?.bezug_fid) {
+    const idx = teil.formen.findIndex((f) => f.fid === gewaehlt.bezug_fid && !f.loch);
+    if (idx >= 0 && BOHRBARE_TYPEN.includes(teil.formen[idx].typ)) return { bezug: { index: idx, form: teil.formen[idx], automatisch: false } };
+  }
+  const erste = teil.formen.findIndex((f) => !f.loch && f.operation !== "abziehen" && f.aktiv !== false && BOHRBARE_TYPEN.includes(f.typ));
+  return erste >= 0 ? { bezug: { index: erste, form: teil.formen[erste], automatisch: true } } : {};
 }
 
 export function meshStlBox(teil: Pick<Eigenteil, "mesh_stl">): [number, number, number, number, number, number] | null {
@@ -1392,17 +1435,24 @@ export function obersteTragForm(teil: Eigenteil): { fid: string; topZ: number; f
 /** Aktualisiert abhängige Formen und Skizzen eines Bauteils anhand ihrer bezug_fid-Vorgänger. */
 export function formAbhaengigkeitenAktualisieren(teil: Eigenteil): Eigenteil {
   const oberkanten = new Map<string, number>();
+  const bezugsFormen = new Map<string, Form>();
   let geaendert = false;
   const formen = teil.formen.map((f) => {
     let aktualisiert = f;
     if (f.bezug_fid) {
-      const refTop = oberkanten.get(f.bezug_fid);
+      let refTop = oberkanten.get(f.bezug_fid);
+      const refForm = bezugsFormen.get(f.bezug_fid);
+      if (refTop !== undefined && refForm && f.loch && refForm.typ === "rechteck" && refForm.keil_mm && f.typ !== "polygon" && f.typ !== "text") {
+        // Bohrung in einem Keil: Die Tiefe wird von der schrägen Fläche an der Bohrstelle gemessen, nicht von der höchsten Kante.
+        const [mx, my] = formMitte(f);
+        refTop = oberflaecheBei(refForm, teil.hoehe_mm, mx, my);
+      }
       if (refTop !== undefined) {
         const istAbziehen = Boolean(f.loch || f.operation === "abziehen");
         if (istAbziehen) {
-          const tiefe = f.bezug_tiefe_mm ?? (f.h_mm !== undefined ? Math.max(0, bereinigen(f.h_mm - 1)) : 0);
-          const neuZ = tiefe <= 0 ? 0 : Math.max(0, bereinigen(refTop - tiefe));
-          const neuH = tiefe <= 0 ? undefined : bereinigen(tiefe + 1);
+          const tiefe = f.bezug_tiefe_mm ?? (f.h_mm !== undefined ? Math.max(0, bereinigenFein(f.h_mm - 1)) : 0);
+          const neuZ = tiefe <= 0 ? 0 : Math.max(0, bereinigenFein(refTop - tiefe));
+          const neuH = tiefe <= 0 ? undefined : bereinigenFein(tiefe + 1);
           if (f.z_mm !== neuZ || f.h_mm !== neuH) {
             geaendert = true;
             aktualisiert = { ...f, z_mm: neuZ, ...(neuH !== undefined ? { h_mm: neuH } : {}) };
@@ -1414,7 +1464,9 @@ export function formAbhaengigkeitenAktualisieren(teil: Eigenteil): Eigenteil {
       }
     }
     if (aktualisiert.fid && aktualisiert.aktiv !== false && !aktualisiert.loch && aktualisiert.operation !== "abziehen") {
-      oberkanten.set(aktualisiert.fid, bereinigen(formOberkante(aktualisiert, teil.hoehe_mm)));
+      // Maße und Z-Positionen exakt (nur Gleitkommarauschen bereinigen): keine stille Rundung der Bohrtiefe
+      oberkanten.set(aktualisiert.fid, bereinigenFein(formOberkante(aktualisiert, teil.hoehe_mm)));
+      bezugsFormen.set(aktualisiert.fid, aktualisiert);
     }
     return aktualisiert;
   });

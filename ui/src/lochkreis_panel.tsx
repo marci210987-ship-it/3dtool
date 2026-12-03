@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatMm, MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import { aussenBox, bodenDickeUnterLoch, bereinigen, bereinigenFein, bohrungsOberkante, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bodenDickeUnterLoch, bereinigen, bereinigenFein, bohrungsBezug, bohrungsOberkante, formMitte, gesamthoehe, istGedreht3d, KOPPELBARE_TYPEN, type Eigenteil, type Form } from "./zeichnen";
 
 /**
  * Anforderungsänderung 0.9.4-beta.8: Die Vorabprüfung der Materialtiefe ist abgeschaltet. Der Anwender entscheidet selbst, ob eine
@@ -10,15 +10,35 @@ import { aussenBox, bodenDickeUnterLoch, bereinigen, bereinigenFein, bohrungsObe
 export const SACKLOCH_VORABPRUEFUNG = false;
 const SACKLOCH_DURCHBRUCH = "Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.";
 
-function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: number; name: string; form?: Form } {
-  const gewaehlt = auswahl !== null ? teil.formen[auswahl] : undefined;
-  const ziel =
-    gewaehlt && !gewaehlt.loch && (gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis")
-      ? gewaehlt
-      : teil.formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
-  if (!ziel) return { x: 45, y: 45, name: "Mitte (45 / 45 mm)" };
-  const [mx, my] = formMitte(ziel);
-  return { x: mx, y: my, name: ziel.typ === "kreis" ? `Kreis Ø ${formatMm(ziel.r * 2)} mm` : ziel.typ === "rechteck" ? `Rechteck ${ziel.b}×${ziel.t} mm` : "Grundform", form: ziel };
+export interface Bezugsmitte {
+  x: number;
+  y: number;
+  name: string;
+  form?: Form;
+  /** Index der Bezugsform in `teil.formen` */
+  index?: number;
+  /** Keine Form gewählt: erste bohrbare Form, im Panel sichtbar benannt */
+  automatisch?: boolean;
+  fehler?: string;
+}
+
+function formName(f: Form): string {
+  if (f.typ === "kreis") return `Kreis Ø ${formatMm(f.r * 2)} mm`;
+  if (f.typ === "rechteck") return `Rechteck ${f.b}×${f.t} mm`;
+  if (f.typ === "ellipse") return `Ellipse ${formatMm(f.rx * 2)}×${formatMm(f.ry * 2)} mm`;
+  if (f.typ === "kegel") return `Kegel Ø ${formatMm(f.r * 2)} mm`;
+  if (f.typ === "kugel") return `Kugel Ø ${formatMm(f.r * 2)} mm`;
+  if (f.typ === "polygon") return `Vieleck (${f.punkte.length} Ecken)`;
+  return "Grundform";
+}
+
+/** Bezug für Bohrung und Lochkreis: die gewählte Form (jeder bohrbare Typ), nie still eine andere (B9-01). */
+function bezugsMitte(teil: Eigenteil, auswahl: number | null): Bezugsmitte {
+  const { bezug, fehler } = bohrungsBezug(teil, auswahl);
+  if (fehler) return { x: 45, y: 45, name: "keine gültige Form gewählt", fehler };
+  if (!bezug) return { x: 45, y: 45, name: "Mitte (45 / 45 mm)" };
+  const [mx, my] = formMitte(bezug.form);
+  return { x: mx, y: my, name: formName(bezug.form) + (bezug.automatisch ? " (erste Form, keine Form gewählt)" : ""), form: bezug.form, index: bezug.index, automatisch: bezug.automatisch };
 }
 
 export interface LochkreisVorschau {
@@ -85,6 +105,7 @@ export function LochkreisPanel({
   }
 
   function erzeugen() {
+    if (bezug.fehler) return setFehler(bezug.fehler);
     if (!Number.isFinite(nNum) || nNum < 2 || nNum > 100) return setFehler("Anzahl muss zwischen 2 und 100 liegen.");
     if (!Number.isFinite(bdNum) || bdNum < MASS_MIN_MM) return setFehler("Bohrungsdurchmesser muss mindestens 0,05 mm sein.");
     if (!Number.isFinite(tdNum) || tdNum <= 0) return setFehler("Teilkreisdurchmesser muss größer als 0 mm sein.");
@@ -119,6 +140,7 @@ export function LochkreisPanel({
     <div className="werkzeug-panel" data-testid="lochkreis-panel">
       <h3>Lochkreis erstellen</h3>
       <p className="leise">Mittelpunkt automatisch von: <strong>{bezug.name}</strong> ({bezug.x} / {bezug.y} mm)</p>
+      {bezug.fehler && <p className="alarm" role="alert" data-testid="lk-bezug-fehler">{bezug.fehler}</p>}
       <svg viewBox="0 0 120 68" style={{ width: "100%", maxHeight: 68, marginBottom: "0.35rem" }} aria-hidden="true">
         <circle cx="36" cy="34" r="24" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeDasharray="3 2" />
         <circle cx="36" cy="34" r="2" fill="currentColor" />
@@ -264,6 +286,14 @@ export function BohrungPanel({
 
   const bezug = bezugsMitte(teil, auswahl);
   const istRund = bezug.form?.typ === "kreis";
+  // Ein Sackloch misst seine Tiefe von der Oberseite: an einer gedrehten Form ist sie nicht waagerecht (Hinweis auf „Auf Fläche“).
+  const bezugGedreht = bohrArt === "sackloch" && flaeche === "oben" && bezug.form !== undefined && istGedreht3d(bezug.form);
+  const bezugsHinweis =
+    bezug.fehler ??
+    (bezugGedreht
+      ? "Die gewählte Form ist gedreht: Eine Sacklochtiefe von der Oberseite ist dort nicht eindeutig. Für Bohrungen auf geneigten Flächen das Werkzeug „Auf Fläche“ verwenden."
+      : null);
+  const ohneKopplung = flaeche === "oben" && bezug.form !== undefined && !KOPPELBARE_TYPEN.includes(bezug.form.typ);
 
   const SCHRAUBE_WERTE = {
     m3: { d: 3.4, senk: 6.2 },
@@ -345,7 +375,7 @@ export function BohrungPanel({
       vy = seiteY === "unten" ? by0 + ay : seiteY === "oben" ? by1 - ay : (by0 + by1) / 2;
     }
     // Oberkante der gewählten Form (nicht die Standardhöhe des Bauteils): B8-01
-    const oben = bohrungsOberkante(teil, bezug.form);
+    const oben = bohrungsOberkante(teil, bezug.form, vx, vy);
     const h = bohrArt === "sackloch" ? Math.max(MASS_MIN_MM, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, oben + 2);
     const zStart = bohrArt === "sackloch" ? Math.max(0, oben - h) : -1;
     onVorschau({ flaeche: "oben", x: gx + vx, y: gy + vy, z: gz + zStart + h / 2, d: effD, tiefe: h });
@@ -380,6 +410,7 @@ export function BohrungPanel({
       abRund = gepr("abRund", "Der Randabstand", randAbstandRund, "nichtnegativ");
       wRund = gepr("wRund", "Der Winkel", winkelRund, "frei");
     }
+    if (flaeche === "oben" && bezugsHinweis) f.bezug = bezugsHinweis;
     setBohrFehler(f);
     if (Object.keys(f).length > 0) return; // keine Geometrieänderung bei ungültiger Eingabe
     if (flaeche !== "oben") {
@@ -403,8 +434,8 @@ export function BohrungPanel({
     const bedingungen: Bedingung[] = [...(teil.bedingungen || [])];
     // Bezug der Mittig-/Randabstand-Bedingung ist die gewählte Form (dieselbe, auf deren Mitte und Oberkante gebohrt wird), nicht
     // zwingend die erste: sonst springt das Loch bei mehreren Körpern auf den ersten.
-    const bezugIndex = bezug.form ? teil.formen.indexOf(bezug.form) : -1;
-    const bezugForm = (bezugIndex >= 0 ? formen[bezugIndex] : undefined) ?? formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
+    const bezugForm = bezug.index !== undefined ? formen[bezug.index] : undefined;
+    const koppelbar = bezugForm !== undefined && KOPPELBARE_TYPEN.includes(bezugForm.typ);
     const lochId = crypto.randomUUID();
     let x = bezug.x;
     let y = bezug.y;
@@ -422,7 +453,7 @@ export function BohrungPanel({
       const t = tiefeW;
       // Vorabprüfung (B4-01): Unter dem Lochboden muss Material bleiben. Keine automatische Kürzung; verbindlich prüft das Backend.
       // Der Bohrungsstart ist die Oberkante der gewählten Form (z_mm + Höhe), nicht die Standardhöhe des Bauteils (B8-01).
-      const oberkante = bohrungsOberkante(teil, bezug.form);
+      const oberkante = bohrungsOberkante(teil, bezug.form, x, y);
       const boden = SACKLOCH_VORABPRUEFUNG ? bodenDickeUnterLoch(teil, x, y, bereinigenFein(oberkante - t)) : null;
       if (boden !== null && boden <= 1e-9) {
         setBohrFehler({ tiefe: SACKLOCH_DURCHBRUCH });
@@ -431,6 +462,11 @@ export function BohrungPanel({
       extra.sackloch = true;
       extra.z_mm = Math.max(0, bereinigenFein(oberkante - t));
       extra.h_mm = bereinigenFein(t + 1);
+      // Tiefe von der Oberkante der Bezugsform: Das Loch folgt Änderungen von Z, Höhe und Position der Form (B9-02)
+      if (bezugForm?.fid) {
+        extra.bezug_fid = bezugForm.fid;
+        extra.bezug_tiefe_mm = t;
+      }
     } else if (bohrArt === "senkung") {
       extra.senk_art = "senkung";
       extra.senk_d_mm = senkW;
@@ -442,9 +478,9 @@ export function BohrungPanel({
     }
 
     formen.push({ typ: "kreis", fid: lochId, x, y, r, loch: true, ...extra });
-    if (bezugForm?.fid && lage === "mittig") {
+    if (bezugForm?.fid && koppelbar && lage === "mittig") {
       bedingungen.push({ art: "mittig", quelle: bezugForm.fid, ziel: lochId });
-    } else if (bezugForm?.fid && lage === "rand" && !istRund) {
+    } else if (bezugForm?.fid && koppelbar && lage === "rand" && !istRund) {
       bedingungen.push({
         art: "randabstand",
         quelle: bezugForm.fid,
@@ -461,7 +497,10 @@ export function BohrungPanel({
   return (
     <div className="werkzeug-panel" data-testid="bohrung-panel">
       <h3>Bohrung setzen</h3>
-      <p className="leise">Bezug: <strong>{bezug.name}</strong></p>
+      <p className="leise" data-testid="bohrung-bezug">Bezug: <strong>{bezug.name}</strong></p>
+      {flaeche === "oben" && ohneKopplung && !bezug.fehler && (
+        <p className="leise" data-testid="bohrung-ohne-kopplung">Diese Form unterstützt keine Kopplung: Das Loch wird mittig gesetzt, folgt der Form aber nicht bei einer späteren Verschiebung.</p>
+      )}
       <div className="formular-kompakt">
         <label>
           Bohrungsart
@@ -630,7 +669,7 @@ export function BohrungPanel({
         )}
       </div>
       <div className="knopfzeile">
-        <button type="button" className="primaer" data-testid="bohrung-setzen" disabled={Boolean(seitenErgebnis?.fehler)} onClick={setzen}>
+        <button type="button" className="primaer" data-testid="bohrung-setzen" disabled={Boolean(seitenErgebnis?.fehler) || (flaeche === "oben" && Boolean(bezugsHinweis))} onClick={setzen}>
           Bohrung setzen
         </button>
         {onAbbrechen && (
@@ -639,6 +678,9 @@ export function BohrungPanel({
           </button>
         )}
       </div>
+      {flaeche === "oben" && bezugsHinweis && (
+        <p className="alarm" role="alert" data-testid="bohrung-bezug-fehler">{bezugsHinweis}</p>
+      )}
       {Object.keys(bohrFehler).length > 0 && (
         <ul className="feld-fehler" role="alert" data-testid="bohrung-fehler">
           {Object.values(bohrFehler).map((m) => (

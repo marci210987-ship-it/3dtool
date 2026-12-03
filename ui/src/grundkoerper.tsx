@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import type { Eigenteil, Form } from "./zeichnen";
+import { bohrungsBezug, formMitte, KOPPELBARE_TYPEN, type Eigenteil, type Form } from "./zeichnen";
 
 type Art = "platte" | "zylinder" | "ring" | "kugel" | "kegel" | "ellipse" | "bohrung";
 
@@ -11,9 +11,12 @@ type Art = "platte" | "zylinder" | "ring" | "kugel" | "kegel" | "ellipse" | "boh
  */
 export function GrundkoerperLeiste({
   teil,
+  auswahl = null,
   onAnwenden,
 }: {
   teil: Eigenteil;
+  /** Gewählte Form: Bezug der Schnell-Bohrung (nie still eine andere Form) */
+  auswahl?: number | null;
   onAnwenden: (neu: Eigenteil, auswahlIndex: number) => void;
 }) {
   const [art, setArt] = useState<Art>("platte");
@@ -30,7 +33,8 @@ export function GrundkoerperLeiste({
   const [abstandY, setAbstandY] = useState("10");
 
   const [fehler, setFehler] = useState<Record<string, string>>({});
-  const bezug = teil.formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
+  const bezugsErgebnis = bohrungsBezug(teil, auswahl);
+  const bezug = bezugsErgebnis.bezug?.form;
 
   /** Prüft ein Feld. Ungültiges wird gemerkt und nie durch einen Ersatzwert ersetzt (QA-001). */
   function pruefe(fehlerNeu: Record<string, string>, schluessel: string, name: string, text: string, art: MassArt): number {
@@ -64,6 +68,10 @@ export function GrundkoerperLeiste({
       if (seiteX !== "mitte") axW = pruefe(f, "ax", "Der Abstand X", abstandX, "nichtnegativ");
       if (seiteY !== "mitte") ayW = pruefe(f, "ay", "Der Abstand Y", abstandY, "nichtnegativ");
     }
+    if (art === "bohrung" && bezugsErgebnis.fehler) f.bezug = bezugsErgebnis.fehler;
+    if (art === "bohrung" && lage === "rand" && bezugsErgebnis.bezug && !KOPPELBARE_TYPEN.includes(bezugsErgebnis.bezug.form.typ)) {
+      f.lage = "Randabstände werden für diese Form nicht unterstützt. Wähle „Mittig auf Grundform“ oder „Frei“.";
+    }
     setFehler(f);
     if (Object.keys(f).length > 0) return; // keine Geometrieänderung bei ungültiger Eingabe
 
@@ -71,7 +79,8 @@ export function GrundkoerperLeiste({
     const bedingungen: Bedingung[] = [...(teil.bedingungen || [])];
     const zPatch = z0 > 0 ? { z_mm: z0 } : {};
     let neuIndex = formen.length;
-    const bezugForm = formen.find((fo) => !fo.loch && (fo.typ === "rechteck" || fo.typ === "kreis"));
+    const bezugForm = bezugsErgebnis.bezug ? formen[bezugsErgebnis.bezug.index] : undefined;
+    const koppelbar = bezugForm !== undefined && KOPPELBARE_TYPEN.includes(bezugForm.typ);
 
     if (art === "platte") {
       formen.push({ typ: "rechteck", fid: crypto.randomUUID(), x: 0, y: 0, b: bW, t: tW, h_mm: hoehe, ...zPatch, loch: false });
@@ -106,11 +115,13 @@ export function GrundkoerperLeiste({
     } else {
       const r = dW / 2;
       const lochId = crypto.randomUUID();
-      formen.push({ typ: "kreis", fid: lochId, x: r + 10, y: r + 10, r, loch: true });
+      // Mittig auf einer Form ohne Kopplung (Vieleck): feste Position auf deren Mitte statt einer stillen Ersatzposition
+      const [lx, ly] = bezugForm && lage === "mittig" && !koppelbar ? formMitte(bezugForm) : [r + 10, r + 10];
+      formen.push({ typ: "kreis", fid: lochId, x: lx, y: ly, r, loch: true });
       neuIndex = formen.length - 1;
-      if (bezugForm?.fid && lage === "mittig") {
+      if (bezugForm?.fid && koppelbar && lage === "mittig") {
         bedingungen.push({ art: "mittig", quelle: bezugForm.fid, ziel: lochId });
-      } else if (bezugForm?.fid && lage === "rand") {
+      } else if (bezugForm?.fid && koppelbar && lage === "rand") {
         bedingungen.push({ art: "randabstand", quelle: bezugForm.fid, ziel: lochId, seite_x: seiteX, abstand_x: axW, seite_y: seiteY, abstand_y: ayW });
       }
     }

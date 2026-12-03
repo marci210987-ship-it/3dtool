@@ -121,6 +121,7 @@ import {
   verschieben,
   istGedreht3d,
   istBestandsmass,
+  bohrungsOberkante,
 } from "./zeichnen";
 
 type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "skizze" | "kante_bearbeiten" | "lochkreis" | "langloch" | "polygon" | "text";
@@ -1155,7 +1156,23 @@ export function Zeichnen({
 
   function setzeFeld(index: number, patch: Record<string, number | boolean | string | undefined>) {
     if (!teil) return;
-    formen(teil.formen.map((f, i) => (i === index ? ({ ...f, ...patch } as Form) : f)), "tippen");
+    let zusatz: Record<string, number | undefined> = {};
+    const f0 = teil.formen[index];
+    if (f0?.bezug_fid && f0.bezug_tiefe_mm !== undefined && ("z_mm" in patch || "h_mm" in patch)) {
+      // Eine gekoppelte Bohrung (Tiefe von der Oberkante der Bezugsform, B9-02): Eine neue Starthöhe oder Werkzeughöhe wird zur neuen
+      // Tiefe unter der Oberkante der Bezugsform und bleibt gekoppelt. Ein geleertes Feld löst die Kopplung, damit die Lücke sichtbar bleibt
+      // (Pflichtfeld) und nicht durch die Kopplung still wieder gefüllt wird.
+      const ref = teil.formen.find((x) => x.fid === f0.bezug_fid);
+      const leer = ("z_mm" in patch && patch.z_mm === undefined) || ("h_mm" in patch && patch.h_mm === undefined);
+      if (leer || !ref) zusatz = { bezug_fid: undefined as unknown as number, bezug_tiefe_mm: undefined };
+      else {
+        const [mx, my] = formMitte(f0);
+        const oben = bohrungsOberkante(teil, ref, mx, my);
+        const tiefe = typeof patch.z_mm === "number" ? oben - patch.z_mm : (patch.h_mm as number) - 1;
+        zusatz = { bezug_tiefe_mm: Math.max(0, bereinigenFein(tiefe)) };
+      }
+    }
+    formen(teil.formen.map((f, i) => (i === index ? ({ ...f, ...patch, ...zusatz } as Form) : f)), "tippen");
   }
 
   // Mit 3D-Drehung: Außenmaß aus den gedrehten Umrissen (Schätzung), sonst die gezeichneten Maße
@@ -1898,6 +1915,7 @@ export function Zeichnen({
           <div className="workbench-mitte-wrap">
             <GrundkoerperLeiste
               teil={teil}
+              auswahl={auswahl}
               onAnwenden={(neu, idx) => {
                 onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
                 setWerkzeug("wahl");

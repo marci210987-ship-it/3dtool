@@ -1,6 +1,6 @@
-"""Gerichtete Skizzenbedingungen für Rechtecke und Kreise, ohne FreeCAD."""
+"""Gerichtete Skizzenbedingungen für Rechtecke, Kreise, Ellipsen, Kegel und Kugeln, ohne FreeCAD."""
 from copy import deepcopy
-from math import isfinite
+from math import cos, hypot, isfinite, radians, sin
 
 MIN_MASS_MM = 0.05  # geometrische Mindestgröße, wie sidecar/eigenteil.py (hier ohne Import, um Zyklen zu vermeiden)
 
@@ -46,21 +46,34 @@ def anwenden(formen, regeln):
         belegt.add(key)
     fertig, besucht = set(), set()
 
+    zentriert = ("kreis", "ellipse", "kegel", "kugel")
+    fehler_typ = "Bedingungen unterstützen Rechtecke, Kreise, Ellipsen, Kegel und Kugeln."
+
     def mitte(f):
-        if f["typ"] == "kreis":
+        if f["typ"] in zentriert:
             return float(f["x"]), float(f["y"])
         if f["typ"] == "rechteck":
             return float(f["x"]) + float(f["b"]) / 2, float(f["y"]) + float(f["t"]) / 2
-        raise ValueError("Bedingungen unterstützen Rechtecke und Kreise.")
+        raise ValueError(fehler_typ)
 
     def box(f):
-        if f["typ"] == "kreis":
+        if f["typ"] in ("kreis", "kugel"):
             x, y, r = float(f["x"]), float(f["y"]), float(f["r"])
             return x - r, y - r, x + r, y + r
+        if f["typ"] == "kegel":
+            x, y = float(f["x"]), float(f["y"])
+            rm = max(float(f["r"]), float(f.get("r2") or 0.0))
+            return x - rm, y - rm, x + rm, y + rm
+        if f["typ"] == "ellipse":
+            x, y, rx, ry = float(f["x"]), float(f["y"]), float(f["rx"]), float(f["ry"])
+            w = radians(float(f.get("winkel") or 0.0))
+            hx = hypot(rx * cos(w), ry * sin(w))
+            hy = hypot(rx * sin(w), ry * cos(w))
+            return x - hx, y - hy, x + hx, y + hy
         if f["typ"] == "rechteck":
             x, y, b, t = float(f["x"]), float(f["y"]), float(f["b"]), float(f["t"])
             return x, y, x + b, y + t
-        raise ValueError("Bedingungen unterstützen Rechtecke und Kreise.")
+        raise ValueError(fehler_typ)
 
     def loese(fid):
         if fid in fertig:
@@ -103,13 +116,13 @@ def anwenden(formen, regeln):
                     zb = float(z["b"]) if z["typ"] == "rechteck" else 0.0
                     innen = (qx1 - qx0) - 2.0 * rand
                     fach = (innen - anzahl * zb) / (anzahl + 1.0)
-                    z["x"] = round(qx0 + rand + idx * fach + (idx - 1) * zb + (zb / 2.0 if z["typ"] == "kreis" else 0.0), 3)
+                    z["x"] = round(qx0 + rand + idx * fach + (idx - 1) * zb + (zb / 2.0 if z["typ"] in zentriert else 0.0), 3)
                 else:
                     rand = float(r.get("abstand_y") or 0.0)
                     zt = float(z["t"]) if z["typ"] == "rechteck" else 0.0
                     innen = (qy1 - qy0) - 2.0 * rand
                     fach = (innen - anzahl * zt) / (anzahl + 1.0)
-                    z["y"] = round(qy0 + rand + idx * fach + (idx - 1) * zt + (zt / 2.0 if z["typ"] == "kreis" else 0.0), 3)
+                    z["y"] = round(qy0 + rand + idx * fach + (idx - 1) * zt + (zt / 2.0 if z["typ"] in zentriert else 0.0), 3)
             elif r["art"] == "parallel":
                 if q["typ"] != "rechteck" or z["typ"] != "rechteck":
                     raise ValueError("Parallel benötigt zwei Rechtecke.")
