@@ -2760,6 +2760,10 @@ export function Zeichnen({
                       setFlaecheDirektFehler(meldung || "Zuerst eine ebene Fläche wählen.");
                       return;
                     }
+                    if (planareFlaeche.teilId !== teil.id) {
+                      setFlaecheDirektFehler("Die gewählte Fläche gehört zu einem anderen Bauteil als das aktive. Wähle das Bauteil der Fläche oder die Fläche erneut.");
+                      return;
+                    }
                     const kontur = konturAusEntwurf(neu);
                     if (!kontur) return;
                     const vorhanden = teil.flaechen_features ?? [];

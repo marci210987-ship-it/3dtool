@@ -182,3 +182,32 @@ test("Review: Relativ-Verschieben in Z hält gekoppelte Bohrungen gekoppelt, ung
   expect(f[0].z_mm).toBe(4);
   expect(f[1]).toMatchObject({ bezug_tiefe_mm: 3, z_mm: 11 });
 });
+
+test("Praxis: Montageplatte – Gruppe aus Block und gekoppelter Bohrung duplizieren, Kopie anheben, speichern, öffnen, exportieren", async ({ page }) => {
+  await neu(page);
+  await quader(page, 100, 60, 6);
+  await quader(page, 30, 20, 8, 10, 10, 6);
+  await sackloch(page, "4,2", "5");
+  // Block (Form 1) und Bohrung (Form 2) gemeinsam wählen und mit Versatz kopieren
+  await formWaehlen(page, 1);
+  await page.locator(".formliste li").nth(2).getByRole("button").first().click({ modifiers: ["Shift"] });
+  await page.getByTestId("gruppe-duplizieren").click();
+  const kopie = await speichern(page, "B10-praxis-gruppe");
+  const f = kopie.saved.eigene[0].formen;
+  expect(f).toHaveLength(5);
+  expect(f[4].bezug_fid).toBe(f[3].fid);
+  expect(f[2].bezug_fid).toBe(f[1].fid);
+  expect(f[4].bezug_tiefe_mm).toBe(5);
+  // Kopierten Block anheben: nur die kopierte Bohrung folgt
+  await formWaehlen(page, 3);
+  await feld(page, "form-z", 8);
+  const hoch = (await speichern(page, "B10-praxis-gruppe-hoch")).saved.eigene[0].formen;
+  expect(hoch[3].z_mm).toBe(8);
+  expect(hoch[4]).toMatchObject({ bezug_tiefe_mm: 5, z_mm: 11 });
+  expect(hoch[2]).toMatchObject({ bezug_tiefe_mm: 5, z_mm: 9 });
+  // Die Kopie (um 10 mm versetzt) überdeckt die Original-Bohrung bei x = 25: nur die kopierte Bohrung bei x = 35 bleibt sichtbar
+  await erwartung("B10-praxis-gruppe", { huelle: [100, 60, 16], bohrungen: [
+    { r: 2.1, x: 35, y: 20, tiefe: 5, z_von: 11, boden: 11 },
+  ] });
+  await exportieren(page, "B10-praxis-gruppe");
+});

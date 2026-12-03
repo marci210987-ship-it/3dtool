@@ -86,4 +86,4 @@ ziel.mkdir(parents=True, exist_ok=True)
 (ziel / "ui-messung-beta10.json").write_text(json.dumps(zeilen, indent=1, ensure_ascii=False), encoding="utf-8")
 print("UIMESSUNG10", len(zeilen), "Szenarien,", len(fehler), "Abweichungen")
 for f in fehler:
-    print("UIMESSUNG10 ABW", f)
+    print("UIMESSUNG10 ABW", str(f).encode("ascii", "replace").decode())
