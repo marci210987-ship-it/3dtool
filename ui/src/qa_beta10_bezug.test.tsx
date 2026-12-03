@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BohrungPanel } from "./lochkreis_panel";
 import { bedingungenAnwenden, bedingungenBereinigen } from "./bedingungen";
-import { bohrungsBezug, formAbhaengigkeitenAktualisieren, neuesTeil, oberflaecheBei, type Eigenteil, type Form } from "./zeichnen";
+import { bohrungsBezug, formAbhaengigkeitenAktualisieren, neuesTeil, oberflaecheBei, teilDuplizieren, type Eigenteil, type Form } from "./zeichnen";
 
 afterEach(cleanup);
 
@@ -157,5 +157,34 @@ describe("Keil: Die Tiefe wird von der schrägen Fläche an der Bohrstelle gemes
     expect(teil.formen[1]).toMatchObject({ x: 10, y: 10, z_mm: 7 - 2 }); // Fläche bei y = 10: 4 + 12 * 0.25 = 7
     const steiler = pipeline({ ...teil, formen: teil.formen.map((f) => (f.fid === "k" ? ({ ...f, keil_mm: 20 } as Form) : f)) });
     expect(steiler.formen[1]).toMatchObject({ z_mm: 4 + 20 * 0.25 - 2 });
+  });
+});
+
+describe("Duplizieren eines Bauteils behält die Höhenkopplung der Kopie an die eigenen Formen", () => {
+  it("Bohrung der Kopie folgt der Form der Kopie, nicht der des Originals", async () => {
+    const unten = { typ: "rechteck", fid: "u", x: 0, y: 0, b: 80, t: 60, h_mm: 6, loch: false } as Form;
+    const oben = { typ: "rechteck", fid: "o", x: 12, y: 14, b: 30, t: 20, h_mm: 6, z_mm: 4, loch: false } as Form;
+    const original = pipeline((await bohren(teilMit([unten, oben]), 1, "sackloch", "3,417", "2,7")).neu!);
+    const kopie = teilDuplizieren(original, [original]);
+    const kopieOben = kopie.formen[1];
+    const kopieLoch = kopie.formen[2];
+    expect(kopieLoch.bezug_fid).toBe(kopieOben.fid);
+    expect(kopieOben.fid).not.toBe("o");
+    // Die Kopie anheben: nur ihr Loch folgt
+    const kopieAngehoben = pipeline({ ...kopie, formen: kopie.formen.map((f) => (f.fid === kopieOben.fid ? ({ ...f, z_mm: 5.4 } as Form) : f)) });
+    expect(kopieAngehoben.formen[2]).toMatchObject({ z_mm: 11.4 - 2.7 });
+    expect(original.formen[2]).toMatchObject({ z_mm: 10 - 2.7 });
+  });
+
+  it("Skizzenbezüge der Kopie zeigen auf die Formen der Kopie", () => {
+    const basis = { typ: "rechteck", fid: "b", x: 0, y: 0, b: 10, t: 10, h_mm: 5, loch: false } as Form;
+    const flaeche = { typ: "rechteck", fid: "s1", x: 2, y: 2, b: 4, t: 4, z_mm: 5, h_mm: 3, bezug_fid: "b", loch: false } as Form;
+    const teil = { ...teilMit([basis, flaeche], 5), skizzen: [{ id: "sk", name: "S", flaeche: "oben", elemente: [], bedingungen: [], operation: "aufbauen", tiefe_mm: 3, bezug_fid: "b", zielFormFids: ["s1"], zielFormMap: { k1: "s1" } }] } as unknown as Eigenteil;
+    const kopie = teilDuplizieren(teil, [teil]);
+    const sk = kopie.skizzen![0];
+    expect(sk.bezug_fid).toBe(kopie.formen[0].fid);
+    expect(sk.zielFormFids).toEqual([kopie.formen[1].fid]);
+    expect(sk.zielFormMap).toEqual({ k1: kopie.formen[1].fid });
+    expect(kopie.formen[1].bezug_fid).toBe(kopie.formen[0].fid);
   });
 });

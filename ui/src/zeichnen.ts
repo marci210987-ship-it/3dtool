@@ -1585,6 +1585,18 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
     if (f.fid) idMap.set(f.fid, neuFid);
     return { ...f, fid: neuFid, ...(f.dreh3d ? { dreh3d: drehungKopie(f.dreh3d) } : {}) } as Form;
   });
+  // Höhenkopplung (bezug_fid) der Kopie zeigt auf die Formen der Kopie, nicht auf die des Originals
+  for (let i = 0; i < formen.length; i++) {
+    const bezug = formen[i].bezug_fid;
+    if (bezug && idMap.has(bezug)) formen[i] = { ...formen[i], bezug_fid: idMap.get(bezug)! } as Form;
+  }
+  const kennung = (id: string) => idMap.get(id) ?? id;
+  const skizzen = teil.skizzen?.map((sk) => ({
+    ...sk,
+    ...(sk.bezug_fid ? { bezug_fid: kennung(sk.bezug_fid) } : {}),
+    ...(sk.zielFormFids ? { zielFormFids: sk.zielFormFids.map(kennung) } : {}),
+    ...(sk.zielFormMap ? { zielFormMap: Object.fromEntries(Object.entries(sk.zielFormMap).map(([k, v]) => [kennung(k), kennung(v)])) } : {}),
+  }));
   const bedingungen = (teil.bedingungen ?? [])
     .filter((b) => idMap.has(b.quelle) && idMap.has(b.ziel))
     .map((b) => ({ ...b, quelle: idMap.get(b.quelle)!, ziel: idMap.get(b.ziel)! }));
@@ -1605,6 +1617,7 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
     z_mm: bereinigen(Math.max(0, (teil.z_mm ?? 0) + versatz[2])),
     formen,
     bedingungen,
+    ...(skizzen ? { skizzen } : {}),
     seitenloecher: (teil.seitenloecher ?? []).map((l) => ({ ...l })),
     profil: (teil.profil ?? []).map((p) => [...p] as Punkt),
     ...(teil.dreh3d ? { dreh3d: drehungKopie(teil.dreh3d) } : {}),

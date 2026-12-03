@@ -1,14 +1,10 @@
 import { useEffect, useState } from "react";
 import { formatMm, MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import { aussenBox, bodenDickeUnterLoch, bereinigen, bereinigenFein, bohrungsBezug, bohrungsOberkante, formMitte, gesamthoehe, istGedreht3d, KOPPELBARE_TYPEN, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bereinigen, bereinigenFein, bohrungsBezug, bohrungsOberkante, formMitte, gesamthoehe, istGedreht3d, KOPPELBARE_TYPEN, type Eigenteil, type Form } from "./zeichnen";
+import { bohrungAnlegen } from "./bohrung";
 
-/**
- * Anforderungsänderung 0.9.4-beta.8: Die Vorabprüfung der Materialtiefe ist abgeschaltet. Der Anwender entscheidet selbst, ob eine
- * Bohrung durchgeht. Der Code (`bodenDickeUnterLoch`) bleibt für eine optionale spätere Verwendung erhalten.
- */
-export const SACKLOCH_VORABPRUEFUNG = false;
-const SACKLOCH_DURCHBRUCH = "Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.";
+export { SACKLOCH_VORABPRUEFUNG } from "./bohrung";
 
 export interface Bezugsmitte {
   x: number;
@@ -429,69 +425,25 @@ export function BohrungPanel({
       return;
     }
 
-    const r = bereinigenFein(effD / 2);
-    const formen: Form[] = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
-    const bedingungen: Bedingung[] = [...(teil.bedingungen || [])];
-    // Bezug der Mittig-/Randabstand-Bedingung ist die gewählte Form (dieselbe, auf deren Mitte und Oberkante gebohrt wird), nicht
-    // zwingend die erste: sonst springt das Loch bei mehreren Körpern auf den ersten.
-    const bezugForm = bezug.index !== undefined ? formen[bezug.index] : undefined;
-    const koppelbar = bezugForm !== undefined && KOPPELBARE_TYPEN.includes(bezugForm.typ);
-    const lochId = crypto.randomUUID();
-    let x = bezug.x;
-    let y = bezug.y;
-
-    if (istRund && lage === "polar" && bezug.form?.typ === "kreis") {
-      const ab = abRund;
-      const w = (wRund * Math.PI) / 180;
-      const rad = Math.max(0, bezug.form.r - ab);
-      x = bereinigen(bezug.x + rad * Math.cos(w));
-      y = bereinigen(bezug.y + rad * Math.sin(w));
+    const ergebnis = bohrungAnlegen(teil, bezug, {
+      art: bohrArt,
+      durchmesser: effD,
+      tiefe: tiefeW,
+      senkD: bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].senk : senkW,
+      lage,
+      istRund,
+      seiteX,
+      abstandX: axW,
+      seiteY,
+      abstandY: ayW,
+      randAbstand: abRund,
+      winkel: wRund,
+    });
+    if ("fehler" in ergebnis) {
+      setBohrFehler({ tiefe: ergebnis.fehler });
+      return;
     }
-
-    const extra: Partial<Extract<Form, { typ: "kreis" }>> = {};
-    if (bohrArt === "sackloch") {
-      const t = tiefeW;
-      // Vorabprüfung (B4-01): Unter dem Lochboden muss Material bleiben. Keine automatische Kürzung; verbindlich prüft das Backend.
-      // Der Bohrungsstart ist die Oberkante der gewählten Form (z_mm + Höhe), nicht die Standardhöhe des Bauteils (B8-01).
-      const oberkante = bohrungsOberkante(teil, bezug.form, x, y);
-      const boden = SACKLOCH_VORABPRUEFUNG ? bodenDickeUnterLoch(teil, x, y, bereinigenFein(oberkante - t)) : null;
-      if (boden !== null && boden <= 1e-9) {
-        setBohrFehler({ tiefe: SACKLOCH_DURCHBRUCH });
-        return;
-      }
-      extra.sackloch = true;
-      extra.z_mm = Math.max(0, bereinigenFein(oberkante - t));
-      extra.h_mm = bereinigenFein(t + 1);
-      // Tiefe von der Oberkante der Bezugsform: Das Loch folgt Änderungen von Z, Höhe und Position der Form (B9-02)
-      if (bezugForm?.fid) {
-        extra.bezug_fid = bezugForm.fid;
-        extra.bezug_tiefe_mm = t;
-      }
-    } else if (bohrArt === "senkung") {
-      extra.senk_art = "senkung";
-      extra.senk_d_mm = senkW;
-      extra.senk_seite = "oben";
-    } else if (bohrArt === "schraube") {
-      extra.senk_art = "senkung";
-      extra.senk_d_mm = SCHRAUBE_WERTE[schraube].senk;
-      extra.senk_seite = "oben";
-    }
-
-    formen.push({ typ: "kreis", fid: lochId, x, y, r, loch: true, ...extra });
-    if (bezugForm?.fid && koppelbar && lage === "mittig") {
-      bedingungen.push({ art: "mittig", quelle: bezugForm.fid, ziel: lochId });
-    } else if (bezugForm?.fid && koppelbar && lage === "rand" && !istRund) {
-      bedingungen.push({
-        art: "randabstand",
-        quelle: bezugForm.fid,
-        ziel: lochId,
-        seite_x: seiteX,
-        abstand_x: axW,
-        seite_y: seiteY,
-        abstand_y: ayW,
-      });
-    }
-    onAnwenden({ ...teil, formen, bedingungen }, formen.length - 1);
+    onAnwenden(ergebnis.teil, ergebnis.index);
   }
 
   return (
