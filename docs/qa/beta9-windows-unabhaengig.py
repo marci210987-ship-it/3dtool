@@ -1,11 +1,4 @@
-"""Exercise the installed app using Windows UI Automation instead of WebView debugging.
-
-Variante für 0.9.4-beta.9 (Kopie von beta8-windows-uia.py, ergänzt um B8-01: Sackloch in lokal angehobener Platte).
-Beta.8: (Kopie von beta5-windows-uia.py). Anforderungsänderung: Die Sackloch-Durchbruchprüfung ist abgeschaltet;
-neben dem gültigen Sackloch (Restboden 0,287 mm) wird das zu tiefe Sackloch (Ø 3,317 mm, Tiefe 4,7317 mm in 4 mm Material)
-übernommen und exportiert (früher: abgelehnt). Danach folgen Altprojekt, Maßkopplung und die Beta-7-Fixture mit Öffnung von
-unten im Sacklochboden (früher: Export gesperrt, jetzt: exportierbar).
-"""
+"""Exercise and measure two bore scenarios in the installed Windows application."""
 import json
 import os
 from pathlib import Path
@@ -122,84 +115,41 @@ def text(name, value):
     auto.SendKeys("{Ctrl}a" + value + "{Tab}", waitTime=0.15)
 
 
-try:
-    press("Neues Bauteil")
-    text("B", "61")
-    text("T", "43")
-    text("H", "4")
-    press("+ Hinzufügen")
-    press("Bohrung")
-    combo = find("ComboBoxControl", "Bohrungsart")
-    combo.SetFocus()
-    auto.SendKeys("{Home}{Down}{Tab}", waitTime=0.2)
-    text("Durchmesser Ø (mm)", "3,317")
-    text("Tiefe (mm)", "3,713")
-    press("Bohrung setzen")
-    # Das zu tiefe Sackloch (4,7317 mm in 4 mm Material) folgt als zweites Loch im selben Ort: Es entfernt den Restboden von
-    # 0,287 mm und wird ohne Durchbruchsperre übernommen (ein zweites Loch ohne Materialabtrag wäre ein Abtragsfehler).
-    text("Tiefe (mm)", "4,7317")
-    press("Bohrung setzen")
-    print("Windows UI Automation: too deep blind hole accepted (no breakthrough check)", flush=True)
-    press("Auswählen")
-    press("Speichern")
-    project_dir = Path(os.environ["CADSTUDIO_HOME"]) / "projekte"
-    saved = wait_file(project_dir)
-    formen = json.loads(saved.read_text(encoding="utf-8"))["eigene"][0]["formen"]
-    hole, deep = formen[1], formen[2]
-    assert deep["sackloch"] is True and deep["z_mm"] == 0 and abs(deep["h_mm"] - 5.7317) < 1e-9, deep
-    assert hole["sackloch"] is True and hole["z_mm"] == 0.287, hole
-    print("Windows UI Automation: deep and valid blind holes added and saved with marker", flush=True)
-    open_project(saved)
-    export_project()
-    print("Windows UI Automation: saved blind hole opened and exported", flush=True)
-
-    press("← Zurück zur Workbench")
-    open_project(Path("docs/qa/beta3-fixtures/Kegelstumpf-Alt.cadstudio.json"))
-    action("E1 · Kegelstumpf", "ButtonControl")
-    press("Duplizieren")
-    find("TextControl", "Bestandsmaß", contains=True)
-    press("Speichern")
-    legacy = json.loads(wait_file(project_dir).read_text(encoding="utf-8"))
-    assert [t["formen"][0]["r2"] for t in legacy["eigene"]] == [0.0125, 0.0125]
-    print("Windows UI Automation: legacy project opened, duplicated and saved with notice", flush=True)
-
-    open_project(Path("docs/qa/beta4-nachweise/T-breitenkopplung.cadstudio.json"))
-    find("TextControl", "Die Kopplung ergibt für die Breite 0,049 mm", contains=True)
-    action("E1 · Eigenes Teil 1", "ButtonControl")
-    summary = find("ButtonControl", "Erweiterte Bauteil-Einstellungen")
-    summary.SetFocus()
-    auto.SendKeys("{Enter}", waitTime=0.25)
-    press("Bearbeiten")
-    text("Versatz Breite (mm, z. B. -4)", "-5")
-    press("Bedingung übernehmen")
-    press("Speichern")
-    corrected = json.loads(wait_file(project_dir).read_text(encoding="utf-8"))
-    assert corrected["eigene"][0]["formen"][1]["b"] == 3.12731
-    export_project()
-    print("Windows UI Automation: saved constraint diagnosed, repaired, and exported", flush=True)
-
-    press("← Zurück zur Workbench")
-    open_project(Path("docs/qa/beta7-unabhaengig/sackloch-boden-durchbruch.cadstudio.json"))
-    export_project()
-    print("Windows UI Automation: floor-opening fixture exported (intentional overlap allowed)", flush=True)
-
-    # B8-01: Platte 61 x 43 x 4 mm lokal um 2 mm angehoben, Sackloch Ø 3,317 mm, 3,2 mm tief: Start an der Oberkante (6 mm)
-    press("← Zurück zur Workbench")
-    press("← Startseite")
-    press("Neues Bauteil")
+def start_new_part():
+    button = find("ButtonControl", "Neues Bauteil")
+    button.Click()
     try:
-        press("OK")  # Dialog „Ungespeicherte Änderungen verwerfen …“ bestätigen, falls er erscheint
+        find("EditControl", "B")
     except RuntimeError:
-        pass
+        button = find("ButtonControl", "Neues Bauteil")
+        button.GetInvokePattern().Invoke()
+        find("EditControl", "B")
+
+
+def select_sackloch():
+    for _ in range(3):
+        combo = find("ComboBoxControl", "Bohrungsart")
+        combo.SetFocus()
+        auto.SendKeys("{Home}{Down}", waitTime=0.25)
+        auto.SendKeys("{Tab}", waitTime=0.25)
+        try:
+            find("EditControl", "Tiefe (mm)")
+            return
+        except RuntimeError:
+            pass
+    raise RuntimeError("Could not select Sackloch in Bohrungsart")
+
+
+try:
+    start_new_part()
+    project_dir = Path(os.environ["CADSTUDIO_HOME"]) / "projekte"
     text("B", "61")
     text("T", "43")
     text("H", "4")
     press("+ Hinzufügen")
     text("Z (mm)", "2")
     press("Bohrung")
-    combo = find("ComboBoxControl", "Bohrungsart")
-    combo.SetFocus()
-    auto.SendKeys("{Home}{Down}{Tab}", waitTime=0.2)
+    select_sackloch()
     text("Durchmesser Ø (mm)", "3,317")
     text("Tiefe (mm)", "3,2")
     press("Bohrung setzen")
@@ -230,9 +180,7 @@ try:
     text("Y (mm)", "8")
     text("Z (mm)", "6")
     press("Bohrung")
-    combo = find("ComboBoxControl", "Bohrungsart")
-    combo.SetFocus()
-    auto.SendKeys("{Home}{Down}{Tab}", waitTime=0.2)
+    select_sackloch()
     text("Durchmesser Ø (mm)", "2,137")
     text("Tiefe (mm)", "2,1")
     press("Bohrung setzen")
