@@ -416,3 +416,17 @@ Codex-Reproduktion (Platte 61 × 43 × 4 mm lokal um 2 mm angehoben, Sackloch Ø
 | Praxisprojekte A–N (17 Exporte, `beta7-praxis-vergleich.py`) | 17 von 17: STEP gültig und ein Solid, STL geschlossen, 3MF-Dreiecke gleich STL, FCStd neu berechenbar, Volumina gleich den Referenzständen |
 
 Isolierte Testverzeichnisse (eigenes Test-Home, Ausgabe nach `%TEMP%`). Das Ergebnis von `beta8-hoehenbezug.py` für das gespeicherte beta.8-Projekt (`z_mm` 0,8) bleibt absichtlich unverändert (Bestand); mit `z_mm` 2,8 liegen 0,01 und 0,79 mm über dem Boden im Material und ab 0,81 mm im Hohlraum. Nachweise: `docs/qa/beta9-nachweise/`. Slicebarkeit und Testdruck ungeprüft.
+
+### Installer 0.9.4-beta.9 (Produktcommit `7258860`, Push-Lauf 47066762992, PR-Lauf 47066771613, beide grün)
+
+| Artefakt | SHA-256 |
+|---|---|
+| `CAD Studio_0.9.4-beta.9_x64-setup.exe` | `f6ad84295a8f63c28588c5cf39b7abffef1c24cdeb8ef51824256dd23c40a297` |
+| `CAD Studio_0.9.4-beta.9_x64_en-US.msi` | `b46f1182453db045d123e737247d17701292df1a4588e5914460d306323262d4` |
+
+Ablage: `CAD Studio Releases/0.9.4-beta.9/`. Beide Hashes stimmen mit `SHA256SUMS.txt` überein (lokal neu berechnet und im Workflow geprüft).
+
+Tatsächlich durchgeführte Prüfungen:
+- **Windows-UI-Automation auf dem GitHub-Runner** (Workflow `.github/workflows/qa-beta9-installers-ui.yml`, Skript `docs/qa/beta9-windows-uia.py`, Lauf 47077433806 für Commit `c8db388`, grün): EXE und MSI installiert, gestartet, mit der echten Oberfläche bedient und deinstalliert. Alle Schritte der beta.8 (gültiges und zu tiefes Sackloch, Speichern und Wiederöffnen, Export in allen vier Formaten, Altprojekt mit Duplikat, Maßkopplung, Boden-Fixture) und neu **B8-01 in der installierten Oberfläche**: Platte 61 × 43 × 4 mm, lokales Z 2 mm, Sackloch Ø 3,317 mm / 3,2 mm Tiefe; das gespeicherte Projekt enthält `z_mm` 2,8 und `h_mm` 4,2, der Export gelingt. Entwicklung des Skripts: Der erste Lauf scheiterte nur an der Navigation des neuen Szenarios (Dialog „Ungespeicherte Änderungen verwerfen“ beim neuen Bauteil, wird jetzt bestätigt).
+- **Lokal, still installierte Setup-EXE:** Installation, Programmstart (Prozess und eingebetteter Dienst, `/health` antwortet), Deinstallation. Das mit der Oberfläche der beta.9 erzeugte B8-01-Projekt (`docs/qa/beta9-nachweise/B9-angehoben.cadstudio.json`) wurde mit Sidecar und FreeCAD der Installation exportiert und mit `docs/qa/beta9-ui-messung.py` unabhängig gemessen: gültiger einzelner Solid, Zylinder Ø 3,317 mm von Z 0,8 bis 4,0 mm (Tiefe 3,2 mm, Restboden 0,8 mm, Öffnung oben), Volumen 10 464,3477 mm³ (Soll 10 464,3477 mm³), alle vier Formate. Dazu die Fälle der beta.8 (gültiges Sackloch 10 474,7173 mm³, zu tiefes Sackloch 10 457,4347 mm³, versetzte Tasche, Querbohrung, Gegenbohrung, Boden-Fixture, leere Lochtiefe und Z weiterhin „unvollständig“, Ø 0,057 mm / 0,0567 mm Tiefe exakt in allen vier Formaten).
+- **Nicht durchgeführt:** Lokale MSI-Installation (keine Administratorrechte; die MSI wurde nur auf dem Runner installiert), manuelle Mausbedienung der lokal installierten Oberfläche (stattdessen UI-Automation auf dem Runner), Slicebarkeit und Testdruck.
