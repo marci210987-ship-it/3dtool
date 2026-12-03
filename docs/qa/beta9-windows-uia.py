@@ -165,6 +165,10 @@ try:
     press("← Zurück zur Workbench")
     press("← Startseite")
     press("Neues Bauteil")
+    try:
+        press("OK")  # Dialog „Ungespeicherte Änderungen verwerfen …“ bestätigen, falls er erscheint
+    except RuntimeError:
+        pass
     text("B", "61")
     text("T", "43")
     text("H", "4")
