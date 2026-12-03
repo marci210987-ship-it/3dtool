@@ -1,0 +1,118 @@
+name: QA beta.9 official installers (UI-Automation der installierten Anwendung)
+
+on:
+  push:
+    branches: ["integration/0.9.4-beta"]
+    paths:
+      - ".github/workflows/qa-beta9-installers-ui.yml"
+      - "docs/qa/beta9-windows-uia.py"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  official-installers:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      FREECAD_VERSION: "1.1.4"
+      FREECAD_ARCHIV: FreeCAD_1.1.4-Windows-x86_64-py311.7z
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cad-studio-windows-*
+          path: official-installers
+          run-id: 47066762992
+          github-token: ${{ github.token }}
+      - name: Verify exact official binaries
+        shell: pwsh
+        run: |
+          $hashes = @{
+            "CAD Studio_0.9.4-beta.9_x64-setup.exe" = "f6ad84295a8f63c28588c5cf39b7abffef1c24cdeb8ef51824256dd23c40a297"
+            "CAD Studio_0.9.4-beta.9_x64_en-US.msi" = "b46f1182453db045d123e737247d17701292df1a4588e5914460d306323262d4"
+          }
+          $manifest = @(Get-ChildItem official-installers -Filter SHA256SUMS.txt -Recurse)
+          if ($manifest.Count -ne 1) { throw "Expected one checksum manifest" }
+          foreach ($name in $hashes.Keys) {
+            $file = @(Get-ChildItem official-installers -Recurse -File | Where-Object Name -eq $name)
+            if ($file.Count -ne 1) { throw "Expected one binary: $name" }
+            $line = "$($hashes[$name])  $name"
+            if ($line -notin (Get-Content -LiteralPath $manifest[0].FullName)) { throw "Manifest mismatch: $name" }
+            $actual = (Get-FileHash -LiteralPath $file[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $hashes[$name]) { throw "Binary checksum mismatch: $name" }
+            Write-Host "$actual  $name"
+            $kind = if ($name.EndsWith(".msi")) { "msi" } else { "nsis" }
+            $directory = New-Item -ItemType Directory -Force "src-tauri/target/release/bundle/$kind"
+            Copy-Item -LiteralPath $file[0].FullName -Destination $directory.FullName
+          }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the Windows UI Automation client
+        run: python -m pip install uiautomation==2.0.29
+      - name: Install, exercise and uninstall the official binaries
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $failures = @()
+          $lines = Get-Content .github/workflows/windows.yml
+          $steps = @(
+            "Installierte App starten und Dienst prüfen",
+            "Installierte FreeCAD-Anbindung, Projekt und Export prüfen",
+            "EXE-Deinstallation und MSI-Installation prüfen"
+          )
+          foreach ($step in $steps) {
+            $index = [Array]::IndexOf($lines, "      - name: $step")
+            if ($index -lt 0) { throw "Missing smoke step: $step" }
+            $i = $index + 1
+            while ($i -lt $lines.Length -and $lines[$i] -ne "        run: |") {
+              if ($lines[$i] -like "      - *") { throw "Missing script: $step" }
+              $i++
+            }
+            $script = @()
+            for ($i++; $i -lt $lines.Length -and ($lines[$i] -eq "" -or $lines[$i].StartsWith("          ")); $i++) {
+              $script += if ($lines[$i].Length -ge 10) { $lines[$i].Substring(10) } else { "" }
+            }
+            if ($script.Count -eq 0) { throw "Empty script: $step" }
+            Write-Host "::group::$step"
+            if ($step -eq "EXE-Deinstallation und MSI-Installation prüfen") {
+              $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-beta9-msi-ui"
+              $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-beta9-msi-webview"
+              $hook = '$env:PYTHONUTF8 = "1"'
+              $hook += "`n" + 'python docs/qa/beta9-windows-uia.py $app.Id'
+              $hook += "`n" + 'if ($LASTEXITCODE -ne 0) { $failures += "Installed MSI UI Automation did not complete" }'
+              $testLine = 'if (-not $gesund) { throw "Installierte MSI-App antwortet nicht" }'
+              $original = $script -join "`n"
+              if (-not $original.Contains($testLine)) { throw "MSI health-check insertion point missing" }
+              $script = @($original.Replace($testLine, "$testLine`n$hook"))
+            }
+            . ([scriptblock]::Create($script -join "`n"))
+            if (-not $?) { throw "Failed: $step" }
+            Write-Host "::endgroup::"
+            if ($step -eq "Installierte FreeCAD-Anbindung, Projekt und Export prüfen") {
+              try {
+                $env:FREECADCMD = $fc.FullName
+                $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-beta9-ui"
+                $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-beta9-webview"
+                $app = Start-Process $exe.FullName -PassThru
+                try {
+                  $env:PYTHONUTF8 = "1"
+                  python docs/qa/beta9-windows-uia.py $app.Id
+                  if ($LASTEXITCODE -ne 0) { throw "Installed Windows UI Automation did not complete" }
+                } finally {
+                  if (-not $app.HasExited) {
+                    $null = $app.CloseMainWindow()
+                    if (-not $app.WaitForExit(15000)) { Stop-Process -Id $app.Id -Force }
+                  }
+                }
+              } catch {
+                $failures += $_.ToString()
+              }
+            }
+          }
+          if ($failures.Count) { throw ($failures -join "; ") }
