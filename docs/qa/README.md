@@ -372,3 +372,18 @@ Bewusste Anforderungsänderung auf Anweisung des Nutzers (Beschreibung und Begr�
 | Praxisprojekte A–N (17 Exporte, `docs/qa/beta7-praxis-vergleich.py`, `docs/qa/beta8-nachweise/praxis-vergleich.json`) | 17 von 17: STEP gültig und ein Solid, STL geschlossen, 3MF-Dreiecke gleich STL, FCStd neu berechenbar, Volumina gleich den Referenzständen |
 
 Slicebarkeit und Testdruck ungeprüft.
+
+### Installer 0.9.4-beta.8 (Produktcommit `84c10ad`, Push-Lauf 46888749835, PR-Lauf 46888764048, beide grün)
+
+| Artefakt | SHA-256 |
+|---|---|
+| `CAD Studio_0.9.4-beta.8_x64-setup.exe` | `57c792c0f7fb507d9a3444f874b8de68189556324e28cabeff0edf86973aa171` |
+| `CAD Studio_0.9.4-beta.8_x64_en-US.msi` | `7bb57adf95f07e955e13bc70af78e41347e77ac4865310648972c0de337a4708` |
+
+Ablage: `CAD Studio Releases/0.9.4-beta.8/`. Beide Hashes stimmen mit `SHA256SUMS.txt` überein (lokal neu berechnet und im Workflow geprüft).
+
+Tatsächlich durchgeführte Prüfungen:
+- **Windows-UI-Automation auf dem GitHub-Runner** (Workflow `.github/workflows/qa-beta8-installers-ui.yml`, Skript `docs/qa/beta8-windows-uia.py`, Lauf 46902591236 für Commit `f3efea8`, grün): EXE und MSI installiert, gestartet, mit der echten Oberfläche bedient und deinstalliert. Schritte: gültiges Sackloch (Restboden 0,287 mm) gesetzt, danach zu tiefes Sackloch (Ø 3,317 mm, Tiefe 4,7317 mm in 4 mm Material) ohne Sperre übernommen, beide mit Marker gespeichert, Projekt wieder geöffnet und als STL, STEP, 3MF und FCStd exportiert, Altprojekt (Kegelstumpf) dupliziert und mit Hinweis gespeichert, Maßkopplung diagnostiziert, repariert und exportiert, Beta-7-Fixture mit Öffnung von unten im Sacklochboden exportiert; dazu Healthcheck und FreeCAD-Anbindung.
+- **Entwicklung des Skripts:** Der erste Lauf scheiterte am Skript (das zweite Loch lag im Hohlraum des bereits durchgehenden ersten Lochs und entfernte kein Material; Reihenfolge vertauscht). Zwei weitere Läufe scheiterten einmal an einem flüchtigen COM-Fehler der UI-Automation beim Durchlaufen der Steuerelemente (`An event was unable to invoke any of the subscribers`, jeweils in einem der beiden Durchläufe EXE oder MSI an wechselnder Stelle); das Skript wiederholt die Suche jetzt bei einem COM-Fehler. Alle Läufe für `9da0d7a` und `f3efea8` sind grün.
+- **Lokal, still installierte Setup-EXE:** Installation, Programmstart (Prozess und eingebetteter Dienst, `/health` antwortet), Deinstallation. Über Sidecar und FreeCAD der Installation: gültiges Sackloch exakt (10 474,7173 mm³), zu tiefes Sackloch als Durchgangsbohrung exakt (10 457,4347 mm³), versetzte Tasche unter dem Loch (10 425,326 mm³), Querbohrung durch die ganze Wand (10 356,9115 mm³), Gegenbohrung von unten (3 475,5929 mm³) und Boden-Fixture der QA beta.7 (3 147,218 mm³) exportierbar mit gültigem einzelnem Solid und allen vier Formaten, leere Lochtiefe und Z-Position weiterhin abgelehnt („unvollständig“), Sackloch Ø 0,057 mm / 0,0567 mm Tiefe exakt (23 999,9999 mm³) in allen vier Formaten.
+- **Nicht durchgeführt:** Lokale MSI-Installation (keine Administratorrechte; die MSI wurde nur auf dem Runner installiert), manuelle Mausbedienung der lokal installierten Oberfläche (stattdessen UI-Automation auf dem Runner), Slicebarkeit und Testdruck.
