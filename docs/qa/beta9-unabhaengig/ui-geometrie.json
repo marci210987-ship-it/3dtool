@@ -570,5 +570,147 @@
         "material_knapp_ueber_zylinder": false
       }
     ]
+  },
+  "QA9-Kopplung-Duplikat-1": {
+    "step_mm3": 31168.784283629626,
+    "stl_mm3": 31168.802734375,
+    "3mf_mm3": 31168.806640625,
+    "triangles": 612,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      80.0,
+      60.0,
+      10.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "durchmesser_mm": 2.137,
+        "achsenrichtung": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "bodenpunkt": [
+          28.0,
+          29.0,
+          8.2
+        ],
+        "ende": [
+          28.0,
+          29.0,
+          10.0
+        ],
+        "tiefe_mm": 1.8000000000000007,
+        "material_axial_relativ_zum_zylinderboden_mm": [
+          [
+            -8.2,
+            0.0
+          ]
+        ],
+        "material_knapp_unter_zylinder": true,
+        "material_knapp_ueber_zylinder": false
+      },
+      {
+        "durchmesser_mm": 3.417,
+        "achsenrichtung": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "bodenpunkt": [
+          33.0,
+          29.0,
+          7.3
+        ],
+        "ende": [
+          33.0,
+          29.0,
+          10.0
+        ],
+        "tiefe_mm": 2.7,
+        "material_axial_relativ_zum_zylinderboden_mm": [
+          [
+            -7.3,
+            -2.6645352591003757e-15
+          ]
+        ],
+        "material_knapp_unter_zylinder": true,
+        "material_knapp_ueber_zylinder": false
+      }
+    ]
+  },
+  "QA9-Kopplung-Duplikat-2": {
+    "step_mm3": 31168.784283629626,
+    "stl_mm3": 31168.849609375,
+    "3mf_mm3": 31168.84375,
+    "triangles": 612,
+    "bounds_mm": [
+      90.0,
+      0.0,
+      0.0,
+      80.0,
+      60.0,
+      10.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "durchmesser_mm": 2.137,
+        "achsenrichtung": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "bodenpunkt": [
+          118.0,
+          29.0,
+          8.2
+        ],
+        "ende": [
+          118.0,
+          29.0,
+          10.0
+        ],
+        "tiefe_mm": 1.8000000000000007,
+        "material_axial_relativ_zum_zylinderboden_mm": [
+          [
+            -8.2,
+            0.0
+          ]
+        ],
+        "material_knapp_unter_zylinder": true,
+        "material_knapp_ueber_zylinder": false
+      },
+      {
+        "durchmesser_mm": 3.417,
+        "achsenrichtung": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "bodenpunkt": [
+          123.0,
+          29.0,
+          7.3
+        ],
+        "ende": [
+          123.0,
+          29.0,
+          10.0
+        ],
+        "tiefe_mm": 2.7,
+        "material_axial_relativ_zum_zylinderboden_mm": [
+          [
+            -7.3,
+            -2.6645352591003757e-15
+          ]
+        ],
+        "material_knapp_unter_zylinder": true,
+        "material_knapp_ueber_zylinder": false
+      }
+    ]
   }
 }
