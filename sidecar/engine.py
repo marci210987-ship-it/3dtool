@@ -592,12 +592,18 @@ _PROJEKT_SPEICHERSPERRE = threading.Lock()
 _PROJEKT_SPEICHERFOLGEN: dict[str, int] = {}
 
 
-def speichere_und_merke(projekt_dict: dict, pfad: str, speicher_id: str = "", speicher_folge: int = 0) -> dict:
+def speichere_und_merke(projekt_dict: dict, pfad: str, speicher_id: str = "", speicher_folge: int = 0, eigener_pfad: str | None = None, ersetzen: bool = False) -> dict:
     projekt = Projekt.from_dict(projekt_dict)
     with _PROJEKT_SPEICHERSPERRE:
         if speicher_id and speicher_folge <= _PROJEKT_SPEICHERFOLGEN.get(speicher_id, 0):
             return {"ok": False, "fehler": "Dieser Speicherstand wurde durch eine neuere Speicherung ersetzt."}
         erster_speicherstand = not (pfad or "").strip()
+        if eigener_pfad is not None and not erster_speicherstand and not ersetzen:
+            fremd = projekt_ziel(pfad, projekt.name)
+            eigen = Path(eigener_pfad).resolve() if (eigener_pfad or "").strip() else None
+            if fremd.exists() and (eigen is None or fremd.resolve() != eigen):
+                return {"ok": False, "existiert": True, "pfad": str(fremd.resolve()),
+                        "fehler": "Die Datei „%s“ existiert bereits und gehört nicht zu diesem Projekt." % fremd.name}
         while True:
             ziel = projekt_ziel(pfad, projekt.name)
             try:

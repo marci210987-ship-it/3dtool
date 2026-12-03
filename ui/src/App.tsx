@@ -308,7 +308,12 @@ export function App() {
     const aktuell = () => projektIdentitaet.current === id && seq === speicherSeq.current;
     const schreiben = async () => {
       try {
-        const antwort = await api("save", { path: zielPfad || (ersterSpeicherstand ? id.pfad : ""), projekt: zuSpeichern, speicher_id: id.id, speicher_folge: seq });
+        const sende = (ersetzen: boolean) => api("save", { path: zielPfad || (ersterSpeicherstand ? id.pfad : ""), projekt: zuSpeichern, speicher_id: id.id, speicher_folge: seq, eigener_pfad: id.pfad, ersetzen });
+        let antwort = await sende(false);
+        if (!antwort.ok && (antwort as { existiert?: boolean }).existiert) {
+          if (window.confirm(`${antwort.fehler}
+Soll sie überschrieben werden?`)) antwort = await sende(true);
+        }
         if (antwort.ok && antwort.pfad) id.pfad = antwort.pfad;
         if (!aktuell()) return;
         if (!antwort.ok) {

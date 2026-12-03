@@ -1033,7 +1033,12 @@ export function formVerschieben3D(form: Form, dx: number, dy: number, dz: number
   const echtesDz = neuZ - (verschoben.z_mm ?? 0);
   // Eine gedrehte Form wandert starr: auch in z wandern Drehpunkte und Drehachsen mit
   const dreh = verschoben.dreh3d && echtesDz !== 0 ? { dreh3d: drehungVersetzt(verschoben.dreh3d, 0, 0, echtesDz) } : {};
-  return { ...verschoben, ...dreh, z_mm: neuZ === 0 ? undefined : neuZ };
+  // Eine an ihre Bezugsform gekoppelte Bohrung behält die Kopplung: die Tiefe unter der Oberkante folgt der Verschiebung
+  const kopplung =
+    verschoben.bezug_fid && verschoben.bezug_tiefe_mm !== undefined && echtesDz !== 0
+      ? { bezug_tiefe_mm: Math.max(0, bereinigenFein(verschoben.bezug_tiefe_mm - echtesDz)) }
+      : {};
+  return { ...verschoben, ...dreh, ...kopplung, z_mm: neuZ === 0 ? undefined : neuZ };
 }
 
 /** Verschiebt ein vollständiges Bauteil global um (dx, dy, dz). */
@@ -1312,6 +1317,15 @@ export function booleschKombinieren(
     if (basis.formen.length === 0 || andere.some((t) => t.formen.length === 0)) {
       return { ok: false, fehler: "Mindestens ein ausgewähltes Bauteil enthält keine parametrischen Formen." };
     }
+    const mitFeatures = andere.find(
+      (t) => (t.flaechen_features ?? []).length > 0 || (t.kanten_ops ?? []).length > 0 || (t.profil ?? []).length > 0 || Boolean(t.dreh3d),
+    );
+    if (mitFeatures) {
+      return {
+        ok: false,
+        fehler: `„${mitFeatures.name}“ enthält Flächenfeatures, Kantenbearbeitungen, ein Drehprofil oder eine 3D-Drehung, die beim Kombinieren verloren gingen. Wähle dieses Bauteil als Basis oder entferne diese Bearbeitungen zuerst.`,
+      };
+    }
     const importierteFormen: Form[] = [];
     const importierteSeiten: Seitenloch[] = [];
     const seitenReihe: Seite[] = ["vorne", "rechts", "hinten", "links"];
@@ -1503,7 +1517,7 @@ export function verloreneFormBezuege(teil: Eigenteil): Array<{ fid: string; name
 }
 
 export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): Eigenteil {
-  const tiefe = skizze.operation === "aufbauen" ? bereinigenFein(skizze.tiefe_mm) : Math.max(0, bereinigen(skizze.tiefe_mm));
+  const tiefe = skizze.operation === "aufbauen" ? bereinigenFein(skizze.tiefe_mm) : Math.max(0, bereinigenFein(skizze.tiefe_mm));
   if (skizze.flaeche === "oben") {
     const trag = obersteTragForm(teil);
     const basisFormen = trag ? trag.formen : teil.formen;
@@ -1516,13 +1530,13 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
         ? obenZ
         : tiefe <= 0
           ? 0
-          : Math.max(0, bereinigen(obenZ - tiefe));
+          : Math.max(0, bereinigenFein(obenZ - tiefe));
     const h0 =
       skizze.operation === "aufbauen"
         ? tiefe
         : tiefe <= 0
           ? undefined
-          : bereinigen(tiefe + 1);
+          : bereinigenFein(tiefe + 1);
     const f: Form =
       skizze.kontur === "kreis"
         ? {
@@ -1798,10 +1812,26 @@ export function gruppeVerschieben(formen: Form[], indizes: number[], dx: number,
   return formen.map((f, i) => (menge.has(i) ? verschieben(f, dx, dy) : f));
 }
 
+/** Gibt Kopien neue fid und lässt gekoppelte Bohrungen auf die mitkopierte Bezugsform zeigen (Original-Tiefe bleibt). */
+export function kopienNeuVerbinden(originale: Form[], kopien: Form[]): Form[] {
+  const idMap = new Map<string, string>();
+  const mitId = kopien.map((k, i) => {
+    const alt = originale[i]?.fid;
+    const fid = crypto.randomUUID();
+    if (alt) idMap.set(alt, fid);
+    return { ...k, fid } as Form;
+  });
+  return mitId.map((k, i) => {
+    const neuBezug = k.bezug_fid ? idMap.get(k.bezug_fid) : undefined;
+    if (!neuBezug) return k;
+    return { ...k, bezug_fid: neuBezug, ...(originale[i].bezug_tiefe_mm !== undefined ? { bezug_tiefe_mm: originale[i].bezug_tiefe_mm } : {}) } as Form;
+  });
+}
+
 /** Hängt verschobene Kopien der gewählten Formen an. Liefert die neue Liste und die Indizes der Kopien. */
 export function gruppeKopieren(formen: Form[], indizes: number[], dx: number, dy: number): { formen: Form[]; neu: number[] } {
   const geordnet = [...indizes].filter((i) => formen[i]).sort((a, b) => a - b);
-  const kopien = geordnet.map((i) => verschieben(formen[i], dx, dy));
+  const kopien = kopienNeuVerbinden(geordnet.map((i) => formen[i]), geordnet.map((i) => verschieben(formen[i], dx, dy)));
   return { formen: [...formen, ...kopien], neu: kopien.map((_, k) => formen.length + k) };
 }
 

@@ -70,6 +70,7 @@ import {
   formMitte,
   formOberkante,
   formVerschieben3D,
+  kopienNeuVerbinden,
   gitter,
   kopieren,
   kreismuster,
@@ -800,11 +801,10 @@ export function Zeichnen({
       const dy = mitDuplikatVersatz ? duplikatVersatz.dy : 0;
       const dz = mitDuplikatVersatz ? duplikatVersatz.dz : 0;
       const geordnet = [...gruppe].filter((i) => teil.formen[i]).sort((a, b) => a - b);
-      const kopien = geordnet.map((i) => {
-        const orig = teil.formen[i];
-        const verschoben = formVerschieben3D(orig, dx, dy, dz);
-        return { ...verschoben, fid: crypto.randomUUID() } as Form;
-      });
+      const kopien = kopienNeuVerbinden(
+        geordnet.map((i) => teil.formen[i]),
+        geordnet.map((i) => formVerschieben3D(teil.formen[i], dx, dy, dz)),
+      );
       const neuFormen = [...teil.formen, ...kopien];
       formen(neuFormen);
       setMehr(kopien.map((_, k) => teil.formen.length + k));

@@ -368,6 +368,8 @@ class Handler(BaseHTTPRequestHandler):
                 _json(self, 200, speichere_und_merke(
                     anfrage.get("projekt") or {}, anfrage.get("path") or "",
                     str(anfrage.get("speicher_id") or ""), int(anfrage.get("speicher_folge") or 0),
+                    anfrage.get("eigener_pfad") if isinstance(anfrage.get("eigener_pfad"), str) else None,
+                    bool(anfrage.get("ersetzen")),
                 ))
                 return
             if cmd == "load":
