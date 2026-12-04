@@ -2,7 +2,7 @@ name: QA beta.8 official installers (UI-Automation der installierten Anwendung)
 
 on:
   push:
-    branches: ["integration/0.9.4-beta"]
+    branches: ["qa/0.9.4-beta.8-validation"]
     paths:
       - ".github/workflows/qa-beta8-installers-ui.yml"
       - "docs/qa/beta8-windows-uia.py"
