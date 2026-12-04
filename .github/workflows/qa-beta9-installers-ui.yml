@@ -2,10 +2,10 @@ name: QA beta.9 official installers (UI-Automation der installierten Anwendung)
 
 on:
   push:
-    branches: ["integration/0.9.4-beta"]
+    branches: ["qa/0.9.4-beta.9-validation"]
     paths:
       - ".github/workflows/qa-beta9-installers-ui.yml"
-      - "docs/qa/beta9-windows-uia.py"
+      - "docs/qa/beta9-windows-unabhaengig.py"
 
 permissions:
   actions: read
@@ -84,7 +84,7 @@ jobs:
               $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-beta9-msi-ui"
               $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-beta9-msi-webview"
               $hook = '$env:PYTHONUTF8 = "1"'
-              $hook += "`n" + 'python docs/qa/beta9-windows-uia.py $app.Id'
+              $hook += "`n" + 'python docs/qa/beta9-windows-unabhaengig.py $app.Id'
               $hook += "`n" + 'if ($LASTEXITCODE -ne 0) { $failures += "Installed MSI UI Automation did not complete" }'
               $testLine = 'if (-not $gesund) { throw "Installierte MSI-App antwortet nicht" }'
               $original = $script -join "`n"
@@ -102,7 +102,7 @@ jobs:
                 $app = Start-Process $exe.FullName -PassThru
                 try {
                   $env:PYTHONUTF8 = "1"
-                  python docs/qa/beta9-windows-uia.py $app.Id
+                  python docs/qa/beta9-windows-unabhaengig.py $app.Id
                   if ($LASTEXITCODE -ne 0) { throw "Installed Windows UI Automation did not complete" }
                 } finally {
                   if (-not $app.HasExited) {
