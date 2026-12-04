@@ -4,6 +4,8 @@
 
 Branch `integration/0.9.4-beta` (Draft-PR #13), Basis `e534aa7` (0.9.4-beta.9). Windows: EXE-Version `0.9.4-beta.10`, MSI-Version `0.9.4.10`, unsigniert, FreeCAD 1.1.x separat (getestet mit 1.1.4). Dateien der unabhängigen QA (`qa/0.9.4-beta.9-validation`, `62e310e`) übernommen. Keine neuen Modellierungsfunktionen, Projektformat unverändert, Sackloch-Endkörperprüfung weiterhin abgeschaltet.
 
+**Nachtrag (Codex-Review, 2 Befunde P2):** Gruppenverschiebung von Bezugsform und gekoppelter Bohrung in Z erhält die Bohrtiefe (`formVerschieben3D`, Parameter `bezugWandertMit`); Anheben einer gekoppelten Bohrung um die ganze Tiefe oder mehr löst die Kopplung, statt die Tiefe auf die Durchgangsmarke 0 zu klemmen. Tests in `ui/src/qa_beta10_review.test.ts`.
+
 - **B9-01 (P1):** Eine ausgewählte Ellipse (oder Kegel, Kugel, Polygon) wurde beim Bohren still durch die erste Form ersetzt. Neu: zentrale Bezugsauflösung `bohrungsBezug` (`zeichnen.ts`) ohne Ersatzzuordnung; ohne Auswahl wird die verwendete Form sichtbar angezeigt, nicht bohrbare Auswahl (Text) wird mit Meldung abgelehnt. Mittig-/Randabstand-Bedingungen (TS `bedingungen.tsx`, Python `bedingungen.py`) kennen jetzt Ellipse, Kegel und Kugel.
 - **B9-02 (P1):** Gekoppelte Bohrungen folgen der Bezugsform in X, Y und Z (`bezug_fid`, `bezug_tiefe_mm`, `formAbhaengigkeitenAktualisieren`), ohne Rundung der Tiefe (`bereinigenFein`). Das Z-Feld, Relativ-Verschieben in Z und Duplizieren halten die Kopplung; `teilDuplizieren` und Gruppenkopien verbinden die Kopie mit der mitkopierten Bezugsform.
 - **Keil:** Die Oberkante wird an der Bohrstelle auf der schrägen Fläche gemessen (`oberflaecheBei`); Z-Rechnung, Vorschau und Export stimmen überein (unabhängig in FreeCAD gemessen).

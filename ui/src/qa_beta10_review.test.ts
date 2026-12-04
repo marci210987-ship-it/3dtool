@@ -35,6 +35,24 @@ describe("Review: Z-Verschiebung gekoppelter Bohrung", () => {
   });
 });
 
+describe("Codex-Review: Gruppenverschiebung und Anheben bis über die Oberkante", () => {
+  it("Basis und Bohrung gemeinsam in Z verschoben behalten die Tiefe", () => {
+    const t = basisMitLoch();
+    const basis = formVerschieben3D(t.formen[0], 0, 0, 1);
+    const loch = formVerschieben3D(t.formen[1], 0, 0, 1, true);
+    expect(loch.bezug_tiefe_mm).toBe(3);
+    const neu = formAbhaengigkeitenAktualisieren({ ...t, formen: [basis, loch] });
+    expect(neu.formen[1].z_mm).toBe(8);
+  });
+  it("Anheben um die ganze Tiefe löst die Kopplung statt zur Durchgangsbohrung zu werden", () => {
+    const t = basisMitLoch();
+    const v = formVerschieben3D(t.formen[1], 0, 0, 3);
+    expect(v.bezug_fid).toBeUndefined();
+    expect(v.bezug_tiefe_mm).toBeUndefined();
+    expect(v.z_mm).toBe(10);
+  });
+});
+
 describe("Review: Kopien behalten ihren Bezug", () => {
   it("Basis und Bohrung gemeinsam kopiert: Kopie der Bohrung zeigt auf Kopie der Basis", () => {
     const t = basisMitLoch();

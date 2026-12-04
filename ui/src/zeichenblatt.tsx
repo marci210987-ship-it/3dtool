@@ -844,7 +844,11 @@ export function Zeichnen({
           const menge = nachTeil.get(t.id);
           if (!menge || menge.size === 0) return t;
           const [ldx, ldy] = weltZuTeilDelta(t, dx, dy);
-          return { ...t, formen: t.formen.map((f, i) => (menge.has(i) ? formVerschieben3D(f, ldx, ldy, dz) : f)) };
+          const bezuege = new Set(t.formen.filter((_, i) => menge.has(i)).map((f) => f.fid).filter(Boolean) as string[]);
+          return {
+            ...t,
+            formen: t.formen.map((f, i) => (menge.has(i) ? formVerschieben3D(f, ldx, ldy, dz, !!f.bezug_fid && bezuege.has(f.bezug_fid)) : f)),
+          };
         }),
       );
       return;
@@ -869,7 +873,7 @@ export function Zeichnen({
         if (f.fid && abhaengigeFids.has(f.fid)) {
           return dz !== 0 ? formVerschieben3D(f, 0, 0, dz) : f;
         }
-        return formVerschieben3D(f, ldx, ldy, dz);
+        return formVerschieben3D(f, ldx, ldy, dz, !!f.bezug_fid && gewaehlteFids.has(f.bezug_fid));
       }));
       return;
     }

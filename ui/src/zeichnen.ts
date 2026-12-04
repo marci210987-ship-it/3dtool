@@ -1026,18 +1026,23 @@ export function formDrehen(form: Form, deltaGrad: number): Form {
 }
 
 /** Verschiebt eine Form in 3D (X, Y, Z) um (dx, dy, dz). */
-export function formVerschieben3D(form: Form, dx: number, dy: number, dz: number): Form {
+export function formVerschieben3D(form: Form, dx: number, dy: number, dz: number, bezugWandertMit = false): Form {
   const verschoben = dx !== 0 || dy !== 0 ? verschieben(form, bereinigen(dx), bereinigen(dy)) : form;
   if (dz === 0) return verschoben;
   const neuZ = bereinigen(Math.max(0, (verschoben.z_mm ?? 0) + dz));
   const echtesDz = neuZ - (verschoben.z_mm ?? 0);
   // Eine gedrehte Form wandert starr: auch in z wandern Drehpunkte und Drehachsen mit
   const dreh = verschoben.dreh3d && echtesDz !== 0 ? { dreh3d: drehungVersetzt(verschoben.dreh3d, 0, 0, echtesDz) } : {};
-  // Eine an ihre Bezugsform gekoppelte Bohrung behält die Kopplung: die Tiefe unter der Oberkante folgt der Verschiebung
-  const kopplung =
-    verschoben.bezug_fid && verschoben.bezug_tiefe_mm !== undefined && echtesDz !== 0
-      ? { bezug_tiefe_mm: Math.max(0, bereinigenFein(verschoben.bezug_tiefe_mm - echtesDz)) }
-      : {};
+  // Eine an ihre Bezugsform gekoppelte Bohrung behält die Kopplung: die Tiefe unter der Oberkante folgt der Verschiebung.
+  // Wandert die Bezugsform starr mit (Gruppenverschiebung), bleibt die Tiefe unverändert. Reicht die Verschiebung bis über die
+  // Oberkante (Tiefe <= 0), wird die Kopplung gelöst statt die Tiefe zur Durchgangsmarke 0 zu klemmen oder zu kürzen.
+  const gekoppelt = verschoben.bezug_fid && verschoben.bezug_tiefe_mm !== undefined && echtesDz !== 0 && !bezugWandertMit;
+  const neueTiefe = gekoppelt ? bereinigenFein((verschoben.bezug_tiefe_mm as number) - echtesDz) : 0;
+  const kopplung = !gekoppelt
+    ? {}
+    : neueTiefe > 0
+      ? { bezug_tiefe_mm: neueTiefe }
+      : { bezug_fid: undefined, bezug_tiefe_mm: undefined };
   return { ...verschoben, ...dreh, ...kopplung, z_mm: neuZ === 0 ? undefined : neuZ };
 }
 
