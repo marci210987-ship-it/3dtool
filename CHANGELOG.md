@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 0.9.4-beta.11 – Korrekturen aus dem Codex-Review
+
+Branch `integration/0.9.4-beta` (Draft-PR #13), Basis `d8da44a`. Windows: EXE-Version `0.9.4-beta.11`, MSI-Version `0.9.4.11`, unsigniert, FreeCAD 1.1.x separat. Gegenüber beta.10 nur die zwei Codex-Befunde (P2): Gruppenverschiebung von Bezugsform und gekoppelter Bohrung in Z erhält die Bohrtiefe; Anheben einer gekoppelten Bohrung um die ganze Tiefe oder mehr löst die Kopplung statt zur Durchgangsbohrung zu werden (`formVerschieben3D`, Parameter `bezugWandertMit`). Tests: `ui/src/qa_beta10_review.test.ts`. Projektformat und Funktionsumfang unverändert.
+
 ## 0.9.4-beta.10 – Stabilisierung: Bezugsauflösung, Z-Kopplung, Keil, Review-Befunde
 
 Branch `integration/0.9.4-beta` (Draft-PR #13), Basis `e534aa7` (0.9.4-beta.9). Windows: EXE-Version `0.9.4-beta.10`, MSI-Version `0.9.4.10`, unsigniert, FreeCAD 1.1.x separat (getestet mit 1.1.4). Dateien der unabhängigen QA (`qa/0.9.4-beta.9-validation`, `62e310e`) übernommen. Keine neuen Modellierungsfunktionen, Projektformat unverändert, Sackloch-Endkörperprüfung weiterhin abgeschaltet.

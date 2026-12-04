@@ -1,6 +1,6 @@
 [package]
 name = "cad-studio"
-version = "0.9.4-beta.10"
+version = "0.9.4-beta.11"
 description = "CAD Studio – Schubladen-Konfigurator"
 authors = ["CAD Studio"]
 edition = "2021"
