@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 0.9.4-beta.12 – Messwerkzeug: Gesamtmaß geht nicht mehr verloren
+
+Branch `integration/0.9.4-beta` (Draft-PR #13), Basis `412ee15` (0.9.4-beta.11), Korrektur über PR #24. Windows: EXE-Version `0.9.4-beta.12`, MSI-Version `0.9.4.12`, unsigniert, FreeCAD 1.1.x separat. Keine neuen Funktionen, Projektformat unverändert.
+
+- **Fehler (P3, Bedienung):** Wurde unmittelbar nach einer Änderung (z. B. Wiederholen, Drehen, Aufsetzen) im Messmodus „Gesamtmaß“ angeklickt, während die Vorschau noch rechnete, erschien der Messeintrag kurz und wurde gelöscht, sobald die neue Geometrie eintraf (`messungZuruecksetzen` bei jeder Netzänderung). Der Anwender musste ein zweites Mal klicken. Im E2E-Test `drehen.spec.ts` zeigte sich das als reproduzierbarer Fehlschlag (Eintrag nach 180 ms sichtbar, nach 370 ms gelöscht).
+- **Korrektur:** „Gesamtmaß“ ist gesperrt (`disabled`, Hinweis „Die Geometrie wird gerade berechnet.“), solange der Vorschaustatus `rechnet` ist (`MessenAktionen`, Prop `geometrieRechnet`). Ein einzelner Klick auf die freigegebene Schaltfläche misst dadurch immer an der aktuellen Geometrie.
+- **Tests:** Neuer Vitest in `ui/src/messen_panel.test.tsx` (Sperre und Freigabe). `tests/e2e/drehen.spec.ts` klickt wieder genau einmal (die in PR #24 zunächst eingeführte Klickwiederholung ist entfernt, weil sie den Fehler nur verdeckt hätte).
+- **Bekannte Einschränkung:** Das Messen per Mausklick auf die 3D-Ansicht (Punkt, Kante, Fläche) ist während der Berechnung nicht gesperrt; ein Messpunkt wird dort bei neuer Geometrie weiterhin zurückgesetzt.
+
 ## 0.9.4-beta.11 – Korrekturen aus dem Codex-Review
 
 Branch `integration/0.9.4-beta` (Draft-PR #13), Basis `d8da44a`. Windows: EXE-Version `0.9.4-beta.11`, MSI-Version `0.9.4.11`, unsigniert, FreeCAD 1.1.x separat. Gegenüber beta.10 nur die zwei Codex-Befunde (P2): Gruppenverschiebung von Bezugsform und gekoppelter Bohrung in Z erhält die Bohrtiefe; Anheben einer gekoppelten Bohrung um die ganze Tiefe oder mehr löst die Kopplung statt zur Durchgangsbohrung zu werden (`formVerschieben3D`, Parameter `bezugWandertMit`). Tests: `ui/src/qa_beta10_review.test.ts`. Projektformat und Funktionsumfang unverändert.
