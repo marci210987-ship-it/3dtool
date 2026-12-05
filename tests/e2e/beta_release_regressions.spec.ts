@@ -186,3 +186,24 @@ test("Desktop-CSP erlaubt den Ausweichport, begrenzt den Zugriff aber auf die vo
   ));
   expect(erreichbar).toEqual([true, true, true, false]);
 });
+
+
+test("Projekt- und Boxnotizen bleiben nach Öffnen, Bearbeiten und Speichern erhalten", async ({ page }) => {
+  const stand = {
+    ...projekt("Projekt mit Notizen", 30),
+    notiz: "Projektmaß prüfen\nVor dem Drucken",
+    boxen: [{ id: "B1", name: "Box", x: 0, y: 0, ex: 1, ey: 1, ez: 3, notiz: "Ø 3 mm – Ersatz" }],
+  };
+  await page.goto("/");
+  await page.getByTestId("start-oeffnen").setInputFiles({
+    name: "projekt-mit-notizen.cadstudio.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(stand)),
+  });
+  await expect(page.getByTestId("teil-mass")).toContainText("Außenmaß 30 ×");
+  await breiteAendern(page, 41);
+  const datei = await speichern(page);
+  const gespeichert = JSON.parse(fs.readFileSync(datei, "utf8"));
+  expect(gespeichert.eigene[0].formen[0].b).toBe(41);
+  expect(gespeichert.notiz).toBe(stand.notiz);
+  expect(gespeichert.boxen[0].notiz).toBe(stand.boxen[0].notiz);
+});

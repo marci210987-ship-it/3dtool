@@ -284,8 +284,10 @@ test("QA F · geneigte Fläche aufbauen und ausschneiden", async ({ page }) => {
   for (const f of features) {
     expect(Math.abs(f.ebene.normal[2])).toBeCloseTo(Math.cos(20 * Math.PI / 180), 2);
   }
+  await expect(page.getByTestId("flaeche-fester-bezug")).toContainText("Lage und Öffnung prüfen");
   await screenshot(page, "F-geneigte-flaeche-fertig");
   await exportieren(page, "F-geneigte-flaeche");
+  await expect(page.getByTestId("export-erfolg").getByText(/Flächenbearbeitungen bleiben fest im Bauteil/)).toBeVisible();
 });
 
 test("QA-001 · negative Schnellmaße werden sichtbar abgelehnt und nie ersetzt", async ({ page }) => {
@@ -419,4 +421,68 @@ test("Randfall: Abziehen desselben Volumens über 3D-Boolean", async ({ page }) 
   await screenshot(page, "G-leeres-boolean");
   await page.getByTestId("bool-abbrechen").click();
   await expect(teilliste).toHaveCount(2);
+});
+
+test("QA beta.12 · ebene Tasche folgt ihrem Quader bei X- und Z-Versatz", async ({ page }) => {
+  await neu(page);
+  await quader(page, 60, 40, 20);
+  await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 90000 });
+  await page.getByTestId("werkzeug-flaeche_skizze").click();
+  await page.getByTestId("ansichten-wuerfel").locator(".viewcube-top").click();
+  const buehne = page.getByTestId("ansicht3d-buehne");
+  const box = (await buehne.boundingBox())!;
+  await buehne.click({ position: { x: box.width * 0.44, y: box.height * 0.49 } });
+  await page.getByTestId("flaeche-direkt-zeichnen").click();
+  await page.getByTestId("flaeche-direkt-werkzeug-rechteck").click();
+  await feld(page, "flaeche-direkt-b", 8);
+  await feld(page, "flaeche-direkt-h", 6);
+  await feld(page, "flaeche-direkt-tiefe", 4);
+  await page.getByTestId("flaeche-direkt-op-ausschneiden").click();
+  await expect(page.getByTestId("flaeche-feature-liste")).toContainText("Tasche");
+  const vorher = (await speichern(page, "F2-flaechenbezug-vorher")).eigene[0];
+  const tasche = vorher.flaechen_features[0];
+  expect(tasche.formbezug).toEqual({ fid: vorher.formen[0].fid, achse: 2, vorzeichen: 1 });
+  await page.getByTestId("werkzeug-wahl").click();
+  await feld(page, "form-x", 10);
+  await feld(page, "form-z", 2);
+  await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 90000 });
+  const nachher = (await speichern(page, "F2-flaechenbezug-nachher")).eigene[0].flaechen_features[0];
+  expect(nachher.ebene.ursprung[0]).toBeCloseTo(tasche.ebene.ursprung[0] + 10, 5);
+  expect(nachher.ebene.ursprung[1]).toBeCloseTo(tasche.ebene.ursprung[1], 5);
+  expect(nachher.ebene.ursprung[2]).toBeCloseTo(tasche.ebene.ursprung[2] + 2, 5);
+  expect(nachher.kontur).toEqual(tasche.kontur);
+  expect(nachher.tiefe_mm).toBe(4);
+  await exportieren(page, "F2-flaechenbezug-nachher");
+});
+
+test("QA beta.12 · ebene Tasche folgt ihrem Aufsatz im zusammengesetzten Körper", async ({ page }) => {
+  await neu(page);
+  await quader(page, 60, 40, 8);
+  await quader(page, 20, 20, 10, 20, 10, 5);
+  await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 90000 });
+  await page.getByTestId("werkzeug-flaeche_skizze").click();
+  await page.getByTestId("ansichten-wuerfel").locator(".viewcube-top").click();
+  const buehne = page.getByTestId("ansicht3d-buehne");
+  const box = (await buehne.boundingBox())!;
+  await buehne.click({ position: { x: box.width * 0.5, y: box.height * 0.5 } });
+  await page.getByTestId("flaeche-direkt-zeichnen").click();
+  await page.getByTestId("flaeche-direkt-werkzeug-rechteck").click();
+  await feld(page, "flaeche-direkt-b", 8);
+  await feld(page, "flaeche-direkt-h", 6);
+  await feld(page, "flaeche-direkt-tiefe", 4);
+  await page.getByTestId("flaeche-direkt-op-ausschneiden").click();
+  const vorher = (await speichern(page, "F3-flaechenbezug-stufe-vorher")).eigene[0];
+  const tasche = vorher.flaechen_features[0];
+  expect(tasche.formbezug).toEqual({ fid: vorher.formen[1].fid, achse: 2, vorzeichen: 1 });
+  await page.getByTestId("werkzeug-wahl").click();
+  await feld(page, "form-x", 30);
+  await feld(page, "form-z", 7);
+  await expect(page.getByTestId("ansicht3d-status")).toHaveText("aktuell", { timeout: 90000 });
+  const nachher = (await speichern(page, "F3-flaechenbezug-stufe-nachher")).eigene[0].flaechen_features[0];
+  expect(nachher.ebene.ursprung[0]).toBeCloseTo(tasche.ebene.ursprung[0] + 10, 5);
+  expect(nachher.ebene.ursprung[1]).toBeCloseTo(tasche.ebene.ursprung[1], 5);
+  expect(nachher.ebene.ursprung[2]).toBeCloseTo(tasche.ebene.ursprung[2] + 2, 5);
+  expect(nachher.kontur).toEqual(tasche.kontur);
+  expect(nachher.tiefe_mm).toBe(4);
+  await exportieren(page, "F3-flaechenbezug-stufe-nachher");
 });

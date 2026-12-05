@@ -1,0 +1,25 @@
+{
+  "verbund-z0": {
+    "shells": 1,
+    "top": 15.0,
+    "material_im_eintritt": false,
+    "volume": 21886.902664470766,
+    "warning": "Quader: Flächenbearbeitungen bleiben fest im Bauteil (Zentrales Flaechenfeature). Nach Änderungen an Formen Lage und Öffnung prüfen."
+  },
+  "verbund-z2": {
+    "shells": 2,
+    "top": 17.0,
+    "material_im_eintritt": true,
+    "volume": 22685.488947776652,
+    "warning": "Quader: Flächenbearbeitungen bleiben fest im Bauteil (Zentrales Flaechenfeature). Nach Änderungen an Formen Lage und Öffnung prüfen."
+  },
+  "fase": {
+    "valid_step": true,
+    "solid_step": 1,
+    "closed_stl": true,
+    "error": [
+      "E1: STL-Netz fehlerhaft (Selbstüberschneidungen) – im Slicer prüfen oder reparieren.",
+      "Mindestens ein Körper wurde nicht gültig erzeugt."
+    ]
+  }
+}

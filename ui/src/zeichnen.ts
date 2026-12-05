@@ -1645,6 +1645,7 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
           flaechen_features: teil.flaechen_features.map((f) => ({
             ...f,
             id: crypto.randomUUID(),
+            ...(f.formbezug ? { formbezug: { ...f.formbezug, fid: idMap.get(f.formbezug.fid) ?? f.formbezug.fid } } : {}),
             ebene: {
               ursprung: [...f.ebene.ursprung] as [number, number, number],
               normal: [...f.ebene.normal] as [number, number, number],

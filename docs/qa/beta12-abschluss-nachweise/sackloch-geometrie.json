@@ -1,0 +1,220 @@
+{
+  "senkung-vorher": {
+    "step_mm3": 3530.130979384163,
+    "stl_mm3": 3530.215576171875,
+    "3mf_mm3": 3530.216796875,
+    "triangles": 596,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      30.0,
+      20.0,
+      6.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "soll_mm3": 3530.130979384163
+  },
+  "senkung-nachher": {
+    "step_mm3": 3530.130979384163,
+    "stl_mm3": 3530.215576171875,
+    "3mf_mm3": 3530.216796875,
+    "triangles": 596,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      30.0,
+      20.0,
+      6.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "soll_mm3": 3530.130979384163
+  },
+  "planschnitt-vorher": {
+    "step_mm3": 2962.300888156922,
+    "stl_mm3": 2962.350830078125,
+    "3mf_mm3": 2962.3515625,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      30.0,
+      20.0,
+      5.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "soll_mm3": 2962.300888156922
+  },
+  "planschnitt-nachher": {
+    "step_mm3": 2962.300888156922,
+    "stl_mm3": 2962.350830078125,
+    "3mf_mm3": 2962.3515625,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      30.0,
+      20.0,
+      5.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "soll_mm3": 2962.300888156922
+  },
+  "untere-gegenbohrung-durchbruch": {
+    "step_mm3": 3475.592930917844,
+    "stl_mm3": 3475.737548828125,
+    "3mf_mm3": 3475.73828125,
+    "triangles": 600,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      30.0,
+      20.0,
+      6.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "soll_mm3": 3475.592930917844,
+    "material_auf_achse": {
+      "0.01": false,
+      "1.99": false,
+      "2.01": false,
+      "5.99": false
+    }
+  },
+  "steiler-keil-sackloch": {
+    "step_mm3": 2774.867404291779,
+    "stl_mm3": 2774.950927734375,
+    "3mf_mm3": 2774.9501953125,
+    "triangles": 338,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      10.0,
+      10.0,
+      53.0
+    ],
+    "fcstd_minus_step_mm3": -0.00014554859899362782
+  },
+  "sackloch-negatives-teil-z": {
+    "step_mm3": 3549.7345175425635,
+    "stl_mm3": 3549.80078125,
+    "3mf_mm3": 3549.800537109375,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      -3.0,
+      30.0,
+      20.0,
+      6.0
+    ],
+    "fcstd_minus_step_mm3": 0.0
+  },
+  "sackloch-boden-durchbruch": {
+    "step_mm3": 3147.2179588013705,
+    "stl_mm3": 3147.779541015625,
+    "3mf_mm3": 3147.779052734375,
+    "triangles": 600,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      30.0,
+      20.0,
+      6.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "soll_mm3": 3147.217958801371,
+    "material_auf_achse": {
+      "0.01": false,
+      "1.99": false,
+      "2.01": false,
+      "5.99": false
+    }
+  },
+  "fase-oeffnet-sackloch": {
+    "export_abgelehnt": true,
+    "grund": "E1: STL-Netz fehlerhaft (Selbstüberschneidungen) – im Slicer prüfen oder reparieren.",
+    "step_gueltig": true,
+    "stl_geschlossen": true,
+    "stl_selbstschnitt_nach_skalierung": {
+      "1": true,
+      "10": true,
+      "100": true,
+      "1000": true,
+      "10000": true
+    },
+    "alternatives_netz_geschlossen": true,
+    "alternatives_netz_selbstschnitt_nach_skalierung": {
+      "1": true,
+      "10": true,
+      "100": true,
+      "1000": true,
+      "10000": true
+    }
+  },
+  "sackloch-negatives-form-z": {
+    "erwartet_abgelehnt": true,
+    "grund": "Prüfplatte, Form 1: Die lokale Starthöhe (Z) der Form darf nicht negativ sein; zum Verschieben des ganzen Bauteils (auch ins Negative) die Bauteilposition Z verwenden."
+  },
+  "sackloch-ohne-tiefe": {
+    "erwartet_abgelehnt": true,
+    "grund": "unvollständig"
+  },
+  "sackloch-ohne-z": {
+    "erwartet_abgelehnt": true,
+    "grund": "unvollständig"
+  },
+  "klein-0.057": {
+    "step_mm3": 23999.999855315287,
+    "stl_mm3": 23999.990234375,
+    "3mf_mm3": 23999.9921875,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      60.0,
+      40.0,
+      10.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "durchmesser_und_tiefe_mm": [
+      0.057,
+      0.056699999999999307
+    ],
+    "soll_mm3": 23999.999855315287,
+    "stl_selbstschnitt_nach_skalierung": {
+      "1": true,
+      "10": false,
+      "100": false,
+      "1000": false,
+      "10000": false
+    }
+  },
+  "klein-0.06237": {
+    "step_mm3": 23999.99983529351,
+    "stl_mm3": 23999.994140625,
+    "3mf_mm3": 23999.9921875,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      60.0,
+      40.0,
+      10.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "durchmesser_und_tiefe_mm": [
+      0.06237,
+      0.053910000000000124
+    ],
+    "soll_mm3": 23999.999835293514
+  }
+}

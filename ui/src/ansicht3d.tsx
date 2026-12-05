@@ -9,7 +9,7 @@ import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { drehungEuler, matrixMal, quaderWeltEcken, transformation, winkelDifferenz, winkelUmAchse } from "./drehung";
 import { bereichModell, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Vek } from "./schnitt";
-import { ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, netzSignatur, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
+import { ergebnisEntfernen, gleicheMessnetze, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
 import { leereGruppe, messHover, pickAusHit, zeichneMessungen } from "./messen_darstellung";
 import { MessenAktionen, MessenBericht, MessenKnopf } from "./messen_panel";
 import { snapToleranzMm, type Box3D } from "./snap3d";
@@ -733,7 +733,9 @@ export function Ansicht3D({
   const [transformInfo, setTransformInfo] = useState("");
   const [messZustand, setMessZustand] = useState<MessZustand>(() => zustandAnfang());
   const messModus = messZustand.aktiv;
+  const wartendeMessungen = useRef<Array<{ messen: () => void; direktesStl: boolean }>>([]);
   useEffect(() => {
+    wartendeMessungen.current = [];
     setMessZustand((z) => z.aktiv ? modusBeenden(z) : z);
     const s = szene.current;
     if (s) {
@@ -828,11 +830,15 @@ export function Ansicht3D({
   const [versteckt, setVersteckt] = useState<string[]>([]);
   // Geometrie, auf die sich die vorhandene Messung bezieht: nur eine echte Änderung setzt sie zurück.
   // Gleiche Netze aus einer Neuberechnung lassen Messeinträge und einen halb gewählten Punkt stehen.
-  const netzSig = useMemo(() => netzSignatur(netze), [netze]);
-  const messNetzSigRef = useRef(netzSig);
-  const messVersteckSigRef = useRef(`${netzSig}|${versteckt.join(",")}`);
+  const messNetzeRef = useRef(netze);
+  const messNetzRevision = useRef(0);
+  const messVerstecktRef = useRef(versteckt);
   const statusRef = useRef(status);
   statusRef.current = status;
+  const messaktion = useCallback((messen: () => void, direktesStl = false) => {
+    if (statusRef.current === "rechnet") wartendeMessungen.current.push({ messen, direktesStl });
+    else if (statusRef.current === "fertig" || (direktesStl && statusRef.current === "fehler")) messen();
+  }, []);
   const [umfang, setUmfang] = useState("");
   const schluessel = JSON.stringify([projekt, teilIds, freecadPfad, modus]);
 
@@ -1188,15 +1194,17 @@ export function Ansicht3D({
     } else if (!netze.length) {
       letzteKameraAuto.current = 0;
     }
-    if (messNetzSigRef.current !== netzSig) {
-      messNetzSigRef.current = netzSig;
+    const andereMessnetze = !gleicheMessnetze(messNetzeRef.current, netze);
+    messNetzeRef.current = netze;
+    if (andereMessnetze) {
+      messNetzRevision.current++;
       leereGruppe(s.messGruppe);
       setMessZustand((z) => messungZuruecksetzen(z));
     }
     if (host.current) {
       const grpBox = new THREE.Box3().setFromObject(s.gruppe);
       host.current.dataset.netzAnzahl = String(s.gruppe.children.length);
-      host.current.dataset.netzSignatur = netzSig;
+      host.current.dataset.netzSignatur = String(messNetzRevision.current);
       host.current.dataset.sichtbareMeshTeile = String(s.gruppe.children.length + s.stlGruppe.children.length);
       host.current.dataset.netzBox = grpBox.isEmpty()
         ? ""
@@ -1553,6 +1561,51 @@ export function Ansicht3D({
     s.zeichnen();
   }, [schnittAchse, schnittAnteil, schnittUmkehr, netze, teile, offen]);
 
+  const messTreffer = useCallback((strahl: THREE.Raycaster) => {
+    const s = szene.current;
+    if (!s) return;
+    // Bei einem Vorschaufehler darf nur das direkt geladene STL-Netz getroffen werden.
+    const gruppen = statusRef.current === "fehler" ? [s.stlGruppe] : [s.gruppe, s.stlGruppe];
+    const sichtbareNetze = gruppen.flatMap((gruppe) => gruppe.children.filter((kind) => kind.visible));
+    return strahl
+      .intersectObjects(sichtbareNetze, true)
+      .find((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial
+        && s.ebene.distanceToPoint(t.point) >= 0);
+  }, []);
+
+  const messKlick = useCallback((strahl: THREE.Raycaster, flaecheDirekt: boolean) => {
+    const treffer = messTreffer(strahl);
+    if (!treffer?.face) return;
+    const mesh = treffer.object as THREE.Mesh;
+    let versatz = 0;
+    let teilIndex = -1;
+    let teilId = "";
+    let knoten: THREE.Object3D | null = mesh;
+    while (knoten) {
+      if (teilIndex < 0 && typeof knoten.userData?.teil === "number") {
+        teilIndex = knoten.userData.teil;
+        versatz = knoten.position.x;
+      }
+      if (!teilId && knoten.userData?.teilId) teilId = String(knoten.userData.teilId);
+      knoten = knoten.parent;
+    }
+    const netzState = teilIndex >= 0 ? netzeRef.current[teilIndex] : undefined;
+    if (!teilId && netzState?.teil) teilId = netzState.teil;
+    const tObj = teileRef.current?.find((t) => t.id === teilId);
+    const pick = pickAusHit({
+      mesh,
+      face: treffer.face,
+      point: treffer.point,
+      versatzX: versatz,
+      netz: netzState ? { punkte: netzState.punkte, dreiecke: netzState.dreiecke } : null,
+      genau: tObj?.mesh_stl ? "ungefaehr" : "exakt",
+      teilSchluessel: teilId || `i${teilIndex}`,
+      achsen: messAchsen(tObj),
+      flaecheDirekt,
+    });
+    setMessZustand((z) => merkmalWaehlen(z, pick));
+  }, [messTreffer]);
+
   useEffect(() => {
     const s = szene.current;
     if (!s) return;
@@ -1862,44 +1915,10 @@ export function Ansicht3D({
 
       const sichtbareNetze = [...s.gruppe.children.filter((o) => o.visible), ...s.stlGruppe.children.filter((o) => o.visible)];
 
-      // 1. Messmodus: Punkt, Kante oder Fläche an der echten Geometrie
+      // 1. Messmodus: bei laufender Vorschau denselben Klick am aktuellen Netz auswerten.
       if (messModusRef.current) {
-        // Rechnet die Vorschau gerade, würde die eintreffende neue Geometrie den Messpunkt wieder löschen:
-        // erst messen, wenn die Netze aktuell sind (Anzeige „wird berechnet“ steht im Fuß der 3D-Ansicht).
-        if (statusRef.current === "rechnet") return;
-        const treffer = strahl
-          .intersectObjects(sichtbareNetze, true)
-          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
-          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
-        if (!treffer?.face) return;
-        const mesh = treffer.object as THREE.Mesh;
-        let versatz = 0;
-        let teilIndex = -1;
-        let teilId = "";
-        let knoten: THREE.Object3D | null = mesh;
-        while (knoten) {
-          if (teilIndex < 0 && typeof knoten.userData?.teil === "number") {
-            teilIndex = knoten.userData.teil;
-            versatz = knoten.position.x;
-          }
-          if (!teilId && knoten.userData?.teilId) teilId = String(knoten.userData.teilId);
-          knoten = knoten.parent;
-        }
-        const netzState = teilIndex >= 0 ? netzeRef.current[teilIndex] : undefined;
-        if (!teilId && netzState?.teil) teilId = netzState.teil;
-        const tObj = teileRef.current?.find((t) => t.id === teilId);
-        const pick = pickAusHit({
-          mesh,
-          face: treffer.face,
-          point: treffer.point,
-          versatzX: versatz,
-          netz: netzState ? { punkte: netzState.punkte, dreiecke: netzState.dreiecke } : null,
-          genau: tObj?.mesh_stl ? "ungefaehr" : "exakt",
-          teilSchluessel: teilId || `i${teilIndex}`,
-          achsen: messAchsen(tObj),
-          flaecheDirekt: e.shiftKey,
-        });
-        setMessZustand((z) => merkmalWaehlen(z, pick));
+        const flaecheDirekt = e.shiftKey;
+        messaktion(() => messKlick(strahl, flaecheDirekt), true);
         return;
       }
 
@@ -2163,10 +2182,7 @@ export function Ansicht3D({
         const mausH = new THREE.Vector2(((e.clientX - rectH.left) / rectH.width) * 2 - 1, -((e.clientY - rectH.top) / rectH.height) * 2 + 1);
         const strahlH = new THREE.Raycaster();
         strahlH.setFromCamera(mausH, s.camera);
-        const trefferH = strahlH
-          .intersectObjects([...s.gruppe.children.filter((o) => o.visible), ...s.stlGruppe.children.filter((o) => o.visible)], true)
-          .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
-          .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
+        const trefferH = statusRef.current === "rechnet" ? undefined : messTreffer(strahlH);
         messHover(s.hoverGruppe, trefferH);
         s.zeichnen();
         return;
@@ -2278,6 +2294,7 @@ export function Ansicht3D({
       formMassZugAbbrechen();
       const ziel = e.target as HTMLElement | null;
       if (ziel && (ziel.tagName === "INPUT" || ziel.tagName === "TEXTAREA" || ziel.tagName === "SELECT")) return;
+      wartendeMessungen.current = [];
       setMessZustand((z) => (z.aktiv ? modusBeenden(z) : z));
       const s = szene.current;
       if (s && transformZiehenRef.current) {
@@ -2999,9 +3016,8 @@ export function Ansicht3D({
       const index = obj.userData.teil;
       if (typeof index === "number") obj.visible = !versteckt.includes(`${netze[index]?.teil}:${netze[index]?.name}`);
     });
-    const versteckSig = `${netzSig}|${versteckt.join(",")}`;
-    if (messVersteckSigRef.current !== versteckSig) {
-      messVersteckSigRef.current = versteckSig;
+    if (messVerstecktRef.current !== versteckt) {
+      messVerstecktRef.current = versteckt;
       setMessZustand((z) => messungZuruecksetzen(z));
     }
     s.zeichnen();
@@ -3030,12 +3046,13 @@ export function Ansicht3D({
     s.zeichnen();
   }, []);
 
-  const gesamtMessen = useCallback((lokal = true) => {
-    const teil = (teile ?? []).find((t) => t.id === aktivTeilId) ?? teile?.[0];
-    const index = teil ? netze.findIndex((n) => n.teil === teil.id) : 0;
-    const netz = (index >= 0 ? netze[index] : undefined) ?? netze[0];
-    if (!netz) return;
-    const gruppe = szene.current?.gruppe.children.find((c) => c.userData.teil === (index >= 0 ? index : 0));
+  const gesamtMessen = useCallback((teilId: string | undefined, lokal = true) => {
+    const teil = teileRef.current?.find((t) => t.id === teilId);
+    const netze = netzeRef.current;
+    const index = teilId ? netze.findIndex((n) => n.teil === teilId) : 0;
+    const netz = netze[index];
+    if (!netz || (teilId && !teil)) return;
+    const gruppe = szene.current?.gruppe.children.find((c) => c.userData.teil === index);
     const pick = koerperPick(
       { punkte: netz.punkte, dreiecke: netz.dreiecke },
       lokal ? messAchsen(teil) : messAchsen(),
@@ -3046,7 +3063,19 @@ export function Ansicht3D({
         volumenGenau: teil?.mesh_stl ? "ungefaehr" : "exakt" },
     );
     setMessZustand((z) => merkmalWaehlen(z, pick));
-  }, [teile, aktivTeilId, netze]);
+  }, []);
+
+  // Erst nach dem Austausch der Szene samt Schnitt und Sichtbarkeit die Klicks ausführen.
+  useEffect(() => {
+    if (status === "rechnet") return;
+    const aktionen = wartendeMessungen.current;
+    wartendeMessungen.current = [];
+    if (!offen || !messModus) return;
+    if (status === "fehler") setMessZustand(messungZuruecksetzen);
+    for (const { messen, direktesStl } of aktionen) {
+      if (status === "fertig" || (status === "fehler" && direktesStl)) messen();
+    }
+  }, [status, offen, messModus]);
 
   useEffect(() => {
     const s = szene.current;
@@ -3416,19 +3445,20 @@ export function Ansicht3D({
               </button>
             </>
           )}
-          <MessenKnopf aktiv={messModus} onToggle={() => { setMessZustand((z) => modusUmschalten(z)); setKanteModus(false); }} />
+          <MessenKnopf aktiv={messModus} onToggle={() => { wartendeMessungen.current = []; setMessZustand(modusUmschalten); setKanteModus(false); }} />
           <MessenAktionen
             zustand={messZustand}
-            onNeu={() => setMessZustand((z) => neueMessung(z))}
-            onLoeschen={() => setMessZustand((z) => messungLoeschen(z))}
-            onBeenden={() => setMessZustand((z) => modusBeenden(z))}
-            onKoerper={gesamtMessen}
+            onNeu={() => { wartendeMessungen.current = []; setMessZustand(neueMessung); }}
+            onLoeschen={() => { wartendeMessungen.current = []; setMessZustand(messungLoeschen); }}
+            onBeenden={() => { wartendeMessungen.current = []; setMessZustand(modusBeenden); }}
+            onKoerper={(lokal) => messaktion(() => gesamtMessen(aktivTeilId ?? teile?.[0]?.id, lokal))}
             koerperMoeglich={netze.length > 0}
             geometrieRechnet={status === "rechnet"}
+            geometrieFehler={status === "fehler"}
           />
           {onKanteKlick && (
             <label className="check">
-              <input type="checkbox" data-testid="kante-waehlen-3d" checked={kanteModus} onChange={(e) => { setKanteModus(e.target.checked); if (e.target.checked) setMessZustand((z) => modusBeenden(z)); }} />
+              <input type="checkbox" data-testid="kante-waehlen-3d" checked={kanteModus} onChange={(e) => { setKanteModus(e.target.checked); if (e.target.checked) { wartendeMessungen.current = []; setMessZustand(modusBeenden); } }} />
               Kante
             </label>
           )}
