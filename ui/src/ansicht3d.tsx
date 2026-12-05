@@ -9,7 +9,7 @@ import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { drehungEuler, matrixMal, quaderWeltEcken, transformation, winkelDifferenz, winkelUmAchse } from "./drehung";
 import { bereichModell, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Vek } from "./schnitt";
-import { ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
+import { ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, netzSignatur, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
 import { leereGruppe, messHover, pickAusHit, zeichneMessungen } from "./messen_darstellung";
 import { MessenAktionen, MessenBericht, MessenKnopf } from "./messen_panel";
 import { snapToleranzMm, type Box3D } from "./snap3d";
@@ -826,6 +826,13 @@ export function Ansicht3D({
   const zaehler = useRef(0);
   const kanal = useRef(crypto.randomUUID());
   const [versteckt, setVersteckt] = useState<string[]>([]);
+  // Geometrie, auf die sich die vorhandene Messung bezieht: nur eine echte Änderung setzt sie zurück.
+  // Gleiche Netze aus einer Neuberechnung lassen Messeinträge und einen halb gewählten Punkt stehen.
+  const netzSig = useMemo(() => netzSignatur(netze), [netze]);
+  const messNetzSigRef = useRef(netzSig);
+  const messVersteckSigRef = useRef(`${netzSig}|${versteckt.join(",")}`);
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const [umfang, setUmfang] = useState("");
   const schluessel = JSON.stringify([projekt, teilIds, freecadPfad, modus]);
 
@@ -1181,11 +1188,15 @@ export function Ansicht3D({
     } else if (!netze.length) {
       letzteKameraAuto.current = 0;
     }
-    leereGruppe(s.messGruppe);
-    setMessZustand((z) => messungZuruecksetzen(z));
+    if (messNetzSigRef.current !== netzSig) {
+      messNetzSigRef.current = netzSig;
+      leereGruppe(s.messGruppe);
+      setMessZustand((z) => messungZuruecksetzen(z));
+    }
     if (host.current) {
       const grpBox = new THREE.Box3().setFromObject(s.gruppe);
       host.current.dataset.netzAnzahl = String(s.gruppe.children.length);
+      host.current.dataset.netzSignatur = netzSig;
       host.current.dataset.sichtbareMeshTeile = String(s.gruppe.children.length + s.stlGruppe.children.length);
       host.current.dataset.netzBox = grpBox.isEmpty()
         ? ""
@@ -1853,6 +1864,9 @@ export function Ansicht3D({
 
       // 1. Messmodus: Punkt, Kante oder Fläche an der echten Geometrie
       if (messModusRef.current) {
+        // Rechnet die Vorschau gerade, würde die eintreffende neue Geometrie den Messpunkt wieder löschen:
+        // erst messen, wenn die Netze aktuell sind (Anzeige „wird berechnet“ steht im Fuß der 3D-Ansicht).
+        if (statusRef.current === "rechnet") return;
         const treffer = strahl
           .intersectObjects(sichtbareNetze, true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
@@ -2985,7 +2999,11 @@ export function Ansicht3D({
       const index = obj.userData.teil;
       if (typeof index === "number") obj.visible = !versteckt.includes(`${netze[index]?.teil}:${netze[index]?.name}`);
     });
-    setMessZustand((z) => messungZuruecksetzen(z));
+    const versteckSig = `${netzSig}|${versteckt.join(",")}`;
+    if (messVersteckSigRef.current !== versteckSig) {
+      messVersteckSigRef.current = versteckSig;
+      setMessZustand((z) => messungZuruecksetzen(z));
+    }
     s.zeichnen();
   }, [versteckt, netze, offen]);
 
