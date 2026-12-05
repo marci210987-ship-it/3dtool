@@ -18,6 +18,7 @@ export function MessenAktionen({
   onBeenden,
   onKoerper,
   koerperMoeglich,
+  geometrieRechnet = false,
 }: {
   zustand: MessZustand;
   onNeu: () => void;
@@ -25,6 +26,8 @@ export function MessenAktionen({
   onBeenden: () => void;
   onKoerper: (lokal?: boolean) => void;
   koerperMoeglich: boolean;
+  /** Läuft gerade die Vorschauberechnung, ersetzt sie die Netze und löscht die Messung; Gesamtmaß wartet daher. */
+  geometrieRechnet?: boolean;
 }) {
   if (!zustand.aktiv) return null;
   const hat = zustand.picks.length > 0 || zustand.ergebnisse.length > 0 || Boolean(zustand.ungueltig);
@@ -35,7 +38,7 @@ export function MessenAktionen({
         <button type="button" data-testid="messen-loeschen" onClick={onLoeschen}>Löschen</button>
       )}
       {koerperMoeglich && (
-        <button type="button" data-testid="messen-koerper" onClick={(e) => onKoerper(!e.shiftKey)} title="Lokale Maße. Umschalt + Klick misst an den Weltachsen.">Gesamtmaß</button>
+        <button type="button" data-testid="messen-koerper" disabled={geometrieRechnet} onClick={(e) => onKoerper(!e.shiftKey)} title={geometrieRechnet ? "Die Geometrie wird gerade berechnet." : "Lokale Maße. Umschalt + Klick misst an den Weltachsen."}>Gesamtmaß</button>
       )}
       <button type="button" data-testid="messen-fertig" onClick={onBeenden}>Fertig</button>
     </>

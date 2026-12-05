@@ -3406,6 +3406,7 @@ export function Ansicht3D({
             onBeenden={() => setMessZustand((z) => modusBeenden(z))}
             onKoerper={gesamtMessen}
             koerperMoeglich={netze.length > 0}
+            geometrieRechnet={status === "rechnet"}
           />
           {onKanteKlick && (
             <label className="check">
