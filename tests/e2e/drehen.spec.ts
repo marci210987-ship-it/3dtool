@@ -173,7 +173,12 @@ test("Geneigtes Bauteil aufsetzen, messen und in X/Y/Z positionieren", async ({ 
 
   await page.getByTestId("ausrichtung").locator("summary").click();
   await page.getByTestId("messen-an").click();
-  await page.getByTestId("messen-koerper").click({ modifiers: ["Shift"] });
+  // Stabilisiert: Der Klick wirkt nur, wenn die 3D-Netze des gedrehten Teils schon geladen sind.
+  // Bis dahin Klick wiederholen, statt einmal zu klicken und nur auf das Ergebnis zu warten.
+  await expect(async () => {
+    await page.getByTestId("messen-koerper").click({ modifiers: ["Shift"] });
+    await expect(page.getByTestId("messen-wert-abmessung")).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 30000 });
   await expect(page.getByTestId("messen-wert-abmessung")).toContainText("Abmessung (Welt) 150 ×");
   await expect(page.getByTestId("messen-wert-volumen")).toContainText(/90.?000/);
   await page.keyboard.press("Escape");
