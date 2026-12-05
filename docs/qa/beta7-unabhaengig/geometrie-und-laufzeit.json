@@ -1,0 +1,353 @@
+{
+  "checks": [
+    {
+      "case": "Bodenöffnung Ø 0.25",
+      "expected": "durchbruch",
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.3005218340003921,
+        0.3451873189987964,
+        0.24900123699990218
+      ],
+      "median_seconds": 0.3005218340003921,
+      "faces": 9,
+      "missing_floor_fraction": 0.00043402777777777775
+    },
+    {
+      "case": "Bodenöffnung Ø 0.5",
+      "expected": "durchbruch",
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.19121194599938462,
+        0.13487529600024573,
+        0.36014134399738396
+      ],
+      "median_seconds": 0.19121194599938462,
+      "faces": 9,
+      "missing_floor_fraction": 0.001736111111111111
+    },
+    {
+      "case": "STEP-Roundtrip Ø 0,50",
+      "expected": "durchbruch",
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.22254268699907698,
+        0.19925235499977134,
+        0.2631210450017534
+      ],
+      "median_seconds": 0.22254268699907698,
+      "faces": 9
+    },
+    {
+      "case": "STL-Roundtrip Ø 0,50",
+      "expected": "durchbruch",
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        7.6004358409991255,
+        7.800400100000843,
+        8.36284403800164
+      ],
+      "median_seconds": 7.800400100000843,
+      "faces": 576
+    },
+    {
+      "case": "Bodenöffnung Ø 0.54",
+      "expected": "durchbruch",
+      "observed": [
+        "durchbruch",
+        "durchbruch",
+        "durchbruch"
+      ],
+      "duration_seconds": [
+        0.09162516300057177,
+        0.11212961700221058,
+        0.301724856999499
+      ],
+      "median_seconds": 0.11212961700221058,
+      "faces": 9,
+      "missing_floor_fraction": 0.0020250000000000003
+    },
+    {
+      "case": "Bodenöffnung Ø 0.6",
+      "expected": "durchbruch",
+      "observed": [
+        "durchbruch",
+        "durchbruch",
+        "durchbruch"
+      ],
+      "duration_seconds": [
+        0.17048331299884012,
+        0.10983590699834167,
+        0.09596266299922718
+      ],
+      "median_seconds": 0.10983590699834167,
+      "faces": 9,
+      "missing_floor_fraction": 0.0024999999999999996
+    },
+    {
+      "case": "Oberseitige flache Tasche",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.27130502100044396,
+        0.24951015600163373,
+        0.2650578190005035
+      ],
+      "median_seconds": 0.2650578190005035,
+      "faces": 12
+    },
+    {
+      "case": "Oberseitige Tasche bis zum Lochboden",
+      "expected": "durchbruch",
+      "observed": [
+        "durchbruch",
+        "durchbruch",
+        "durchbruch"
+      ],
+      "duration_seconds": [
+        0.10004028599723824,
+        0.10181431900127791,
+        0.1551713879998715
+      ],
+      "median_seconds": 0.10181431900127791,
+      "faces": 13
+    },
+    {
+      "case": "Separater Querkanal unter intakter Decke",
+      "expected": "durchbruch",
+      "observed": [
+        "durchbruch",
+        "durchbruch",
+        "durchbruch"
+      ],
+      "duration_seconds": [
+        0.19587041900012991,
+        0.22036075700088986,
+        0.26912465900022653
+      ],
+      "median_seconds": 0.22036075700088986,
+      "faces": 12
+    },
+    {
+      "case": "Boden 0,5 µm dünn",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.2037129090022063,
+        0.28713525100101833,
+        0.2968647580019024
+      ],
+      "median_seconds": 0.28713525100101833,
+      "faces": 8
+    },
+    {
+      "case": "STL: Boden 0,5 µm dünn",
+      "expected": null,
+      "observed": [
+        "durchbruch",
+        "durchbruch",
+        "durchbruch"
+      ],
+      "duration_seconds": [
+        0.41822160000083386,
+        0.4033393839999917,
+        0.3670417200009979
+      ],
+      "median_seconds": 0.4033393839999917,
+      "faces": 292
+    },
+    {
+      "case": "Boden 3 µm dünn",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.30435845499960124,
+        0.28825823700026376,
+        0.2942357809988607
+      ],
+      "median_seconds": 0.2942357809988607,
+      "faces": 8
+    },
+    {
+      "case": "STL: Boden 3 µm dünn",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        6.288731401000405,
+        8.191703366999718,
+        6.1965768829977605
+      ],
+      "median_seconds": 6.288731401000405,
+      "faces": 292
+    },
+    {
+      "case": "Intakt CAD",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.3914298109993979,
+        0.232336352000857,
+        0.35535913499916205
+      ],
+      "median_seconds": 0.35535913499916205,
+      "faces": 8
+    },
+    {
+      "case": "Intakt STEP",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.3245781359983084,
+        0.47249578300034045,
+        0.5182973260016297
+      ],
+      "median_seconds": 0.47249578300034045,
+      "faces": 8
+    },
+    {
+      "case": "Intakt STL",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        5.857238377997419,
+        5.059293875998264,
+        2.466398284999741
+      ],
+      "median_seconds": 5.059293875998264,
+      "faces": 292
+    },
+    {
+      "case": "Intakt, gedreht, global Z negativ",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.09869514999809326,
+        0.09989013399899704,
+        0.11602436199973454
+      ],
+      "median_seconds": 0.09989013399899704,
+      "faces": 8
+    },
+    {
+      "case": "Gekrümmter Eintritt an Kugel",
+      "expected": null,
+      "observed": [
+        null,
+        null,
+        null
+      ],
+      "duration_seconds": [
+        0.041988927998318104,
+        0.05597452300207806,
+        0.0458978249989741
+      ],
+      "median_seconds": 0.0458978249989741,
+      "faces": 3
+    },
+    {
+      "case": "Unklassifizierbares Werkzeug ohne ebene Kappe",
+      "expected": "nicht prüfbar",
+      "observed": [
+        "nicht prüfbar: keine ebene Bodenfläche am Lochwerkzeug",
+        "nicht prüfbar: keine ebene Bodenfläche am Lochwerkzeug",
+        "nicht prüfbar: keine ebene Bodenfläche am Lochwerkzeug"
+      ],
+      "duration_seconds": [
+        0.00029174299925216474,
+        0.0001220720005221665,
+        8.16569991002325e-05
+      ],
+      "median_seconds": 0.0001220720005221665,
+      "faces": 6
+    }
+  ],
+  "product_export": {
+    "ok": true,
+    "valid": true,
+    "solids": 1,
+    "volume_mm3": 3147.2179588013705,
+    "material_on_vent_axis": [
+      [
+        0.01,
+        false
+      ],
+      [
+        0.5,
+        false
+      ],
+      [
+        1.0,
+        false
+      ],
+      [
+        1.99,
+        false
+      ],
+      [
+        2.01,
+        false
+      ],
+      [
+        2.4,
+        false
+      ],
+      [
+        3.0,
+        false
+      ],
+      [
+        5.9,
+        false
+      ]
+    ],
+    "vent_diameter_mm": 0.5
+  }
+}

@@ -8,6 +8,7 @@ sowie das erneute Laden der FCStd-Datei bestanden haben.
 from __future__ import annotations
 
 import json
+import math
 import copy
 import hashlib
 from collections import OrderedDict
@@ -30,6 +31,14 @@ from sidecar.layout import (
 from sidecar.montage import _masse_g, schreibe_stueckliste, schreibe_uebersicht
 from sidecar.paths import HAUSRASTER_SRC, KEIN_FENSTER, ROOT, app_home
 from sidecar.stlcheck import pruefe_stl
+
+
+
+def _stueckliste_mass(wert: float) -> float:
+    """Maß für die Stückliste: zwei Nachkommastellen, bei Maßen unter 1 mm so viele, dass drei gültige Ziffern bleiben."""
+    betrag = abs(float(wert))
+    stellen = 2 if betrag >= 1 or betrag == 0 else min(6, max(2, int(-math.floor(math.log10(betrag))) + 2))
+    return round(float(wert), stellen)
 
 
 def _settings_path() -> Path:
@@ -359,6 +368,7 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
             {
                 "cmd": "build_all",
                 "teile": auftrag["teile"],
+                "bauraum_mm": list(projekt.schublade.bauraum_mm),
                 "out_dir": str(out_dir),
                 "status_file": str(status_file) if status_file else "",
             },
@@ -383,8 +393,7 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
     }
     teile_ausgabe = []
     fehler = []
-    if not gebaut.get("ok"):
-        fehler.append("Mindestens ein Körper wurde nicht gültig erzeugt.")
+    allgemein_fehler = not gebaut.get("ok")
     for teil in gebaut.get("teile") or []:
         if abbrechen is not None and abbrechen.is_set():
             raise RuntimeError("Export abgebrochen.")
@@ -425,6 +434,9 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
             fehler.append("%s hat die Exportprüfung nicht bestanden." % teil.get("id"))
         teile_ausgabe.append(teil)
 
+    if allgemein_fehler:
+        # Die konkrete Ursache (z. B. „Form 2: Der Ausschnitt berührt den Körper nicht“) steht zuerst
+        fehler.append("Mindestens ein Körper wurde nicht gültig erzeugt.")
     ok = not fehler and all(t.get("ok") for t in teile_ausgabe)
     stueck = []
     for teil in teile_ausgabe:
@@ -437,9 +449,9 @@ def generiere(projekt: Projekt, out_dir: Path, freecad_pfad: str | None = None, 
                     "Teil": datei.get("id"),
                     "Bezeichnung": "%s (%s)" % (teil.get("name") or "", datei.get("name") or ""),
                     "Anzahl": teil.get("anzahl", 1) if datei.get("name") in ("Plattenverbinder", "Rastclip", "Grundplatte", "Box") or teil["rolle"] not in ("verbinder", "rastclip") else 1,
-                    "Breite_mm": None if bbox[0] is None else round(bbox[0], 2),
-                    "Tiefe_mm": None if bbox[1] is None else round(bbox[1], 2),
-                    "Hoehe_mm": None if bbox[2] is None else round(bbox[2], 2),
+                    "Breite_mm": None if bbox[0] is None else _stueckliste_mass(bbox[0]),
+                    "Tiefe_mm": None if bbox[1] is None else _stueckliste_mass(bbox[1]),
+                    "Hoehe_mm": None if bbox[2] is None else _stueckliste_mass(bbox[2]),
                     "Material": projekt.schublade.material,
                     "Masse_geschaetzt_g": masse if masse is not None else "",
                     "Bauraum": "ja" if all((mass or 0) <= grenze for mass, grenze in zip(bbox, projekt.schublade.bauraum_mm)) else "nein",
@@ -581,12 +593,18 @@ _PROJEKT_SPEICHERSPERRE = threading.Lock()
 _PROJEKT_SPEICHERFOLGEN: dict[str, int] = {}
 
 
-def speichere_und_merke(projekt_dict: dict, pfad: str, speicher_id: str = "", speicher_folge: int = 0) -> dict:
+def speichere_und_merke(projekt_dict: dict, pfad: str, speicher_id: str = "", speicher_folge: int = 0, eigener_pfad: str | None = None, ersetzen: bool = False) -> dict:
     projekt = Projekt.from_dict(projekt_dict)
     with _PROJEKT_SPEICHERSPERRE:
         if speicher_id and speicher_folge <= _PROJEKT_SPEICHERFOLGEN.get(speicher_id, 0):
             return {"ok": False, "fehler": "Dieser Speicherstand wurde durch eine neuere Speicherung ersetzt."}
         erster_speicherstand = not (pfad or "").strip()
+        if eigener_pfad is not None and not erster_speicherstand and not ersetzen:
+            fremd = projekt_ziel(pfad, projekt.name)
+            eigen = Path(eigener_pfad).resolve() if (eigener_pfad or "").strip() else None
+            if fremd.exists() and (eigen is None or fremd.resolve() != eigen):
+                return {"ok": False, "existiert": True, "pfad": str(fremd.resolve()),
+                        "fehler": "Die Datei „%s“ existiert bereits und gehört nicht zu diesem Projekt." % fremd.name}
         while True:
             ziel = projekt_ziel(pfad, projekt.name)
             try:

@@ -1,3 +1,4 @@
+import { MASS_MIN_MM } from "./masspruefung";
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { bereinigen, neuesTeil, type Eigenteil, type MeshStlDaten } from "./zeichnen";
@@ -57,9 +58,9 @@ export function leseStlBuffer(buffer: ArrayBuffer, dateiname?: string): MeshStlD
   const breite = bereinigen(maxX - minX);
   const tiefe = bereinigen(maxY - minY);
   const hoehe = bereinigen(maxZ - minZ);
-  if (breite < 0.4 || tiefe < 0.4 || hoehe < 0.4) {
+  if (breite < MASS_MIN_MM || tiefe < MASS_MIN_MM || hoehe < MASS_MIN_MM) {
     geo.dispose();
-    throw new Error("Das STL-Modell hat keine gültigen 3D-Abmessungen (mindestens 0,4 mm je Achse).");
+    throw new Error("Das STL-Modell hat keine gültigen 3D-Abmessungen (mindestens 0,05 mm je Achse).");
   }
 
   const dreiecke = pos.count / 3;
@@ -117,7 +118,7 @@ export function stlZuEigenteil(stl: MeshStlDaten, vorhandene: Eigenteil[], datei
   return {
     ...basis,
     name: nameBereinigt || basis.name,
-    hoehe_mm: Math.max(0.4, bereinigen(stl.bbox_mm[5] - stl.bbox_mm[2])),
+    hoehe_mm: Math.max(MASS_MIN_MM, bereinigen(stl.bbox_mm[5] - stl.bbox_mm[2])),
     formen: [],
     mesh_stl: stl,
     x_mm: 0,

@@ -55,6 +55,23 @@ def _key(v: tuple[float, float, float], scale: float = 10000.0) -> tuple[int, in
     return (int(round(v[0] * scale)), int(round(v[1] * scale)), int(round(v[2] * scale)))
 
 
+# Punktidentität: Raster von 1e-6 der Netzgröße, höchstens 1e-4 mm (wie bisher für normale Teile) und nie gröber
+# als ein Zehntel der kleinsten Netzabmessung. So bleiben die Eckpunkte eines 0,05-mm-Körpers unterscheidbar.
+RASTER_RELATIV = 1e-6
+RASTER_MAX_MM = 1e-4
+MIN_VOLUMEN_RELATIV = 1e-6   # Volumen / Hüllquader: darunter ist das Netz praktisch flach (entartet)
+MIN_VOLUMEN_MM3 = 1e-12      # absolute Untergrenze: Rauschen der 32-Bit-Koordinaten
+
+
+def _raster_skala(tris) -> float:
+    xs = [c[0] for t in tris for p in t for c in (p,)]
+    ys = [c[1] for t in tris for p in t for c in (p,)]
+    zs = [c[2] for t in tris for p in t for c in (p,)]
+    diagonale = ((max(xs) - min(xs)) ** 2 + (max(ys) - min(ys)) ** 2 + (max(zs) - min(zs)) ** 2) ** 0.5
+    raster = min(RASTER_MAX_MM, max(1e-9, diagonale * RASTER_RELATIV))
+    return 1.0 / raster
+
+
 def _nicht_mannigfaltige_eckpunkte(flaechen):
     """Jeder Eckpunkt einer geschlossenen Oberfläche hat genau einen Flächenfächer."""
     faecher = defaultdict(dict)
@@ -100,6 +117,7 @@ def pruefe_stl(
     if len(tris) < 4:
         return {"ok": False, "fehler": "Zu wenige Dreiecke (%d)." % len(tris), "bytes": size}
 
+    skala = _raster_skala(tris)
     kanten: dict[tuple, int] = {}
     richtung: dict[tuple, int] = {}
     flaechen = []
@@ -109,7 +127,7 @@ def pruefe_stl(
     for a, b, c in tris:
         if not all(isfinite(zahl) for punkt in (a, b, c) for zahl in punkt):
             return {"ok": False, "fehler": "STL enthält nicht-endliche Koordinaten.", "bytes": size}
-        ecken = (_key(a), _key(b), _key(c))
+        ecken = (_key(a, skala), _key(b, skala), _key(c, skala))
         if len(set(ecken)) != 3:
             return {"ok": False, "fehler": "STL enthält eine Facette mit zusammenfallenden Eckpunkten.", "bytes": size}
         flaechen.append(ecken)
@@ -141,6 +159,8 @@ def pruefe_stl(
     groesse_ok = True
     groesse_fehler = ""
     if soll_groesse is not None:
+        # Die Toleranz darf nie größer sein als die halbe kleinste Soll-Abmessung (sonst prüft sie bei kleinen Teilen nichts)
+        tol_mm = min(tol_mm, 0.5 * min(float(v) for v in soll_groesse if float(v) > 0)) if any(float(v) > 0 for v in soll_groesse) else tol_mm
         diffs = [abs(bbox[i] - float(soll_groesse[i])) for i in range(3)]
         if any(d > tol_mm for d in diffs):
             groesse_ok = False
@@ -154,7 +174,9 @@ def pruefe_stl(
         groesse_fehler = (groesse_fehler + " " if groesse_fehler else "") + (
             "ZMin %.3f mm weicht von der vorgesehenen Lage bei Z=%.3g mm ab." % (zmin, soll_zmin)
         )
-    ok = mannigfaltig and groesse_ok and volumen > 1.0
+    huell = bbox[0] * bbox[1] * bbox[2]
+    volumen_ok = volumen > MIN_VOLUMEN_MM3 and (huell <= 0 or volumen >= MIN_VOLUMEN_RELATIV * huell)
+    ok = mannigfaltig and groesse_ok and volumen_ok
     fehler = []
     if not wasserdicht:
         fehler.append("Netz ist nicht wasserdicht/mannigfaltig (offene oder mehrfache Kanten: %d)." % (offen + mehrfach))
@@ -164,8 +186,8 @@ def pruefe_stl(
         fehler.append("Netz hat %d nicht-mannigfaltige Eckpunkte." % fehlerhafte_eckpunkte)
     if not groesse_ok and groesse_fehler:
         fehler.append(groesse_fehler)
-    if volumen <= 1.0:
-        fehler.append("Volumen ist nicht plausibel (%.3f mm³)." % volumen)
+    if not volumen_ok:
+        fehler.append("Volumen ist nicht plausibel (%s mm³): das Netz ist praktisch flach oder leer." % ("%.6g" % volumen).replace(".", ","))
     return {
         "ok": ok,
         "bytes": size,

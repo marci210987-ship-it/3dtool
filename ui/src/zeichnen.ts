@@ -3,6 +3,7 @@
 import { drehungKopie, drehungVersetzt, hatDrehung, type Dreh3d } from "./dreh3d";
 
 import { punktBox, quaderWeltEcken } from "./drehung";
+import { formatMm, MASS_MIN_MM } from "./masspruefung";
 
 export type Punkt = [number, number];
 
@@ -23,6 +24,10 @@ export interface FormOptionen {
   gruppe_id?: string;
   z_mm?: number;
   h_mm?: number;
+  /** Sackloch mit Lochboden: Das Backend verlangt Material unter dem Lochboden und meldet sonst einen Durchbruch (B4-01). */
+  sackloch?: boolean;
+  /** Bestandsmaß: Maß unter der aktuellen Mindestgröße aus einem früheren Projekt (Backend setzt es beim Laden). */
+  bestand_mass?: boolean;
   /** Optionale Referenz auf die tragende Vorgänger-Form (für dynamische Flächenbindung) */
   bezug_fid?: string;
   /** Ursprüngliche Bearbeitungstiefe relativ zur Oberkante der bezug_fid-Form */
@@ -62,6 +67,8 @@ export type Seite = "vorne" | "hinten" | "links" | "rechts";
 /** Bohrung oder Schlitz durch eine Seitenwand. pos_mm liegt entlang der Wand (x bei vorne/hinten, y bei links/rechts). */
 export interface Seitenloch {
   id?: string;
+  /** Sackloch mit Lochboden: das Backend lehnt einen Durchbruch ab (B4-01). */
+  sackloch?: boolean;
   seite: Seite;
   art: "rund" | "schlitz" | "rechteck";
   operation?: "abziehen" | "aufbauen";
@@ -136,8 +143,10 @@ export interface Eigenteil {
   dreh_y_mm?: number;
   /** Importiertes 3D-STL-Modell (ASCII/Binär normalisiert als Base64-STL) */
   mesh_stl?: MeshStlDaten;
-  /** 3D-Drehung des ganzen Teils (nach allen Formen, Löchern und Seitenlöchern) */
+  /** 3D-Drehung des ganzen Teils (nach allen Formen, Löchern, Seitenlöchern und Flächen-Features) */
   dreh3d?: Dreh3d;
+  /** Skizzen auf ebenen Körperflächen, im Modellraum vor der Teildrehung */
+  flaechen_features?: import("./flaeche").FlaechenFeature[];
 }
 
 export const MIN_MM = 0.4;
@@ -145,6 +154,14 @@ export const MIN_MM = 0.4;
 export function runden(wert: number, raster: number): number {
   if (!(raster > 0)) return wert;
   return Math.round(wert / raster) * raster;
+}
+
+/**
+ * Rundet nur Gleitkommarauschen weg (9 Stellen). Für Maße, die der Benutzer eingibt und die nicht auf 0,001 mm
+ * gerundet werden dürfen, etwa Durchmesser und Radius kleiner Formen (QA-FINAL-001).
+ */
+export function bereinigenFein(wert: number): number {
+  return Math.round(wert * 1e9) / 1e9 + 0;
 }
 
 export function bereinigen(wert: number): number {
@@ -236,6 +253,60 @@ export function langlochAus(a: Punkt, b: Punkt, breite: number, loch: boolean): 
 
 /** Außenmaß der Formen, die Material hinzufügen (wie im Sidecar). */
 /** Starthöhe und Höhe einer Material-Form: ohne Angabe von 0 bis zur Teilhöhe, mit z_mm bis zur Teilhöhe. */
+/**
+ * Dicke (mm) des Materials unterhalb eines Lochbodens bei (x, y) und Bodenhöhe `zBoden`, soweit die Form-Liste das sicher
+ * beurteilen lässt; `null`, wenn sie unsicher bleibt (gedrehte Formen, Kegel/Kugel/STL, Profil, Seitenausschnitte, Kantenbearbeitung,
+ * Flächenfunktionen). Nur für die Vorabmeldung in der Oberfläche; verbindlich prüft das Backend an der echten FreeCAD-Geometrie.
+ */
+export function bodenDickeUnterLoch(teil: Eigenteil, x: number, y: number, zBoden: number): number | null {
+  if (teil.mesh_stl || (teil.profil && teil.profil.length) || hatDrehung(teil.dreh3d ?? null)) return null;
+  const intervalle: Array<[number, number]> = [];
+  const abzug: Array<[number, number]> = [];
+  for (const f of teil.formen) {
+    if (f.aktiv === false) continue;
+    if (f.typ === "text") continue;
+    if (!formEnthaelt(f, [x, y])) continue;
+    if (f.dreh3d && hatDrehung(f.dreh3d)) return null;
+    if (f.typ === "kegel" || f.typ === "kugel" || (f as { keil_mm?: number }).keil_mm || (f as FormOptionen).schraege_mm) return null;
+    const { z, h } = formHoehen(f, teil.hoehe_mm);
+    if (f.loch || f.operation === "abziehen") abzug.push([f.loch && f.z_mm === undefined ? teil.boden_mm ?? 0 : z, f.loch && f.h_mm === undefined ? 1e9 : z + h]);
+    else if (f.operation === "schnittmenge") return null;
+    else intervalle.push([z, z + h]);
+  }
+  // vereinigen
+  intervalle.sort((a, b) => a[0] - b[0]);
+  const fest: Array<[number, number]> = [];
+  for (const iv of intervalle) {
+    const letzter = fest[fest.length - 1];
+    if (letzter && iv[0] <= letzter[1] + 1e-9) letzter[1] = Math.max(letzter[1], iv[1]);
+    else fest.push([iv[0], iv[1]]);
+  }
+  // Abzüge herausnehmen
+  let rest = fest;
+  for (const [a0, a1] of abzug) {
+    const neu: Array<[number, number]> = [];
+    for (const [s0, s1] of rest) {
+      if (a1 <= s0 || a0 >= s1) neu.push([s0, s1]);
+      else {
+        if (a0 > s0) neu.push([s0, a0]);
+        if (a1 < s1) neu.push([a1, s1]);
+      }
+    }
+    rest = neu;
+  }
+  const treffer = rest.find(([s0, s1]) => zBoden - 1e-9 >= s0 && zBoden <= s1 + 1e-9);
+  return treffer ? Math.max(0, zBoden - treffer[0]) : 0;
+}
+
+/** Bestandsmaß (B4-02): Kegel mit Ø > 0 und < Mindestgröße stammt aus einem früheren Stand (neue Eingaben sind dort nicht möglich). */
+export function istBestandsmass(form: Form): boolean {
+  if (form.bestand_mass) return true;
+  if (form.typ !== "kegel") return false;
+  const d1 = 2 * form.r;
+  const d2 = form.r2 === undefined ? undefined : 2 * form.r2;
+  return (d1 > 0 && d1 < MASS_MIN_MM) || (d2 !== undefined && d2 > 0 && d2 < MASS_MIN_MM);
+}
+
 export function formHoehen(form: Form, teilHoehe: number): { z: number; h: number } {
   const z = form.z_mm ?? 0;
   const h = form.h_mm ?? (form.typ === "kugel" ? 2 * form.r : teilHoehe - z);
@@ -247,6 +318,63 @@ export function formOberkante(form: Form, teilHoehe: number): number {
   const { z, h } = formHoehen(form, teilHoehe);
   const keil = form.typ === "rechteck" ? form.keil_mm ?? 0 : 0;
   return z + h + Math.max(0, keil);
+}
+
+/** Höhe der Oberfläche einer Form an der Stelle (x, y): Oberkante `z_mm + Höhe`, beim Keil die schräge Fläche (steigt von vorne y nach hinten y + t um `keil_mm`). */
+export function oberflaecheBei(form: Form, teilHoehe: number, x: number, y: number): number {
+  const { z, h } = formHoehen(form, teilHoehe);
+  if (form.typ === "rechteck" && form.keil_mm) {
+    const anteil = form.t > 0 ? Math.min(1, Math.max(0, (y - form.y) / form.t)) : 0;
+    return bereinigenFein(z + h + form.keil_mm * anteil);
+  }
+  return bereinigenFein(z + h);
+}
+
+/**
+ * Oberkante der Fläche, auf der eine Bohrung von oben beginnt (lokale Z-Koordinate des Bauteils): die Oberfläche der gewählten Form an
+ * der Bohrstelle (`z_mm + Höhe`, beim Keil die schräge Fläche an dieser Stelle), bei fehlender Form die höchste Oberkante des Bauteils.
+ * Nie die Standardhöhe `teil.hoehe_mm`: Sie ist nur die Voreinstellung für Formen ohne eigene Höhe (B8-01).
+ */
+export function bohrungsOberkante(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "mesh_stl">, form?: Form, x?: number, y?: number): number {
+  if (form && !form.loch) {
+    if (x !== undefined && y !== undefined) return oberflaecheBei(form, teil.hoehe_mm, x, y);
+    const { z, h } = formHoehen(form, teil.hoehe_mm);
+    return bereinigenFein(z + h);
+  }
+  return gesamthoehe(teil);
+}
+
+/** Formtypen, auf denen eine Bohrung von oben gesetzt werden kann (Mitte und Oberfläche sind bestimmt). */
+const BOHRBARE_TYPEN: Form["typ"][] = ["rechteck", "kreis", "ellipse", "kegel", "kugel", "polygon"];
+/** Formtypen, deren Lage Bedingungen (Mittig, Randabstand, Abstand) festlegen können. */
+export const KOPPELBARE_TYPEN: Form["typ"][] = ["rechteck", "kreis", "ellipse", "kegel", "kugel"];
+
+export interface BohrBezug {
+  index: number;
+  form: Form;
+  /** Keine Form gewählt: die erste bohrbare Materialform wurde (sichtbar im Panel) als Bezug genommen. */
+  automatisch: boolean;
+}
+
+/**
+ * Bezugsform einer Bohrung. Ist eine Materialform gewählt, ist sie der Bezug (jeder bohrbare Typ); nie wird still eine andere Form
+ * genommen. Ist ein Loch gewählt, das an einer Form hängt (`bezug_fid`), ist es deren Form. Ohne gewählte Materialform gilt die erste
+ * bohrbare Materialform (`automatisch`). Eine gewählte, nicht bohrbare Form (Text) ergibt eine Fehlermeldung.
+ */
+export function bohrungsBezug(teil: Pick<Eigenteil, "formen">, auswahl: number | null): { bezug?: BohrBezug; fehler?: string } {
+  const gewaehlt = auswahl !== null ? teil.formen[auswahl] : undefined;
+  if (gewaehlt && !gewaehlt.loch && gewaehlt.operation !== "abziehen") {
+    if (!BOHRBARE_TYPEN.includes(gewaehlt.typ)) {
+      return { fehler: "Auf einem Text lässt sich keine Bohrung setzen. Wähle eine andere Form oder das Werkzeug „Auf Fläche“." };
+    }
+    return { bezug: { index: auswahl as number, form: gewaehlt, automatisch: false } };
+  }
+  if (gewaehlt?.bezug_fid) {
+    const idx = teil.formen.findIndex((f) => f.fid === gewaehlt.bezug_fid && !f.loch);
+    if (idx >= 0 && BOHRBARE_TYPEN.includes(teil.formen[idx].typ)) return { bezug: { index: idx, form: teil.formen[idx], automatisch: false } };
+  }
+  const erste = teil.formen.findIndex((f) => !f.loch && f.operation !== "abziehen" && f.aktiv !== false && BOHRBARE_TYPEN.includes(f.typ));
+  return erste >= 0 ? { bezug: { index: erste, form: teil.formen[erste], automatisch: true } } : {};
 }
 
 export function meshStlBox(teil: Pick<Eigenteil, "mesh_stl">): [number, number, number, number, number, number] | null {
@@ -266,7 +394,7 @@ export function meshStlBox(teil: Pick<Eigenteil, "mesh_stl">): [number, number, 
 /** Höchste Oberkante aller Formen, die Material hinzufügen (sonst die Standardhöhe). */
 export function gesamthoehe(teil: Pick<Eigenteil, "formen" | "hoehe_mm" | "mesh_stl">): number {
   const mb = meshStlBox(teil);
-  let hoechste = mb ? Math.max(MIN_MM, bereinigen(mb[5] - mb[2])) : 0;
+  let hoechste = mb ? Math.max(MASS_MIN_MM, bereinigen(mb[5] - mb[2])) : 0;
   for (const f of teil.formen) {
     if (f.loch) continue;
     hoechste = Math.max(hoechste, formOberkante(f, teil.hoehe_mm));
@@ -410,6 +538,7 @@ export function teilVonServer(roh: Record<string, unknown>): Eigenteil {
     dreh_y_mm: Number(roh.dreh_y_mm ?? 0),
     // Fehlt die 3D-Drehung (ältere Dateien) oder hat sie keine Wirkung, bleibt das Feld weg
     ...(roh.dreh3d && typeof roh.dreh3d === "object" && hatDrehung(roh.dreh3d as Dreh3d) ? { dreh3d: drehungKopie(roh.dreh3d as Dreh3d) } : {}),
+    ...(Array.isArray(roh.flaechen_features) ? { flaechen_features: structuredClone(roh.flaechen_features) as import("./flaeche").FlaechenFeature[] } : {}),
   };
 }
 
@@ -436,8 +565,7 @@ export type MassFeld = "b" | "t" | "d" | "h";
 
 /** Zahl für die Anzeige: deutsch, höchstens eine Nachkommastelle, ohne ",0". */
 export function zahlText(wert: number): string {
-  const rund = Math.round(wert * 10) / 10;
-  return String(rund).replace(".", ",");
+  return formatMm(wert, 1, true);
 }
 
 /**
@@ -762,12 +890,43 @@ export function ausrichten(form: Form, modus: AusrichtModus, rahmen: [number, nu
 /** Höchstzahl an Formen je Teil (wie im Sidecar). */
 export const MAX_FORMEN = 200;
 
-/** Skaliert eine Form gleichmäßig um ihren Mittelpunkt. */
+/** Kleinste Abmessung einer Form (mm) nach dem Skalieren, `null` wenn die Form kein Längenmaß hat. */
+function kleinsteAbmessung(form: Form, faktor: number): number | null {
+  switch (form.typ) {
+    case "rechteck": return Math.min(form.b, form.t) * faktor;
+    case "kreis":
+    case "kugel": return form.r * 2 * faktor;
+    case "kegel": {
+      // Kegelspitze (Ø 0) bleibt gültig; jeder von 0 verschiedene Durchmesser muss die Mindestgröße einhalten
+      const durchmesser = [form.r * 2, (form.r2 ?? 0) * 2].filter((d) => d > 0);
+      return durchmesser.length ? Math.min(...durchmesser) * faktor : null;
+    }
+    case "ellipse": return Math.min(form.rx, form.ry) * 2 * faktor;
+    case "polygon": {
+      const [x0, y0, x1, y1] = formBox(form);
+      return Math.min(x1 - x0, y1 - y0) * faktor;
+    }
+    default: return null;
+  }
+}
+
+/** Meldung, wenn die Skalierung ein Maß unter die geometrische Mindestgröße bringen würde, sonst `null`. */
+export function skalierungFehler(form: Form, faktor: number): string | null {
+  if (!(faktor > 0) || !Number.isFinite(faktor)) return "Der Skalierungsfaktor muss größer als 0 sein.";
+  const klein = kleinsteAbmessung(form, faktor);
+  // Vergrößern (Faktor ≥ 1) schafft kein kleineres Maß als das vorhandene: bestehende kleine Maße (Bestandsprojekte) bleiben bearbeitbar.
+  if (klein !== null && klein < MASS_MIN_MM - 1e-12 && faktor < 1) {
+    return `Skalieren nicht möglich: Das kleinste Maß würde ${String(bereinigenFein(klein)).replace(".", ",")} mm betragen (mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm).`;
+  }
+  return null;
+}
+
+/** Skaliert eine Form gleichmäßig um ihren Mittelpunkt. Maße werden nie stillschweigend geklemmt: `skalierungFehler` vorher prüfen. */
 export function skalierenForm(form: Form, faktor: number): Form {
   if (!(faktor > 0) || !Number.isFinite(faktor)) return form;
   if (form.typ === "rechteck") {
-    const nb = Math.max(MIN_MM, bereinigen(form.b * faktor));
-    const nt = Math.max(MIN_MM, bereinigen(form.t * faktor));
+    const nb = bereinigenFein(form.b * faktor);
+    const nt = bereinigenFein(form.t * faktor);
     const [mx, my] = rechteckMitte(form);
     return {
       ...form,
@@ -775,31 +934,31 @@ export function skalierenForm(form: Form, faktor: number): Form {
       y: bereinigen(my - nt / 2),
       b: nb,
       t: nt,
-      ...(form.radius !== undefined ? { radius: Math.min(bereinigen(form.radius * faktor), Math.min(nb, nt) / 2) } : {}),
+      ...(form.radius !== undefined ? { radius: Math.min(bereinigenFein(form.radius * faktor), Math.min(nb, nt) / 2) } : {}),
     };
   }
   if (form.typ === "kreis" || form.typ === "kugel") {
-    return { ...form, r: Math.max(MIN_MM / 2, bereinigen(form.r * faktor)) };
+    return { ...form, r: bereinigenFein(form.r * faktor) };
   }
   if (form.typ === "kegel") {
     return {
       ...form,
-      r: Math.max(MIN_MM / 2, bereinigen(form.r * faktor)),
-      r2: form.r2 !== undefined ? bereinigen(form.r2 * faktor) : undefined,
+      r: bereinigenFein(form.r * faktor),
+      r2: form.r2 !== undefined ? bereinigenFein(form.r2 * faktor) : undefined,
     };
   }
   if (form.typ === "ellipse") {
     return {
       ...form,
-      rx: Math.max(MIN_MM / 2, bereinigen(form.rx * faktor)),
-      ry: Math.max(MIN_MM / 2, bereinigen(form.ry * faktor)),
+      rx: bereinigenFein(form.rx * faktor),
+      ry: bereinigenFein(form.ry * faktor),
     };
   }
   if (form.typ === "polygon") {
     const [mx, my] = formMitte(form);
     return {
       ...form,
-      punkte: form.punkte.map(([x, y]) => [bereinigen(mx + (x - mx) * faktor), bereinigen(my + (y - my) * faktor)] as Punkt),
+      punkte: form.punkte.map(([x, y]) => [bereinigenFein(mx + (x - mx) * faktor), bereinigenFein(my + (y - my) * faktor)] as Punkt),
     };
   }
   return { ...form, schrift_mm: Math.max(MIN_MM * 7, bereinigen(form.schrift_mm * faktor)) };
@@ -867,14 +1026,24 @@ export function formDrehen(form: Form, deltaGrad: number): Form {
 }
 
 /** Verschiebt eine Form in 3D (X, Y, Z) um (dx, dy, dz). */
-export function formVerschieben3D(form: Form, dx: number, dy: number, dz: number): Form {
+export function formVerschieben3D(form: Form, dx: number, dy: number, dz: number, bezugWandertMit = false): Form {
   const verschoben = dx !== 0 || dy !== 0 ? verschieben(form, bereinigen(dx), bereinigen(dy)) : form;
   if (dz === 0) return verschoben;
   const neuZ = bereinigen(Math.max(0, (verschoben.z_mm ?? 0) + dz));
   const echtesDz = neuZ - (verschoben.z_mm ?? 0);
   // Eine gedrehte Form wandert starr: auch in z wandern Drehpunkte und Drehachsen mit
   const dreh = verschoben.dreh3d && echtesDz !== 0 ? { dreh3d: drehungVersetzt(verschoben.dreh3d, 0, 0, echtesDz) } : {};
-  return { ...verschoben, ...dreh, z_mm: neuZ === 0 ? undefined : neuZ };
+  // Eine an ihre Bezugsform gekoppelte Bohrung behält die Kopplung: die Tiefe unter der Oberkante folgt der Verschiebung.
+  // Wandert die Bezugsform starr mit (Gruppenverschiebung), bleibt die Tiefe unverändert. Reicht die Verschiebung bis über die
+  // Oberkante (Tiefe <= 0), wird die Kopplung gelöst statt die Tiefe zur Durchgangsmarke 0 zu klemmen oder zu kürzen.
+  const gekoppelt = verschoben.bezug_fid && verschoben.bezug_tiefe_mm !== undefined && echtesDz !== 0 && !bezugWandertMit;
+  const neueTiefe = gekoppelt ? bereinigenFein((verschoben.bezug_tiefe_mm as number) - echtesDz) : 0;
+  const kopplung = !gekoppelt
+    ? {}
+    : neueTiefe > 0
+      ? { bezug_tiefe_mm: neueTiefe }
+      : { bezug_fid: undefined, bezug_tiefe_mm: undefined };
+  return { ...verschoben, ...dreh, ...kopplung, z_mm: neuZ === 0 ? undefined : neuZ };
 }
 
 /** Verschiebt ein vollständiges Bauteil global um (dx, dy, dz). */
@@ -1153,6 +1322,15 @@ export function booleschKombinieren(
     if (basis.formen.length === 0 || andere.some((t) => t.formen.length === 0)) {
       return { ok: false, fehler: "Mindestens ein ausgewähltes Bauteil enthält keine parametrischen Formen." };
     }
+    const mitFeatures = andere.find(
+      (t) => (t.flaechen_features ?? []).length > 0 || (t.kanten_ops ?? []).length > 0 || (t.profil ?? []).length > 0 || Boolean(t.dreh3d),
+    );
+    if (mitFeatures) {
+      return {
+        ok: false,
+        fehler: `„${mitFeatures.name}“ enthält Flächenfeatures, Kantenbearbeitungen, ein Drehprofil oder eine 3D-Drehung, die beim Kombinieren verloren gingen. Wähle dieses Bauteil als Basis oder entferne diese Bearbeitungen zuerst.`,
+      };
+    }
     const importierteFormen: Form[] = [];
     const importierteSeiten: Seitenloch[] = [];
     const seitenReihe: Seite[] = ["vorne", "rechts", "hinten", "links"];
@@ -1276,17 +1454,24 @@ export function obersteTragForm(teil: Eigenteil): { fid: string; topZ: number; f
 /** Aktualisiert abhängige Formen und Skizzen eines Bauteils anhand ihrer bezug_fid-Vorgänger. */
 export function formAbhaengigkeitenAktualisieren(teil: Eigenteil): Eigenteil {
   const oberkanten = new Map<string, number>();
+  const bezugsFormen = new Map<string, Form>();
   let geaendert = false;
   const formen = teil.formen.map((f) => {
     let aktualisiert = f;
     if (f.bezug_fid) {
-      const refTop = oberkanten.get(f.bezug_fid);
+      let refTop = oberkanten.get(f.bezug_fid);
+      const refForm = bezugsFormen.get(f.bezug_fid);
+      if (refTop !== undefined && refForm && f.loch && refForm.typ === "rechteck" && refForm.keil_mm && f.typ !== "polygon" && f.typ !== "text") {
+        // Bohrung in einem Keil: Die Tiefe wird von der schrägen Fläche an der Bohrstelle gemessen, nicht von der höchsten Kante.
+        const [mx, my] = formMitte(f);
+        refTop = oberflaecheBei(refForm, teil.hoehe_mm, mx, my);
+      }
       if (refTop !== undefined) {
         const istAbziehen = Boolean(f.loch || f.operation === "abziehen");
         if (istAbziehen) {
-          const tiefe = f.bezug_tiefe_mm ?? (f.h_mm !== undefined ? Math.max(0, bereinigen(f.h_mm - 1)) : 0);
-          const neuZ = tiefe <= 0 ? 0 : Math.max(0, bereinigen(refTop - tiefe));
-          const neuH = tiefe <= 0 ? undefined : bereinigen(tiefe + 1);
+          const tiefe = f.bezug_tiefe_mm ?? (f.h_mm !== undefined ? Math.max(0, bereinigenFein(f.h_mm - 1)) : 0);
+          const neuZ = tiefe <= 0 ? 0 : Math.max(0, bereinigenFein(refTop - tiefe));
+          const neuH = tiefe <= 0 ? undefined : bereinigenFein(tiefe + 1);
           if (f.z_mm !== neuZ || f.h_mm !== neuH) {
             geaendert = true;
             aktualisiert = { ...f, z_mm: neuZ, ...(neuH !== undefined ? { h_mm: neuH } : {}) };
@@ -1298,7 +1483,9 @@ export function formAbhaengigkeitenAktualisieren(teil: Eigenteil): Eigenteil {
       }
     }
     if (aktualisiert.fid && aktualisiert.aktiv !== false && !aktualisiert.loch && aktualisiert.operation !== "abziehen") {
-      oberkanten.set(aktualisiert.fid, bereinigen(formOberkante(aktualisiert, teil.hoehe_mm)));
+      // Maße und Z-Positionen exakt (nur Gleitkommarauschen bereinigen): keine stille Rundung der Bohrtiefe
+      oberkanten.set(aktualisiert.fid, bereinigenFein(formOberkante(aktualisiert, teil.hoehe_mm)));
+      bezugsFormen.set(aktualisiert.fid, aktualisiert);
     }
     return aktualisiert;
   });
@@ -1335,7 +1522,7 @@ export function verloreneFormBezuege(teil: Eigenteil): Array<{ fid: string; name
 }
 
 export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): Eigenteil {
-  const tiefe = skizze.operation === "aufbauen" ? Math.max(MIN_MM, bereinigen(skizze.tiefe_mm)) : Math.max(0, bereinigen(skizze.tiefe_mm));
+  const tiefe = skizze.operation === "aufbauen" ? bereinigenFein(skizze.tiefe_mm) : Math.max(0, bereinigenFein(skizze.tiefe_mm));
   if (skizze.flaeche === "oben") {
     const trag = obersteTragForm(teil);
     const basisFormen = trag ? trag.formen : teil.formen;
@@ -1348,13 +1535,13 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
         ? obenZ
         : tiefe <= 0
           ? 0
-          : Math.max(0, bereinigen(obenZ - tiefe));
+          : Math.max(0, bereinigenFein(obenZ - tiefe));
     const h0 =
       skizze.operation === "aufbauen"
         ? tiefe
         : tiefe <= 0
           ? undefined
-          : bereinigen(tiefe + 1);
+          : bereinigenFein(tiefe + 1);
     const f: Form =
       skizze.kontur === "kreis"
         ? {
@@ -1362,7 +1549,7 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
             fid: crypto.randomUUID(),
             x: bereinigen(skizze.u_mm),
             y: bereinigen(skizze.v_mm),
-            r: bereinigen(Math.max(MIN_MM / 2, skizze.d_mm / 2)),
+            r: bereinigenFein(skizze.d_mm / 2),
             z_mm: z0,
             ...(h0 !== undefined ? { h_mm: h0 } : {}),
             ...bezugOpt,
@@ -1374,8 +1561,8 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
             fid: crypto.randomUUID(),
             x: bereinigen(skizze.u_mm - skizze.b_mm / 2),
             y: bereinigen(skizze.v_mm - skizze.h_mm / 2),
-            b: bereinigen(Math.max(MIN_MM, skizze.b_mm)),
-            t: bereinigen(Math.max(MIN_MM, skizze.h_mm)),
+            b: bereinigenFein(skizze.b_mm),
+            t: bereinigenFein(skizze.h_mm),
             z_mm: z0,
             ...(h0 !== undefined ? { h_mm: h0 } : {}),
             ...bezugOpt,
@@ -1392,7 +1579,7 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
           operation: skizze.operation,
           pos_mm: bereinigen(skizze.u_mm),
           z_mm: bereinigen(skizze.v_mm),
-          d_mm: bereinigen(Math.max(MIN_MM, skizze.d_mm)),
+          d_mm: bereinigenFein(skizze.d_mm),
           tiefe_mm: tiefe,
         }
       : {
@@ -1401,8 +1588,8 @@ export function flaecheSkizzeAnwenden(teil: Eigenteil, skizze: FlaechenSkizze): 
           operation: skizze.operation,
           pos_mm: bereinigen(skizze.u_mm),
           z_mm: bereinigen(skizze.v_mm),
-          b_mm: bereinigen(Math.max(MIN_MM, skizze.b_mm)),
-          h_mm: bereinigen(Math.max(MIN_MM, skizze.h_mm)),
+          b_mm: bereinigenFein(skizze.b_mm),
+          h_mm: bereinigenFein(skizze.h_mm),
           tiefe_mm: tiefe,
         };
   return { ...teil, seitenloecher: [...(teil.seitenloecher ?? []), sl] };
@@ -1417,6 +1604,18 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
     if (f.fid) idMap.set(f.fid, neuFid);
     return { ...f, fid: neuFid, ...(f.dreh3d ? { dreh3d: drehungKopie(f.dreh3d) } : {}) } as Form;
   });
+  // Höhenkopplung (bezug_fid) der Kopie zeigt auf die Formen der Kopie, nicht auf die des Originals
+  for (let i = 0; i < formen.length; i++) {
+    const bezug = formen[i].bezug_fid;
+    if (bezug && idMap.has(bezug)) formen[i] = { ...formen[i], bezug_fid: idMap.get(bezug)! } as Form;
+  }
+  const kennung = (id: string) => idMap.get(id) ?? id;
+  const skizzen = teil.skizzen?.map((sk) => ({
+    ...sk,
+    ...(sk.bezug_fid ? { bezug_fid: kennung(sk.bezug_fid) } : {}),
+    ...(sk.zielFormFids ? { zielFormFids: sk.zielFormFids.map(kennung) } : {}),
+    ...(sk.zielFormMap ? { zielFormMap: Object.fromEntries(Object.entries(sk.zielFormMap).map(([k, v]) => [kennung(k), kennung(v)])) } : {}),
+  }));
   const bedingungen = (teil.bedingungen ?? [])
     .filter((b) => idMap.has(b.quelle) && idMap.has(b.ziel))
     .map((b) => ({ ...b, quelle: idMap.get(b.quelle)!, ziel: idMap.get(b.ziel)! }));
@@ -1437,9 +1636,28 @@ export function teilDuplizieren(teil: Eigenteil, vorhandene: Eigenteil[], versat
     z_mm: bereinigen(Math.max(0, (teil.z_mm ?? 0) + versatz[2])),
     formen,
     bedingungen,
+    ...(skizzen ? { skizzen } : {}),
     seitenloecher: (teil.seitenloecher ?? []).map((l) => ({ ...l })),
     profil: (teil.profil ?? []).map((p) => [...p] as Punkt),
     ...(teil.dreh3d ? { dreh3d: drehungKopie(teil.dreh3d) } : {}),
+    ...(teil.flaechen_features?.length
+      ? {
+          flaechen_features: teil.flaechen_features.map((f) => ({
+            ...f,
+            id: crypto.randomUUID(),
+            ebene: {
+              ursprung: [...f.ebene.ursprung] as [number, number, number],
+              normal: [...f.ebene.normal] as [number, number, number],
+              u: [...f.ebene.u] as [number, number, number],
+              v: [...f.ebene.v] as [number, number, number],
+            },
+            kontur:
+              f.kontur.typ === "polygon"
+                ? { typ: "polygon" as const, punkte: f.kontur.punkte.map((p) => [p[0], p[1]] as Punkt) }
+                : { ...f.kontur },
+          })),
+        }
+      : {}),
     mesh_stl: teil.mesh_stl ? { ...teil.mesh_stl, bbox_mm: [...teil.mesh_stl.bbox_mm] as [number, number, number, number, number, number], skala: teil.mesh_stl.skala ? ([...teil.mesh_stl.skala] as [number, number, number]) : undefined } : undefined,
   };
 }
@@ -1557,20 +1775,20 @@ export function formMitte(form: Form): Punkt {
 /** Wert in der Anzeige-Schreibweise (deutsch, mit Komma) für das Eingabefeld eines Maßes. */
 export function masswertText(form: Form, feld: MassFeld): string {
   if (form.typ === "rechteck") return String(feld === "b" ? form.b : form.t).replace(".", ",");
-  if (form.typ === "kreis") return String(bereinigen(form.r * 2)).replace(".", ",");
+  if (form.typ === "kreis") return String(bereinigenFein(form.r * 2)).replace(".", ",");
   return "";
 }
 
 /** Setzt ein Maß (Breite, Tiefe, Durchmesser oder Höhe). Liefert null, wenn der Wert ungültig oder zu klein ist. */
 export function masseSetzen(form: Form, feld: MassFeld, text: string): Form | null {
   const wert = Number(text.trim().replace(",", "."));
-  if (text.trim() === "" || !Number.isFinite(wert) || wert < MIN_MM || wert > 500) return null;
+  if (text.trim() === "" || !Number.isFinite(wert) || wert < MASS_MIN_MM || wert > 500) return null;
   if (feld === "h") {
     if (form.typ === "kugel") return null;
-    return { ...form, h_mm: bereinigen(wert) };
+    return { ...form, h_mm: bereinigenFein(wert) };
   }
   if (form.typ === "rechteck" && (feld === "b" || feld === "t")) {
-    const neu = bereinigen(wert);
+    const neu = bereinigenFein(wert);
     // Eckenradius darf nicht größer werden als die halbe kürzere Seite
     const b = feld === "b" ? neu : form.b;
     const t = feld === "t" ? neu : form.t;
@@ -1578,11 +1796,11 @@ export function masseSetzen(form: Form, feld: MassFeld, text: string): Form | nu
     return { ...form, b, t, ...(form.radius !== undefined ? { radius } : {}) };
   }
   if (form.typ === "ellipse" && (feld === "b" || feld === "t")) {
-    const rNeu = bereinigen(wert / 2);
+    const rNeu = bereinigenFein(wert / 2);
     return feld === "b" ? { ...form, rx: rNeu } : { ...form, ry: rNeu };
   }
-  if (form.typ === "kreis" && feld === "d") return { ...form, r: bereinigen(wert / 2) };
-  if (form.typ === "kugel" && feld === "d") return { ...form, r: bereinigen(wert / 2) };
+  if (form.typ === "kreis" && feld === "d") return { ...form, r: bereinigenFein(wert / 2) };
+  if (form.typ === "kugel" && feld === "d") return { ...form, r: bereinigenFein(wert / 2) };
   return null;
 }
 
@@ -1599,10 +1817,26 @@ export function gruppeVerschieben(formen: Form[], indizes: number[], dx: number,
   return formen.map((f, i) => (menge.has(i) ? verschieben(f, dx, dy) : f));
 }
 
+/** Gibt Kopien neue fid und lässt gekoppelte Bohrungen auf die mitkopierte Bezugsform zeigen (Original-Tiefe bleibt). */
+export function kopienNeuVerbinden(originale: Form[], kopien: Form[]): Form[] {
+  const idMap = new Map<string, string>();
+  const mitId = kopien.map((k, i) => {
+    const alt = originale[i]?.fid;
+    const fid = crypto.randomUUID();
+    if (alt) idMap.set(alt, fid);
+    return { ...k, fid } as Form;
+  });
+  return mitId.map((k, i) => {
+    const neuBezug = k.bezug_fid ? idMap.get(k.bezug_fid) : undefined;
+    if (!neuBezug) return k;
+    return { ...k, bezug_fid: neuBezug, ...(originale[i].bezug_tiefe_mm !== undefined ? { bezug_tiefe_mm: originale[i].bezug_tiefe_mm } : {}) } as Form;
+  });
+}
+
 /** Hängt verschobene Kopien der gewählten Formen an. Liefert die neue Liste und die Indizes der Kopien. */
 export function gruppeKopieren(formen: Form[], indizes: number[], dx: number, dy: number): { formen: Form[]; neu: number[] } {
   const geordnet = [...indizes].filter((i) => formen[i]).sort((a, b) => a - b);
-  const kopien = geordnet.map((i) => verschieben(formen[i], dx, dy));
+  const kopien = kopienNeuVerbinden(geordnet.map((i) => formen[i]), geordnet.map((i) => verschieben(formen[i], dx, dy)));
   return { formen: [...formen, ...kopien], neu: kopien.map((_, k) => formen.length + k) };
 }
 
@@ -1722,7 +1956,7 @@ export function bohrungsWarnungen(formen: Form[]): { indizes: number[]; meldunge
       const liegtInEinem = traeger.some((m) => kreisInnen(f.x, f.y, f.r, m));
       if (!liegtInEinem) {
         indizes.push(i);
-        meldungen.push(`Bohrung ${i + 1} (Ø ${bereinigen(f.r * 2)} mm) liegt teilweise oder vollständig außerhalb des Grundkörpers.`);
+        meldungen.push(`Bohrung ${i + 1} (Ø ${formatMm(f.r * 2, 2)} mm) liegt teilweise oder vollständig außerhalb des Grundkörpers.`);
       }
     } else if (f.typ === "rechteck" || f.typ === "polygon") {
       const [x0, y0, x1, y1] = formBox(f);

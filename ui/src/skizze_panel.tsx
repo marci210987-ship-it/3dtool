@@ -7,7 +7,8 @@ import {
   type SkizzeDaten,
   type SkizzeElement,
 } from "./skizze";
-import { bereinigen, type Eigenteil, type Seite } from "./zeichnen";
+import { bereinigen, bereinigenFein, type Eigenteil, type Seite } from "./zeichnen";
+import { formatMm } from "./masspruefung";
 
 export function neueLeereSkizze(nummer = 1, flaeche: "oben" | Seite = "oben"): SkizzeDaten {
   return {
@@ -156,9 +157,9 @@ export function SkizzePanel({
             <li key={el.id} className={auswahlId === el.id ? "aktiv" : undefined}>
               <button type="button" onClick={() => setAuswahlId(el.id)}>
                 {el.typ === "linie"
-                  ? `Linie ${i + 1} (${bereinigen(Math.hypot(el.x2 - el.x1, el.y2 - el.y1))} mm)`
+                  ? `Linie ${i + 1} (${formatMm(Math.hypot(el.x2 - el.x1, el.y2 - el.y1), 2)} mm)`
                   : el.typ === "kreis"
-                    ? `Kreis ${i + 1} (Ø ${bereinigen(el.r * 2)} mm)`
+                    ? `Kreis ${i + 1} (Ø ${formatMm(el.r * 2, 2)} mm)`
                     : el.typ === "bogen"
                       ? `Bogen ${i + 1} (R ${el.r} mm)`
                       : `Rechteck ${i + 1} (${el.b}×${el.t} mm)`}
@@ -251,20 +252,20 @@ export function SkizzePanel({
             <>
               <Zahlfeld label="Mitte X" wert={gewaehlt.cx} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "kreis" ? { ...e, cx: v } : e)))} />
               <Zahlfeld label="Mitte Y" wert={gewaehlt.cy} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "kreis" ? { ...e, cy: v } : e)))} />
-              <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="skizze-kreis-d" onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "kreis" ? { ...e, r: bereinigen(Math.max(0.2, v / 2)) } : e)))} />
+              <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigenFein(gewaehlt.r * 2)} testid="skizze-kreis-d" onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "kreis" ? { ...e, r: bereinigenFein(v / 2) } : e)))} />
             </>
           )}
           {gewaehlt.typ === "rechteck" && (
             <>
               <Zahlfeld label="X" wert={gewaehlt.x} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "rechteck" ? { ...e, x: v } : e)))} />
               <Zahlfeld label="Y" wert={gewaehlt.y} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "rechteck" ? { ...e, y: v } : e)))} />
-              <Zahlfeld label="Breite" wert={gewaehlt.b} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "rechteck" ? { ...e, b: v } : e)))} />
-              <Zahlfeld label="Tiefe" wert={gewaehlt.t} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "rechteck" ? { ...e, t: v } : e)))} />
+              <Zahlfeld art="laenge" label="Breite" wert={gewaehlt.b} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "rechteck" ? { ...e, b: v } : e)))} />
+              <Zahlfeld art="laenge" label="Tiefe" wert={gewaehlt.t} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "rechteck" ? { ...e, t: v } : e)))} />
             </>
           )}
           {gewaehlt.typ === "bogen" && (
             <>
-              <Zahlfeld label="Radius" wert={gewaehlt.r} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "bogen" ? { ...e, r: Math.max(0.4, v) } : e)))} />
+              <Zahlfeld art="laenge" label="Radius" wert={gewaehlt.r} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "bogen" ? { ...e, r: v } : e)))} />
               <OptZahlfeld label="Startwinkel (°)" wert={gewaehlt.startGrad} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "bogen" ? { ...e, startGrad: v ?? 0 } : e)))} />
               <OptZahlfeld label="Endwinkel (°)" wert={gewaehlt.endGrad} onChange={(v) => setzeElementeUndLoesen(skizze.elemente.map((e) => (e.id === gewaehlt.id && e.typ === "bogen" ? { ...e, endGrad: v ?? 90 } : e)))} />
             </>
@@ -312,7 +313,7 @@ export function SkizzePanel({
             <option value="abziehen">Ausschneiden / Tasche</option>
           </select>
         </label>
-        <Zahlfeld
+        <Zahlfeld art={skizze.operation === "aufbauen" ? "laenge" : "nichtnegativ"}
           label={skizze.operation === "aufbauen" ? "Extrusionshöhe (mm)" : "Schnitttiefe (mm, 0 = durch)"}
           wert={skizze.tiefe_mm}
           testid="skizze-tiefe"

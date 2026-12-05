@@ -21,6 +21,12 @@ _RELS = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+def _koordinate(wert: float) -> str:
+    """Koordinate mit 1 nm Auflösung (6 Nachkommastellen, ohne überflüssige Nullen)."""
+    text = ("%.6f" % float(wert)).rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
 def schreibe_3mf(
     pfad: str | Path,
     teile: list[tuple[str, list[tuple[float, float, float]], list[tuple[int, int, int]]]],
@@ -38,7 +44,7 @@ def schreibe_3mf(
         mesh = ET.SubElement(obj, "mesh")
         verts_el = ET.SubElement(mesh, "vertices")
         for x, y, z in punkte:
-            ET.SubElement(verts_el, "vertex", {"x": f"{x:.4f}", "y": f"{y:.4f}", "z": f"{z:.4f}"})
+            ET.SubElement(verts_el, "vertex", {"x": _koordinate(x), "y": _koordinate(y), "z": _koordinate(z)})
         tris_el = ET.SubElement(mesh, "triangles")
         for a, b, c in dreiecke:
             ET.SubElement(tris_el, "triangle", {"v1": str(a), "v2": str(b), "v3": str(c)})

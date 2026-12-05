@@ -5,6 +5,7 @@
  * Geraden und Ebenen aus einem CAD-Netz gelten als exakt; importierte STL-Netze als Näherung.
  */
 
+import { formatMm } from "./masspruefung";
 import { messen } from "./schnitt";
 
 export type V3 = [number, number, number];
@@ -158,8 +159,7 @@ function naechsteId(prefix: string): string {
 
 export function fmt(n: number): string {
   if (!Number.isFinite(n)) return "–";
-  const gerundet = Math.round(n * 100) / 100;
-  return String(gerundet);
+  return formatMm(n, 2);
 }
 
 function zahlMitGenau(n: number, genau: Genau): string {
@@ -1370,6 +1370,34 @@ export function ergebnisEntfernen(z: MessZustand, id: string): MessZustand {
     ergebnisse: z.ergebnisse.filter((e) => e.id !== id),
     picks: z.picks.map((p) => ({ ...p, vorlaeufigeIds: p.vorlaeufigeIds.filter((x) => x !== id) })),
   };
+}
+
+/** Netz in der Form, wie die Vorschau es liefert (nur die für die Signatur nötigen Felder). */
+export interface SignaturNetz {
+  teil?: string;
+  name?: string;
+  punkte: ArrayLike<number>;
+  dreiecke: ArrayLike<number>;
+  volumen_mm3?: number;
+  bbox_mm?: ArrayLike<number>;
+}
+
+/**
+ * Kennzeichnet die Geometrie einer Netzliste. Trifft nach einer Neuberechnung dieselbe Geometrie ein
+ * (gleiche Netze, gleiche Punkte), bleiben Messungen erhalten; nur eine echte Änderung setzt sie zurück.
+ * Der Anzeigename gehört nicht dazu: Umbenennen ändert keine Geometrie, Messungen hängen an der Teil-ID.
+ */
+export function netzSignatur(netze: readonly SignaturNetz[]): string {
+  return netze
+    .map((n) => {
+      let summe = 0;
+      for (let i = 0; i < n.punkte.length; i++) summe += n.punkte[i] * ((i % 7) + 1);
+      let tri = 0;
+      for (let i = 0; i < n.dreiecke.length; i++) tri += n.dreiecke[i] * ((i % 5) + 1);
+      const bbox = n.bbox_mm ? Array.from(n.bbox_mm).map((w) => w.toFixed(6)).join(",") : "";
+      return [n.teil ?? "", n.punkte.length, n.dreiecke.length, summe.toFixed(6), tri, (n.volumen_mm3 ?? 0).toFixed(6), bbox].join("|");
+    })
+    .join(";");
 }
 
 export function messungZuruecksetzen(z: MessZustand): MessZustand {

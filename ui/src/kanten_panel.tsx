@@ -1,3 +1,4 @@
+import { formatMm } from "./masspruefung";
 import type { KantenOperation, KantenSignatur } from "./zeichnen";
 
 interface KantenPanelProps {
@@ -105,7 +106,7 @@ export function KantenPanel({
               <li key={k.id}>
                 <span>
                   Kante {idx + 1}: {k.typ ?? "gerade"}
-                  {k.laenge ? ` (${k.laenge.toFixed(1)} mm)` : ""}
+                  {k.laenge ? ` (${formatMm(k.laenge, 1)} mm)` : ""}
                 </span>
                 <button type="button" className="mini-knopf" title="Kante abwählen" onClick={() => onKanteEntfernen(k.id)}>
                   ×

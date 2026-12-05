@@ -1,0 +1,54 @@
+{
+  "UI-Projekt": {
+    "ok": true,
+    "step_mm3": 10466.075996039795,
+    "stl_mm3": 10466.1083984375,
+    "3mf_mm3": 10466.111328125,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      61.0,
+      43.0,
+      4.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "achse": {
+      "0.01": false,
+      "0.79": false,
+      "0.81": false,
+      "2.99": false,
+      "3.01": true,
+      "3.99": true
+    }
+  },
+  "UI-Projekt-optionale-Pruefung": {
+    "ok": false,
+    "fehler": "Form 2 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung."
+  },
+  "Werkzeug-an-tatsaechlicher-Oberkante": {
+    "ok": true,
+    "step_mm3": 10464.347729109117,
+    "stl_mm3": 10464.3720703125,
+    "3mf_mm3": 10464.3740234375,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      61.0,
+      43.0,
+      4.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "achse": {
+      "0.01": true,
+      "0.79": true,
+      "0.81": false,
+      "2.99": false,
+      "3.01": false,
+      "3.99": false
+    }
+  }
+}

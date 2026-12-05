@@ -55,6 +55,7 @@ export function App() {
   const [kabelSoll, setKabelSoll] = useState<number[] | null>(null);
   const [kabelStuecke, setKabelStuecke] = useState(1);
   const [gehaeuse, setGehaeuse] = useState<GehaeuseDaten>({ oeffnungen: [] });
+  const gehaeuseStandard = useRef<GehaeuseDaten | null>(null);
   const [nurGehaeuse, setNurGehaeuse] = useState(false);
 
   useEffect(() => {
@@ -106,7 +107,7 @@ export function App() {
   const exportEigene = useMemo(() => {
     if (!nurEigene) return eigene;
     if (exportUmfang === "ausgewaehltes") {
-      const ziel = eigene.find((t) => t.id === exportKontext.aktivTeilId) ?? eigene[0];
+      const ziel = eigene.find((t) => t.id === exportKontext.aktivTeilId);
       return ziel ? [ziel] : [];
     }
     if (exportUmfang === "ausgewaehlte" && exportKontext.teilIds.length > 0) {
@@ -116,8 +117,9 @@ export function App() {
     }
     if (exportUmfang === "alle_sichtbaren") {
       const sichtbar = eigene.filter((t) => t.sichtbar !== false);
-      return sichtbar.length > 0 ? sichtbar : eigene;
+      return sichtbar;
     }
+    if (exportUmfang === "ausgewaehlte") return [];
     return eigene;
   }, [nurEigene, eigene, exportUmfang, exportKontext]);
 
@@ -198,6 +200,7 @@ export function App() {
         if (!r.result) return;
         setVorlagen(r.result.vorlagen || {});
         // Eine verspätete (zweite) Antwort darf Eingaben des Benutzers nicht auf die Standardwerte zurücksetzen
+        gehaeuseStandard.current = r.result.standard;
         setGehaeuse((alt) => (alt.innen_b_mm ? alt : r.result!.standard));
       })
       .catch(() => undefined);
@@ -308,7 +311,12 @@ export function App() {
     const aktuell = () => projektIdentitaet.current === id && seq === speicherSeq.current;
     const schreiben = async () => {
       try {
-        const antwort = await api("save", { path: zielPfad || (ersterSpeicherstand ? id.pfad : ""), projekt: zuSpeichern, speicher_id: id.id, speicher_folge: seq });
+        const sende = (ersetzen: boolean) => api("save", { path: zielPfad || (ersterSpeicherstand ? id.pfad : ""), projekt: zuSpeichern, speicher_id: id.id, speicher_folge: seq, eigener_pfad: id.pfad, ersetzen });
+        let antwort = await sende(false);
+        if (!antwort.ok && (antwort as { existiert?: boolean }).existiert) {
+          if (window.confirm(`${antwort.fehler}
+Soll sie überschrieben werden?`)) antwort = await sende(true);
+        }
         if (antwort.ok && antwort.pfad) id.pfad = antwort.pfad;
         if (!aktuell()) return;
         if (!antwort.ok) {
@@ -348,7 +356,18 @@ export function App() {
     const geladenName = String(roh.name || "Schublade");
     const geladenSchublade = leereSchublade(roh.schublade as Partial<Schublade>);
     const geladenBoxen = ((roh.boxen as Array<Record<string, unknown>>) || []).map(boxVonServer);
-    const geladeneEigene = ((roh.eigene as Array<Record<string, unknown>>) || []).map((t) => bedingungenAnwenden(teilVonServer(t)));
+    // Eine gespeicherte Bedingung, die ein Maß unter die Mindestgröße bringt (B4-04), darf das Öffnen nicht verhindern und das Maß
+    // nicht verändern: Das Bauteil bleibt wie gespeichert, der Konflikt wird gemeldet und lässt sich im Bedingungs-Panel korrigieren.
+    const kopplungsKonflikte: string[] = [];
+    const geladeneEigene = ((roh.eigene as Array<Record<string, unknown>>) || []).map((t) => {
+      const teil = teilVonServer(t);
+      try {
+        return bedingungenAnwenden(teil);
+      } catch (e) {
+        kopplungsKonflikte.push(`${teil.name}: ${(e as Error).message}`);
+        return teil;
+      }
+    });
     const geladenNurEigene = Boolean(roh.nur_eigene);
     const geladeneErsatz = ((roh.ersatzteile as Ersatzteil[]) || []).map((e) => ({ ...e, parameter: { ...(e.parameter || {}) } }));
     const geladenNurErsatz = Boolean(roh.nur_ersatz);
@@ -379,7 +398,7 @@ export function App() {
     setPlan(null);
     setSchritt(geladenNurEigene ? 4 : 1);
     setAnsicht(geladenNurGehaeuse ? "gehaeuse" : geladenNurKabel ? "kabel" : geladenNurErsatz ? "ersatz" : "arbeit");
-    setMeldung("");
+    setMeldung(kopplungsKonflikte.length ? `Maßkonflikt in einer gespeicherten Bedingung (nichts wurde verändert): ${kopplungsKonflikte.join(" ")}` : "");
     if (!wiederherstellung) {
       sicherung.gespeichert(normalisiert);
       sicherung.verwerfen();
@@ -656,6 +675,11 @@ export function App() {
             setNurErsatz(false);
             setNurKabel(false);
             setNurGehaeuse(false);
+            setErsatzteile([]);
+            setErsatzAktiv(null);
+            setKabel([]);
+            setKabelAktiv(null);
+            setGehaeuse(gehaeuseStandard.current ? { ...gehaeuseStandard.current, oeffnungen: [] } : { oeffnungen: [] });
             setPlan(null);
             setErgebnis(null);
             setSchritt(1);
@@ -1112,7 +1136,9 @@ export function App() {
               <h1>Export &amp; 3D-Druck ({name})</h1>
               <p className="leise">
                 {nurEigene
-                  ? `${exportEigene.length} von ${eigene.length} Bauteil(en) bereit zur Geometrieprüfung und Ausgabe als 3MF, STL, STEP oder FCStd.`
+                  ? exportEigene.length === 0
+                    ? "Für den gewählten Umfang ist kein Bauteil vorhanden. Wähle einen anderen Umfang oder blende Bauteile ein."
+                    : `${exportEigene.length} von ${eigene.length} Bauteil(en) bereit zur Geometrieprüfung und Ausgabe als 3MF, STL, STEP oder FCStd.`
                   : "Schubladenteile bereit zur Geometrieprüfung und Ausgabe."}
               </p>
               {nurEigene && eigene.length > 0 && (

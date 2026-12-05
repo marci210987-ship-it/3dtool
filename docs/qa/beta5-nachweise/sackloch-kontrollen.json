@@ -1,0 +1,82 @@
+[
+  {
+    "case": "Sackloch 3,99",
+    "expected_export": true,
+    "export": true,
+    "step_mm3": 10457.52107473293
+  },
+  {
+    "case": "Sackloch 4",
+    "expected_export": false,
+    "export": false,
+    "errors": [
+      "Form 2 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.",
+      "Traceback (most recent call last):\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1892, in baue_alles\n    ergebnisse.append(baue_teil(teil, out_dir, dateistaemme))\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1741, in baue_teil\n    shapes, meta = _shapes_fuer(teil)\n                   ^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1504, in _shapes_fuer\n    roh, dreh_mitte = _eigen_shape(params)\n                      ^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1201, in _eigen_shape\n    plus = _formen_zu_solid(basis_formen, hoehe, boden, hoehe_gesamt, chronologisch, plus_start=plus)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 805, in _formen_zu_solid\n    return _formen_abziehen(plus, minus)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 748, in _formen_abziehen\n    raise FormFehler(\"%s: %s\" % (marke, DURCHBRUCH_MELDUNG), nr)\nFormFehler: Form 2 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.\n",
+      "Mindestens ein Körper wurde nicht gültig erzeugt."
+    ]
+  },
+  {
+    "case": "Sackloch 4,7317",
+    "expected_export": false,
+    "export": false,
+    "errors": [
+      "Form 2 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.",
+      "Traceback (most recent call last):\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1892, in baue_alles\n    ergebnisse.append(baue_teil(teil, out_dir, dateistaemme))\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1741, in baue_teil\n    shapes, meta = _shapes_fuer(teil)\n                   ^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1504, in _shapes_fuer\n    roh, dreh_mitte = _eigen_shape(params)\n                      ^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1201, in _eigen_shape\n    plus = _formen_zu_solid(basis_formen, hoehe, boden, hoehe_gesamt, chronologisch, plus_start=plus)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 805, in _formen_zu_solid\n    return _formen_abziehen(plus, minus)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 748, in _formen_abziehen\n    raise FormFehler(\"%s: %s\" % (marke, DURCHBRUCH_MELDUNG), nr)\nFormFehler: Form 2 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.\n",
+      "Mindestens ein Körper wurde nicht gültig erzeugt."
+    ]
+  },
+  {
+    "case": "Altloch 4,7317",
+    "expected_export": true,
+    "export": true,
+    "step_mm3": 10457.434661386395
+  },
+  {
+    "case": "Seitenloch 42",
+    "expected_export": true,
+    "export": true,
+    "step_mm3": 10360.053108549228
+  },
+  {
+    "case": "Seitenloch 43",
+    "expected_export": false,
+    "export": false,
+    "errors": [
+      "Seitenausschnitt (hinten): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.",
+      "Traceback (most recent call last):\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1892, in baue_alles\n    ergebnisse.append(baue_teil(teil, out_dir, dateistaemme))\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1741, in baue_teil\n    shapes, meta = _shapes_fuer(teil)\n                   ^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1504, in _shapes_fuer\n    roh, dreh_mitte = _eigen_shape(params)\n                      ^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1257, in _eigen_shape\n    plus = _seitenloecher_anwenden(plus, basis_seiten, chronologisch)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 897, in _seitenloecher_anwenden\n    raise ValueError(\"Seitenausschnitt (%s): %s\" % (seitenloch.get(\"seite\") or \"Seite\", DURCHBRUCH_MELDUNG))\nValueError: Seitenausschnitt (hinten): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.\n",
+      "Mindestens ein Körper wurde nicht gültig erzeugt."
+    ]
+  },
+  {
+    "case": "Seitenloch 42 gedreht",
+    "expected_export": true,
+    "export": true,
+    "step_mm3": 10360.053108549599
+  },
+  {
+    "case": "Seitenloch 43 gedreht",
+    "expected_export": false,
+    "export": false,
+    "errors": [
+      "Seitenausschnitt (hinten): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.",
+      "Traceback (most recent call last):\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1892, in baue_alles\n    ergebnisse.append(baue_teil(teil, out_dir, dateistaemme))\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1741, in baue_teil\n    shapes, meta = _shapes_fuer(teil)\n                   ^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1504, in _shapes_fuer\n    roh, dreh_mitte = _eigen_shape(params)\n                      ^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1257, in _eigen_shape\n    plus = _seitenloecher_anwenden(plus, basis_seiten, chronologisch)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 897, in _seitenloecher_anwenden\n    raise ValueError(\"Seitenausschnitt (%s): %s\" % (seitenloch.get(\"seite\") or \"Seite\", DURCHBRUCH_MELDUNG))\nValueError: Seitenausschnitt (hinten): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.\n",
+      "Mindestens ein Körper wurde nicht gültig erzeugt."
+    ]
+  },
+  {
+    "case": "Sackloch 3,99 gedreht",
+    "expected_export": true,
+    "export": true,
+    "step_mm3": 10457.521074733293
+  },
+  {
+    "case": "Sackloch 4 gedreht",
+    "expected_export": false,
+    "export": false,
+    "errors": [
+      "Form 2 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.",
+      "Traceback (most recent call last):\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1892, in baue_alles\n    ergebnisse.append(baue_teil(teil, out_dir, dateistaemme))\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1741, in baue_teil\n    shapes, meta = _shapes_fuer(teil)\n                   ^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1504, in _shapes_fuer\n    roh, dreh_mitte = _eigen_shape(params)\n                      ^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 1201, in _eigen_shape\n    plus = _formen_zu_solid(basis_formen, hoehe, boden, hoehe_gesamt, chronologisch, plus_start=plus)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 805, in _formen_zu_solid\n    return _formen_abziehen(plus, minus)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/cad-studio-beta5/sidecar/fc_worker.py\", line 748, in _formen_abziehen\n    raise FormFehler(\"%s: %s\" % (marke, DURCHBRUCH_MELDUNG), nr)\nFormFehler: Form 2 (Kreis): Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung.\n",
+      "Mindestens ein Körper wurde nicht gültig erzeugt."
+    ]
+  }
+]

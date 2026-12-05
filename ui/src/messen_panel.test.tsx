@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MessenAktionen, MessenBericht, MessenKnopf } from "./messen_panel";
@@ -65,5 +65,25 @@ describe("Messleiste", () => {
     expect(screen.getByTestId("messen-kopieren")).toBeTruthy();
     await benutzer.click(screen.getByTestId("messen-loeschen"));
     expect(onLoeschen).toHaveBeenCalledOnce();
+  });
+
+  it("sperrt Gesamtmaß, solange die Geometrie neu berechnet wird (Messung ginge sonst verloren)", async () => {
+    cleanup();
+    const benutzer = userEvent.setup();
+    const onKoerper = vi.fn();
+    const aktiv = modusUmschalten(zustandAnfang());
+    const { rerender } = render(
+      <MessenAktionen zustand={aktiv} onNeu={vi.fn()} onLoeschen={vi.fn()} onBeenden={vi.fn()} onKoerper={onKoerper} koerperMoeglich geometrieRechnet />,
+    );
+    const knopf = screen.getByTestId("messen-koerper") as HTMLButtonElement;
+    expect(knopf.disabled).toBe(true);
+    await benutzer.click(knopf);
+    expect(onKoerper).not.toHaveBeenCalled();
+    rerender(
+      <MessenAktionen zustand={aktiv} onNeu={vi.fn()} onLoeschen={vi.fn()} onBeenden={vi.fn()} onKoerper={onKoerper} koerperMoeglich geometrieRechnet={false} />,
+    );
+    expect((screen.getByTestId("messen-koerper") as HTMLButtonElement).disabled).toBe(false);
+    await benutzer.click(screen.getByTestId("messen-koerper"));
+    expect(onKoerper).toHaveBeenCalledOnce();
   });
 });

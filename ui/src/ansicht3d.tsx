@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatMm, MASS_MIN_MM } from "./masspruefung";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -8,13 +9,30 @@ import { AnsichtenWuerfel } from "./AnsichtenWuerfel";
 import { empfehlung, type Empfehlung } from "./ausrichtung";
 import { drehungEuler, matrixMal, quaderWeltEcken, transformation, winkelDifferenz, winkelUmAchse } from "./drehung";
 import { bereichModell, schnittEbene, schnittPosition, szeneZuModell, type Achse, type Vek } from "./schnitt";
-import { ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
+import { ergebnisEntfernen, koerperPick, merkmalWaehlen, messungLoeschen, messungZuruecksetzen, modusBeenden, modusUmschalten, netzSignatur, neueMessung, zustandAnfang, type MessZustand } from "./messen_kern";
 import { leereGruppe, messHover, pickAusHit, zeichneMessungen } from "./messen_darstellung";
 import { MessenAktionen, MessenBericht, MessenKnopf } from "./messen_panel";
 import { snapToleranzMm, type Box3D } from "./snap3d";
 import { berechneEinrasten, koerperAusTeil, merkmaleAusBox, type FangZustand, type SnapKoerper } from "./einrasten_kern";
 import type { AusrichtVorschau } from "./ausrichten_kern";
-import { aussenBox, bereinigen, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type KantenSignatur, type MassFeld } from "./zeichnen";
+import {
+  entwurfFehler,
+  fangAufEbene,
+  fangZieleDerFlaeche,
+  featureAusEntwurf,
+  flaecheAusNetz,
+  kreisAusZug,
+  modellNachNetz,
+  netzNachModell,
+  rechteckAusZug,
+  richtungNachNetz,
+  uvVonPunkt,
+  vorschauDreiecke,
+  type FlaechenEntwurf,
+  type LageKontext,
+  type PlanareFlaeche,
+} from "./flaeche";
+import { aussenBox, bereinigen, bereinigenFein, formAnzeigename, formBox, formHatDrehachse, gesamthoehe, meshStlBox, MIN_MM, teilWeltBox, type Eigenteil, type FlaechenSkizze, type Form, type KantenSignatur, type MassFeld, type Punkt } from "./zeichnen";
 
 export interface NetzKante {
   id: string;
@@ -40,7 +58,7 @@ export interface Netz {
   /** Verschiebung der Drucklage in z (das Teil wird mit dem tiefsten Punkt auf z = 0 gebaut) */
   versatz_z_mm?: number;
   /** Lage des Teils: Zeichenkoordinaten → Szene (Drucklage, globale Drehung um die Mitte, globale Verschiebung) */
-  lage?: { dz: number; cx: number; cy: number; gd: number; gx: number; gy: number; gz: number };
+  lage?: { dz: number; cx: number; cy: number; gd: number; gx: number; gy: number; gz: number; dreh_mitte?: [number, number, number] };
 }
 
 /** Dreh-Hilfe (Gizmo) für das Werkzeug „Drehen“: Ringe um den Drehpunkt in den Achsenfarben, Ziehen ändert den Winkel. */
@@ -584,6 +602,10 @@ export function Ansicht3D({
   boolPreview,
   flaecheSkizzeVorschau,
   flaecheBlick,
+  flaecheDirekt = null,
+  onPlanareFlaeche,
+  onFlaecheEntwurf,
+  flaecheKamera = null,
   onStatusInfo,
   stlBereich,
   stlBereichKlickAktiv = false,
@@ -634,7 +656,18 @@ export function Ansicht3D({
   boolPreview?: { op: "vereinigen" | "abziehen" | "schnittmenge"; cutterZiele: AuswahlZiel3D[] } | null;
   flaecheSkizzeVorschau?: FlaechenSkizze | null;
   flaecheBlick?: { flaeche: "oben" | "vorne" | "hinten" | "links" | "rechts"; key: number } | null;
-  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }) => void;
+  /** Gewählte ebene Fläche und, während des Zeichnens, der Entwurf für Markierung und Live-Prisma. */
+  flaecheDirekt?: {
+    flaeche: PlanareFlaeche;
+    zeichnet: boolean;
+    entwurf: FlaechenEntwurf;
+    fangAn: boolean;
+    raster: number;
+  } | null;
+  onPlanareFlaeche?: (ergebnis: PlanareFlaeche | { gebogen: true; meldung: string }) => void;
+  onFlaecheEntwurf?: (neu: FlaechenEntwurf) => void;
+  flaecheKamera?: { key: number; mitte: [number, number, number]; normal: [number, number, number]; oben: [number, number, number] } | null;
+  onStatusInfo?: (info: { status: "leer" | "rechnet" | "fertig" | "fehler"; volumenCm3: number; volumenMm3?: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }) => void;
   stlBereich?: {
     teilId: string;
     box: { min: [number, number, number]; max: [number, number, number] };
@@ -671,6 +704,7 @@ export function Ansicht3D({
     messGruppe: THREE.Group;
     hoverGruppe: THREE.Group;
     vorschauGruppe: THREE.Group;
+    flaechenGruppe: THREE.Group;
     stlBereichGruppe: THREE.Group;
     formHandleGruppe: THREE.Group;
     snapGruppe: THREE.Group;
@@ -755,6 +789,12 @@ export function Ansicht3D({
   netzeRef.current = netze;
   const onFlaecheRef = useRef(onFlaecheKlick);
   onFlaecheRef.current = onFlaecheKlick;
+  const onPlanareRef = useRef(onPlanareFlaeche);
+  onPlanareRef.current = onPlanareFlaeche;
+  const onFlaecheEntwurfRef = useRef(onFlaecheEntwurf);
+  onFlaecheEntwurfRef.current = onFlaecheEntwurf;
+  const flaecheDirektRef = useRef(flaecheDirekt);
+  flaecheDirektRef.current = flaecheDirekt;
   const onKanteRef = useRef(onKanteKlick);
   onKanteRef.current = onKanteKlick;
   const onKanteWaehlenRef = useRef(onKanteWaehlen);
@@ -786,6 +826,13 @@ export function Ansicht3D({
   const zaehler = useRef(0);
   const kanal = useRef(crypto.randomUUID());
   const [versteckt, setVersteckt] = useState<string[]>([]);
+  // Geometrie, auf die sich die vorhandene Messung bezieht: nur eine echte Änderung setzt sie zurück.
+  // Gleiche Netze aus einer Neuberechnung lassen Messeinträge und einen halb gewählten Punkt stehen.
+  const netzSig = useMemo(() => netzSignatur(netze), [netze]);
+  const messNetzSigRef = useRef(netzSig);
+  const messVersteckSigRef = useRef(`${netzSig}|${versteckt.join(",")}`);
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const [umfang, setUmfang] = useState("");
   const schluessel = JSON.stringify([projekt, teilIds, freecadPfad, modus]);
 
@@ -857,6 +904,9 @@ export function Ansicht3D({
     const vorschauGruppe = new THREE.Group();
     vorschauGruppe.rotation.x = -Math.PI / 2;
     scene.add(vorschauGruppe);
+    const flaechenGruppe = new THREE.Group();
+    flaechenGruppe.rotation.x = -Math.PI / 2;
+    scene.add(flaechenGruppe);
     const stlBereichGruppe = new THREE.Group();
     stlBereichGruppe.rotation.x = -Math.PI / 2;
     scene.add(stlBereichGruppe);
@@ -1053,7 +1103,7 @@ export function Ansicht3D({
       }
     });
 
-    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, stlBereichGruppe, formHandleGruppe, snapGruppe, ausrichtGruppe, hilfGruppe, lokalGruppe, ebene, zeichnen };
+    szene.current = { renderer, scene, camera, controls, transformControls, transformAnker, gruppe, stlGruppe, formGruppe, auswahlGruppe, messGruppe, hoverGruppe, vorschauGruppe, flaechenGruppe, stlBereichGruppe, formHandleGruppe, snapGruppe, ausrichtGruppe, hilfGruppe, lokalGruppe, ebene, zeichnen };
     const groesseAnpassen = () => {
       const b = el.clientWidth;
       const h = el.clientHeight;
@@ -1138,11 +1188,15 @@ export function Ansicht3D({
     } else if (!netze.length) {
       letzteKameraAuto.current = 0;
     }
-    leereGruppe(s.messGruppe);
-    setMessZustand((z) => messungZuruecksetzen(z));
+    if (messNetzSigRef.current !== netzSig) {
+      messNetzSigRef.current = netzSig;
+      leereGruppe(s.messGruppe);
+      setMessZustand((z) => messungZuruecksetzen(z));
+    }
     if (host.current) {
       const grpBox = new THREE.Box3().setFromObject(s.gruppe);
       host.current.dataset.netzAnzahl = String(s.gruppe.children.length);
+      host.current.dataset.netzSignatur = netzSig;
       host.current.dataset.sichtbareMeshTeile = String(s.gruppe.children.length + s.stlGruppe.children.length);
       host.current.dataset.netzBox = grpBox.isEmpty()
         ? ""
@@ -1553,6 +1607,45 @@ export function Ansicht3D({
       return (a * e - b * d) / denom;
     };
 
+    let flaecheZug: { art: "rechteck" | "kreis" | "polygon"; start: Punkt; pointerId: number } | null = null;
+    const lageVon = (teilId: string): LageKontext | null => {
+      const netz = netzeRef.current.find((n) => n.teil === teilId);
+      const teil = teileRef.current?.find((t) => t.id === teilId);
+      if (!netz?.lage) return null;
+      return { ...netz.lage, drehMitte: netz.lage.dreh_mitte ?? [0, 0, 0], dreh3d: teil?.dreh3d };
+    };
+    const uvVomStrahl = (strahl: THREE.Raycaster): Punkt | null => {
+      const direkt = flaecheDirektRef.current;
+      const s = szene.current;
+      if (!direkt || !s) return null;
+      const lage = lageVon(direkt.flaeche.teilId);
+      if (!lage) return null;
+      s.gruppe.updateMatrixWorld(true);
+      const inv = s.gruppe.matrixWorld.clone().invert();
+      const o = strahl.ray.origin.clone().applyMatrix4(inv);
+      const dir = strahl.ray.direction.clone().transformDirection(inv);
+      const ursprung = modellNachNetz(direkt.flaeche.ebene.ursprung, lage);
+      const normal = richtungNachNetz(direkt.flaeche.ebene.normal, lage);
+      const nenner = dir.x * normal[0] + dir.y * normal[1] + dir.z * normal[2];
+      if (Math.abs(nenner) < 1e-8) return null;
+      const tt = ((ursprung[0] - o.x) * normal[0] + (ursprung[1] - o.y) * normal[1] + (ursprung[2] - o.z) * normal[2]) / nenner;
+      if (tt < 0) return null;
+      const treffer: [number, number, number] = [o.x + dir.x * tt, o.y + dir.y * tt, o.z + dir.z * tt];
+      return uvVonPunkt(direkt.flaeche.ebene, netzNachModell(treffer, lage));
+    };
+    const uvGefangen = (uv: Punkt): Punkt => {
+      const direkt = flaecheDirektRef.current;
+      if (!direkt?.fangAn) return uv;
+      return fangAufEbene(uv, fangZieleDerFlaeche(direkt.flaeche), Math.max(direkt.raster, 1.5), direkt.raster).punkt;
+    };
+    const strahlVonEreignis = (e: PointerEvent, s: NonNullable<typeof szene.current>): THREE.Raycaster => {
+      const rect = s.renderer.domElement.getBoundingClientRect();
+      const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      const strahl = new THREE.Raycaster();
+      strahl.setFromCamera(mausPos, s.camera);
+      return strahl;
+    };
+
     const runter = (e: PointerEvent) => {
       const s = szene.current;
       if (!s || e.target !== s.renderer.domElement) {
@@ -1560,6 +1653,16 @@ export function Ansicht3D({
         return;
       }
       start = { x: e.clientX, y: e.clientY };
+      if (flaecheDirektRef.current?.zeichnet && !messModusRef.current && e.button === 0 && interaktionRef.current === "flaeche") {
+        const uv = uvVomStrahl(strahlVonEreignis(e, s));
+        if (uv) {
+          const p = uvGefangen(uv);
+          const art = flaecheDirektRef.current.entwurf.werkzeug;
+          if (art !== "polygon") s.controls.enabled = false;
+          flaecheZug = { art, start: p, pointerId: e.pointerId };
+          return;
+        }
+      }
       if (formGriffeAktivRef.current && interaktionRef.current === "auswahl" && !stlBereichKlickRef.current && !messModusRef.current && !kanteModusRef.current && s.formHandleGruppe.children.length > 0 && e.button === 0 && !formHandleDrag) {
         const rect = s.renderer.domElement.getBoundingClientRect();
         const mausPos = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -1650,6 +1753,20 @@ export function Ansicht3D({
 
     const bewegenHandle = (e: PointerEvent) => {
       const s = szene.current;
+      if (s && flaecheZug && flaecheZug.art !== "polygon" && flaecheDirektRef.current) {
+        const uv = uvVomStrahl(strahlVonEreignis(e, s));
+        if (!uv) return;
+        const p = uvGefangen(uv);
+        const basis = flaecheDirektRef.current.entwurf;
+        if (flaecheZug.art === "kreis") {
+          const kreis = kreisAusZug(flaecheZug.start, p);
+          if (kreis) onFlaecheEntwurfRef.current?.({ ...basis, kreis });
+        } else {
+          const rechteck = rechteckAusZug(flaecheZug.start, p);
+          if (rechteck) onFlaecheEntwurfRef.current?.({ ...basis, rechteck });
+        }
+        return;
+      }
       if (s && formHandleDrag) {
         if (e.pointerId !== formHandleDrag.pointerId) return;
         if (!formGriffeAktivRef.current || interaktionRef.current !== "auswahl") {
@@ -1664,7 +1781,7 @@ export function Ansicht3D({
         const delta = (curT - formHandleDrag.startT) * formHandleDrag.vor * formHandleDrag.faktor;
         const schritt = e.altKey ? 0.1 : rasterRef.current > 0 ? rasterRef.current : 1;
         const gerastet = Math.round((formHandleDrag.startWert + delta) / schritt) * schritt;
-        const neuWert = bereinigen(Math.max(MIN_MM, Math.min(500, gerastet)));
+        const neuWert = bereinigen(Math.max(MASS_MIN_MM, Math.min(500, gerastet)));
         if (neuWert !== formHandleDrag.aktWert) {
           formHandleDrag.aktWert = neuWert;
           onFormMasseRef.current?.(formHandleDrag.formIndex, formHandleDrag.feld, String(neuWert), "zug");
@@ -1698,6 +1815,21 @@ export function Ansicht3D({
 
     const hoch = (e: PointerEvent) => {
       const s = szene.current;
+      if (flaecheZug && s) {
+        const zug = flaecheZug;
+        flaecheZug = null;
+        s.controls.enabled = true;
+        const gezogen = start ? Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4 : false;
+        if (zug.art === "polygon" && !gezogen && flaecheDirektRef.current) {
+          const basis = flaecheDirektRef.current.entwurf;
+          const erste = basis.polygon[0];
+          const nah = erste && Math.hypot(zug.start[0] - erste[0], zug.start[1] - erste[1]) <= Math.max(1.2, flaecheDirektRef.current.raster);
+          if (basis.polygon.length >= 3 && nah) onFlaecheEntwurfRef.current?.({ ...basis, polygonGeschlossen: true });
+          else onFlaecheEntwurfRef.current?.({ ...basis, polygon: [...basis.polygon, zug.start], polygonGeschlossen: false });
+        }
+        start = null;
+        return;
+      }
       if (formHandleDrag) {
         if (e.pointerId !== formHandleDrag.pointerId) return;
         const geaendert = formHandleDrag.aktWert !== formHandleDrag.startWert;
@@ -1732,6 +1864,9 @@ export function Ansicht3D({
 
       // 1. Messmodus: Punkt, Kante oder Fläche an der echten Geometrie
       if (messModusRef.current) {
+        // Rechnet die Vorschau gerade, würde die eintreffende neue Geometrie den Messpunkt wieder löschen:
+        // erst messen, wenn die Netze aktuell sind (Anzeige „wird berechnet“ steht im Fuß der 3D-Ansicht).
+        if (statusRef.current === "rechnet") return;
         const treffer = strahl
           .intersectObjects(sichtbareNetze, true)
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
@@ -1822,6 +1957,24 @@ export function Ansicht3D({
           .filter((t) => (t.object as THREE.Mesh).isMesh && (t.object as THREE.Mesh).material instanceof THREE.MeshStandardMaterial)
           .filter((t) => s.ebene.distanceToPoint(t.point) >= 0)[0];
         if (!treffer || !treffer.face) return;
+        if (onPlanareRef.current && typeof treffer.faceIndex === "number") {
+          let knoten: THREE.Object3D | null = treffer.object;
+          let teilIndex = -1;
+          while (knoten) {
+            if (typeof knoten.userData?.teil === "number") {
+              teilIndex = knoten.userData.teil;
+              break;
+            }
+            knoten = knoten.parent;
+          }
+          const netzWahl = teilIndex >= 0 ? netzeRef.current[teilIndex] : undefined;
+          const lageWahl = netzWahl ? lageVon(netzWahl.teil) : null;
+          if (netzWahl && lageWahl) {
+            const ergebnis = flaecheAusNetz(netzWahl.punkte, netzWahl.dreiecke, treffer.faceIndex, lageWahl, netzWahl.teil, netzWahl.kanten ?? []);
+            onPlanareRef.current(ergebnis);
+            setAuswahlInfo("gebogen" in ergebnis ? ergebnis.meldung : "Ebene Fläche gewählt.");
+          }
+        }
         const versatz = (treffer.object.parent as THREE.Object3D).position.x;
         const modellPunkt = szeneZuModell([treffer.point.x, treffer.point.y, treffer.point.z], versatz);
         const nm = new THREE.Matrix3().getNormalMatrix(treffer.object.matrixWorld);
@@ -2467,11 +2620,11 @@ export function Ansicht3D({
       flaecheGruppe.add(ebeneMesh);
 
       // Kontur + Extrusions-/Taschen-Vorschau
-      const tiefe = sk.operation === "aufbauen" ? Math.max(0.4, sk.tiefe_mm) : sk.tiefe_mm > 0 ? sk.tiefe_mm : sk.flaeche === "oben" ? hTeil : Math.max(box[2] - box[0], box[3] - box[1]);
+      const tiefe = sk.operation === "aufbauen" ? Math.max(MASS_MIN_MM, sk.tiefe_mm) : sk.tiefe_mm > 0 ? sk.tiefe_mm : sk.flaeche === "oben" ? hTeil : Math.max(box[2] - box[0], box[3] - box[1]);
       const meshGeo =
         sk.kontur === "kreis"
-          ? new THREE.CylinderGeometry(Math.max(0.2, sk.d_mm / 2), Math.max(0.2, sk.d_mm / 2), Math.max(0.4, tiefe), 24)
-          : new THREE.BoxGeometry(Math.max(0.4, sk.b_mm), Math.max(0.4, sk.h_mm), Math.max(0.4, tiefe));
+          ? new THREE.CylinderGeometry(Math.max(MASS_MIN_MM / 2, sk.d_mm / 2), Math.max(MASS_MIN_MM / 2, sk.d_mm / 2), Math.max(MASS_MIN_MM, tiefe), 24)
+          : new THREE.BoxGeometry(Math.max(MASS_MIN_MM, sk.b_mm), Math.max(MASS_MIN_MM, sk.h_mm), Math.max(MASS_MIN_MM, tiefe));
       const mesh = new THREE.Mesh(
         meshGeo,
         new THREE.MeshBasicMaterial({
@@ -2542,6 +2695,78 @@ export function Ansicht3D({
     if (!flaecheBlick) return;
     blick(flaecheBlick.flaeche);
   }, [flaecheBlick, blick]);
+
+  useEffect(() => {
+    const s = szene.current;
+    if (!s || !offen) return;
+    const alt = [...s.flaechenGruppe.children];
+    s.flaechenGruppe.clear();
+    for (const o of alt) {
+      o.traverse((m) => {
+        const mesh = m as THREE.Mesh;
+        mesh.geometry?.dispose();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+        else mat?.dispose();
+      });
+    }
+    const direkt = flaecheDirekt;
+    if (direkt) {
+      const netz = netze.find((n) => n.teil === direkt.flaeche.teilId);
+      if (netz && direkt.flaeche.dreiecke.length) {
+        const pos: number[] = [];
+        for (const t of direkt.flaeche.dreiecke) {
+          for (let e = 0; e < 3; e++) {
+            const idx = netz.dreiecke[t * 3 + e];
+            pos.push(netz.punkte[idx * 3], netz.punkte[idx * 3 + 1], netz.punkte[idx * 3 + 2]);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        const mark = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthTest: false }),
+        );
+        mark.renderOrder = 8;
+        s.flaechenGruppe.add(mark);
+      }
+      if (direkt.zeichnet && !entwurfFehler(direkt.entwurf)) {
+        const lageNetz = netz?.lage;
+        const teil = teile?.find((t) => t.id === direkt.flaeche.teilId);
+        const lage: LageKontext | null = lageNetz
+          ? { ...lageNetz, drehMitte: lageNetz.dreh_mitte ?? [0, 0, 0], dreh3d: teil?.dreh3d }
+          : null;
+        const vorschau = lage ? featureAusEntwurf(direkt.flaeche, direkt.entwurf, "vorschau", "Vorschau") : null;
+        if (vorschau && lage) {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute("position", new THREE.Float32BufferAttribute(vorschauDreiecke(vorschau, lage), 3));
+          geo.computeVertexNormals();
+          const farbe = vorschau.operation === "hinzufuegen" ? 0x15803d : 0xbe123c;
+          const prisma = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: farbe, transparent: true, opacity: 0.42, side: THREE.DoubleSide }));
+          prisma.renderOrder = 7;
+          s.flaechenGruppe.add(prisma);
+        }
+      }
+    }
+    s.zeichnen();
+  }, [flaecheDirekt, netze, teile, offen]);
+
+  useEffect(() => {
+    const s = szene.current;
+    if (!s || !flaecheKamera) return;
+    const mitte = new THREE.Vector3(flaecheKamera.mitte[0], flaecheKamera.mitte[2], -flaecheKamera.mitte[1]);
+    const normal = new THREE.Vector3(flaecheKamera.normal[0], flaecheKamera.normal[2], -flaecheKamera.normal[1]).normalize();
+    const oben = new THREE.Vector3(flaecheKamera.oben[0], flaecheKamera.oben[2], -flaecheKamera.oben[1]).normalize();
+    if (oben.lengthSq() < 1e-6) oben.set(0, 1, 0);
+    const dist = Math.max(80, s.camera.position.distanceTo(s.controls.target));
+    s.camera.up.copy(oben);
+    s.controls.target.copy(mitte);
+    s.camera.position.copy(mitte).addScaledVector(normal, dist);
+    s.camera.up.copy(oben);
+    s.controls.update();
+    s.camera.up.copy(oben);
+    s.zeichnen();
+  }, [flaecheKamera]);
 
   useEffect(() => {
     const s = szene.current;
@@ -2774,7 +2999,11 @@ export function Ansicht3D({
       const index = obj.userData.teil;
       if (typeof index === "number") obj.visible = !versteckt.includes(`${netze[index]?.teil}:${netze[index]?.name}`);
     });
-    setMessZustand((z) => messungZuruecksetzen(z));
+    const versteckSig = `${netzSig}|${versteckt.join(",")}`;
+    if (messVersteckSigRef.current !== versteckSig) {
+      messVersteckSigRef.current = versteckSig;
+      setMessZustand((z) => messungZuruecksetzen(z));
+    }
     s.zeichnen();
   }, [versteckt, netze, offen]);
 
@@ -2848,7 +3077,7 @@ export function Ansicht3D({
 
   const gesamt = netze.reduce((a, n) => a + n.volumen_mm3, 0);
   useEffect(() => {
-    onStatusInfo?.({ status, volumenCm3: status === "fertig" ? Math.round(gesamt / 100) / 10 : 0, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
+    onStatusInfo?.({ status, volumenCm3: status === "fertig" ? Math.round(gesamt / 100) / 10 : 0, volumenMm3: status === "fertig" ? gesamt : 0, fehlerText: status === "fehler" ? fehler.join(" ") : undefined, revision: fertigRevision, ohneWebGL: keinWebGL });
   }, [status, gesamt, fehler, fertigRevision, keinWebGL, onStatusInfo]);
   // Druckausrichtung je Körper (rechnet auf dem Netz, nur nach neuer Geometrie)
   const ausrichtungen: Empfehlung[] = useMemo(() => netze.map((n) => empfehlung(n)), [netze]);
@@ -2903,15 +3132,15 @@ export function Ansicht3D({
       );
     } else if (f.typ === "kreis") {
       eintraege.push(
-        { feld: "d", label: "Ø", wert: bereinigen(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] },
+        { feld: "d", label: "Ø", wert: bereinigenFein(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] },
         { feld: "h", label: "Höhe", wert: h, testid: "dim3d-hoehe", anker: [x1, y0, (z0 + z1) / 2] },
       );
     } else if (f.typ === "kugel") {
-      eintraege.push({ feld: "d", label: "Ø", wert: bereinigen(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] });
+      eintraege.push({ feld: "d", label: "Ø", wert: bereinigenFein(f.r * 2), testid: "dim3d-durchmesser", anker: [(x0 + x1) / 2, y0, z0] });
     } else if (f.typ === "ellipse") {
       eintraege.push(
-        { feld: "b", label: "Breite", wert: bereinigen(f.rx * 2), testid: "dim3d-breite", anker: [(x0 + x1) / 2, y0, z0] },
-        { feld: "t", label: "Tiefe", wert: bereinigen(f.ry * 2), testid: "dim3d-tiefe", anker: [x1, (y0 + y1) / 2, z0] },
+        { feld: "b", label: "Breite", wert: bereinigenFein(f.rx * 2), testid: "dim3d-breite", anker: [(x0 + x1) / 2, y0, z0] },
+        { feld: "t", label: "Tiefe", wert: bereinigenFein(f.ry * 2), testid: "dim3d-tiefe", anker: [x1, (y0 + y1) / 2, z0] },
         { feld: "h", label: "Höhe", wert: h, testid: "dim3d-hoehe", anker: [x1, y0, (z0 + z1) / 2] },
       );
     }
@@ -3114,7 +3343,7 @@ export function Ansicht3D({
                           onChange={(ev) => {
                             const txt = ev.target.value;
                             const z = Number(txt.trim().replace(",", "."));
-                            const ungueltig = txt.trim() !== "" && (!Number.isFinite(z) || z < MIN_MM || z > 500);
+                            const ungueltig = txt.trim() !== "" && (!Number.isFinite(z) || z < MASS_MIN_MM || z > 500);
                             setDimEdit({ ...dimEdit, text: txt, fehler: ungueltig });
                           }}
                           onKeyDown={(ev) => {
@@ -3195,6 +3424,7 @@ export function Ansicht3D({
             onBeenden={() => setMessZustand((z) => modusBeenden(z))}
             onKoerper={gesamtMessen}
             koerperMoeglich={netze.length > 0}
+            geometrieRechnet={status === "rechnet"}
           />
           {onKanteKlick && (
             <label className="check">
@@ -3224,8 +3454,8 @@ export function Ansicht3D({
           )}
           {netze.length > 0 && status !== "fehler" && (
             <p className="leise" data-testid="ansicht3d-info">
-              {netze.map((n) => `${n.name}: ${Math.round((n.bbox_mm[3] - n.bbox_mm[0]) * 10) / 10} × ${Math.round((n.bbox_mm[4] - n.bbox_mm[1]) * 10) / 10} × ${Math.round((n.bbox_mm[5] - n.bbox_mm[2]) * 10) / 10} mm`).join(" · ")}
-              {" · "}Volumen {Math.round(gesamt / 100) / 10} cm³
+              {netze.map((n) => `${n.name}: ${formatMm(n.bbox_mm[3] - n.bbox_mm[0])} × ${formatMm(n.bbox_mm[4] - n.bbox_mm[1])} × ${formatMm(n.bbox_mm[5] - n.bbox_mm[2])} mm`).join(" · ")}
+              {" · "}Volumen {gesamt >= 1000 ? `${Math.round(gesamt / 100) / 10} cm³` : `${formatMm(gesamt, 1)} mm³`}
             </p>
           )}
           {netze.length > 1 && <fieldset><legend>Teile · {umfang}</legend>

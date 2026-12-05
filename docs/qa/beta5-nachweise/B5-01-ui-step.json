@@ -1,0 +1,31 @@
+{
+  "valid": true,
+  "solids": 1,
+  "volume_mm3": 10425.326008489563,
+  "axis_material": [
+    true,
+    true,
+    false,
+    false
+  ],
+  "offset_material": [
+    false,
+    false,
+    false,
+    false
+  ],
+  "z_mm": [
+    0.25,
+    1.99,
+    2.01,
+    3.99
+  ],
+  "axis_xy_mm": [
+    30.5,
+    21.5
+  ],
+  "offset_xy_mm": [
+    31.8,
+    21.5
+  ]
+}

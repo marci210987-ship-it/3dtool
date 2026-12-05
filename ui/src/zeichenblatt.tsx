@@ -9,6 +9,7 @@ import type { AusrichtVorschau } from "./ausrichten_kern";
 import { AusrichtenPanel } from "./ausrichten_panel";
 import { DomPanel, ProfilPanel, SchraubenPanel, SenkPanel, SeitenlochPanel, TextPanel } from "./erweitert";
 import { OptZahlfeld, Zahlfeld } from "./felder";
+import { formatMm, formNummernAusFehler, MASS_MIN_MM } from "./masspruefung";
 import { GrundkoerperLeiste } from "./grundkoerper";
 import { BohrungPanel, LochkreisPanel, type BohrungVorschau, type LochkreisVorschau } from "./lochkreis_panel";
 import { neueLeereSkizze, SkizzePanel } from "./skizze_panel";
@@ -38,6 +39,8 @@ import {
   IconVollbild,
   IconZylinder,
 } from "./icons";
+import { FlaecheDirektPanel } from "./flaeche_panel";
+import { entwurfFehler, featureAusEntwurf, featureName, konturAusEntwurf, leererEntwurf, type FlaechenEntwurf, type PlanareFlaeche } from "./flaeche";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
 import { leseStlBuffer } from "./stl_import";
 import { stlBereichStrecken, stlBereichVerschieben, type Achse as StlAchse, type StlBereichBox } from "./stl_bereich";
@@ -67,6 +70,7 @@ import {
   formMitte,
   formOberkante,
   formVerschieben3D,
+  kopienNeuVerbinden,
   gitter,
   kopieren,
   kreismuster,
@@ -77,6 +81,8 @@ import {
   MAX_FORMEN,
   reihe,
   skalierenForm,
+  skalierungFehler,
+  bereinigenFein,
   spiegeln,
   type Seite,
   type Form as FormTyp,
@@ -115,6 +121,8 @@ import {
   verschiebenMitFang,
   verschieben,
   istGedreht3d,
+  istBestandsmass,
+  bohrungsOberkante,
 } from "./zeichnen";
 
 type Werkzeug = "wahl" | "verschieben" | "drehen" | "stl_bereich" | "rechteck" | "kreis" | "bohrung" | "flaeche_skizze" | "skizze" | "kante_bearbeiten" | "lochkreis" | "langloch" | "polygon" | "text";
@@ -201,11 +209,13 @@ export function Zeichnen({
   const [ziehen, setZiehen] = useState<Ziehen | null>(null);
   const [masseAn, setMasseAn] = useState(true);
   const [musterMeldung, setMusterMeldung] = useState("");
+  const [skalierMeldung, setSkalierMeldung] = useState("");
   const [vorlagenName, setVorlagenName] = useState("");
   const [vorlagenMeldung, setVorlagenMeldung] = useState("");
   const [masseEdit, setMasseEdit] = useState<{ index: number; feld: MassFeld; text: string; x: number; y: number } | null>(null);
   const [fangAn, setFangAn] = useState(true);
   const [relVersatz, setRelVersatz] = useState({ dx: "0", dy: "0", dz: "0" });
+  const [relFehler, setRelFehler] = useState("");
   const [duplikatVersatz, setDuplikatVersatz] = useState({ dx: 10, dy: 0, dz: 0 });
   const [mitDuplikatVersatz, setMitDuplikatVersatz] = useState(true);
   const [ausrichtBezugIdx, setAusrichtBezugIdx] = useState<number>(0);
@@ -241,7 +251,8 @@ export function Zeichnen({
   const [fangLinien, setFangLinien] = useState<{ x?: number; y?: number }>({});
   const [vollbild, setVollbild] = useState(false);
   const [ansichtModus, setAnsichtModus] = useState<AnsichtModus>("3d");
-  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }>({ status: "leer", volumenCm3: 0 });
+  const [status3d, setStatus3d] = useState<{ status: string; volumenCm3: number; volumenMm3?: number; fehlerText?: string; revision?: string; ohneWebGL?: boolean }>({ status: "leer", volumenCm3: 0 });
+  const fehlerFormen = status3d.status === "fehler" ? formNummernAusFehler(status3d.fehlerText) : new Set<number>();
   const [historieFehler, setHistorieFehler] = useState("");
   const [gewaehlteKanten, setGewaehlteKanten] = useState<KantenSignatur[]>([]);
   const [kanteArt, setKanteArt] = useState<"rund" | "fase">("rund");
@@ -270,6 +281,12 @@ export function Zeichnen({
     tiefe_mm: 6,
   });
   const [flaecheBlick, setFlaecheBlick] = useState<{ flaeche: "oben" | Seite; key: number } | null>(null);
+  const [planareFlaeche, setPlanareFlaeche] = useState<PlanareFlaeche | null>(null);
+  const [flaecheGebogen, setFlaecheGebogen] = useState("");
+  const [flaecheZeichnet, setFlaecheZeichnet] = useState(false);
+  const [flaecheEntwurf, setFlaecheEntwurf] = useState<FlaechenEntwurf>(() => leererEntwurf());
+  const [flaecheDirektFehler, setFlaecheDirektFehler] = useState("");
+  const [flaecheKamera, setFlaecheKamera] = useState<{ key: number; mitte: [number, number, number]; normal: [number, number, number]; oben: [number, number, number] } | null>(null);
   const [aktiveSkizze, setAktiveSkizze] = useState<SkizzeDaten>(() => neueLeereSkizze(1, "oben"));
   const [skizzeZeichenArt, setSkizzeZeichenArt] = useState<"wahl" | "linie" | "kreis" | "bogen" | "rechteck">("linie");
   const [skizzeStartPunkt, setSkizzeStartPunkt] = useState<Punkt | null>(null);
@@ -389,6 +406,14 @@ export function Zeichnen({
 
   function onChange(neu: Eigenteil[], art: "einmal" | "zug" | "tippen" = "einmal") {
     setHistorieFehler("");
+    let ergebnis: Eigenteil[];
+    try {
+      ergebnis = neu.map((t) => formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t))));
+    } catch (e) {
+      // Eine Änderung (auch am Bezugsobjekt) würde eine Bedingung verletzen: nichts übernehmen, Konflikt melden (B4-04)
+      setHistorieFehler(`Änderung nicht übernommen: ${(e as Error).message}`);
+      return;
+    }
     if (art === "einmal") {
       merke();
     } else if (art === "tippen") {
@@ -396,7 +421,7 @@ export function Zeichnen({
       if (jetzt - letzteEingabe.current > 800) merke();
       letzteEingabe.current = jetzt;
     }
-    onChangeProp(neu.map((t) => formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t)))));
+    onChangeProp(ergebnis);
   }
 
   function rueckgaengig() {
@@ -547,8 +572,8 @@ export function Zeichnen({
     const basis = { typ: "text" as const, x: p[0], y: p[1], text: textEingabe, schrift_mm: schriftHoehe };
     const form: Form =
       textArt === "erhaben"
-        ? { ...basis, loch: false, z_mm: bereinigen(oben), h_mm: textTiefe }
-        : { ...basis, loch: true, z_mm: bereinigen(Math.max(0, oben - textTiefe)), h_mm: bereinigen(textTiefe + 1) };
+        ? { ...basis, loch: false, z_mm: bereinigenFein(oben), h_mm: textTiefe }
+        : { ...basis, loch: true, z_mm: bereinigenFein(Math.max(0, oben - textTiefe)), h_mm: bereinigenFein(textTiefe + 1) };
     formen([...teil.formen, form]);
     setAuswahl(teil.formen.length);
   }
@@ -777,11 +802,10 @@ export function Zeichnen({
       const dy = mitDuplikatVersatz ? duplikatVersatz.dy : 0;
       const dz = mitDuplikatVersatz ? duplikatVersatz.dz : 0;
       const geordnet = [...gruppe].filter((i) => teil.formen[i]).sort((a, b) => a - b);
-      const kopien = geordnet.map((i) => {
-        const orig = teil.formen[i];
-        const verschoben = formVerschieben3D(orig, dx, dy, dz);
-        return { ...verschoben, fid: crypto.randomUUID() } as Form;
-      });
+      const kopien = kopienNeuVerbinden(
+        geordnet.map((i) => teil.formen[i]),
+        geordnet.map((i) => formVerschieben3D(teil.formen[i], dx, dy, dz)),
+      );
       const neuFormen = [...teil.formen, ...kopien];
       formen(neuFormen);
       setMehr(kopien.map((_, k) => teil.formen.length + k));
@@ -820,7 +844,11 @@ export function Zeichnen({
           const menge = nachTeil.get(t.id);
           if (!menge || menge.size === 0) return t;
           const [ldx, ldy] = weltZuTeilDelta(t, dx, dy);
-          return { ...t, formen: t.formen.map((f, i) => (menge.has(i) ? formVerschieben3D(f, ldx, ldy, dz) : f)) };
+          const bezuege = new Set(t.formen.filter((_, i) => menge.has(i)).map((f) => f.fid).filter(Boolean) as string[]);
+          return {
+            ...t,
+            formen: t.formen.map((f, i) => (menge.has(i) ? formVerschieben3D(f, ldx, ldy, dz, !!f.bezug_fid && bezuege.has(f.bezug_fid)) : f)),
+          };
         }),
       );
       return;
@@ -845,7 +873,7 @@ export function Zeichnen({
         if (f.fid && abhaengigeFids.has(f.fid)) {
           return dz !== 0 ? formVerschieben3D(f, 0, 0, dz) : f;
         }
-        return formVerschieben3D(f, ldx, ldy, dz);
+        return formVerschieben3D(f, ldx, ldy, dz, !!f.bezug_fid && gewaehlteFids.has(f.bezug_fid));
       }));
       return;
     }
@@ -1122,9 +1150,34 @@ export function Zeichnen({
     }
   }
 
+  /** Skaliert die gewählte Form. Würde ein Maß unter die geometrische Mindestgröße fallen, bleibt alles unverändert und eine Meldung erscheint. */
+  function skaliere(faktor: number) {
+    if (!teil || auswahl === null || !teil.formen[auswahl]) return;
+    const fehler = skalierungFehler(teil.formen[auswahl], faktor);
+    setSkalierMeldung(fehler ?? "");
+    if (fehler) return;
+    formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, faktor) : f)));
+  }
+
   function setzeFeld(index: number, patch: Record<string, number | boolean | string | undefined>) {
     if (!teil) return;
-    formen(teil.formen.map((f, i) => (i === index ? ({ ...f, ...patch } as Form) : f)), "tippen");
+    let zusatz: Record<string, number | undefined> = {};
+    const f0 = teil.formen[index];
+    if (f0?.bezug_fid && f0.bezug_tiefe_mm !== undefined && ("z_mm" in patch || "h_mm" in patch)) {
+      // Eine gekoppelte Bohrung (Tiefe von der Oberkante der Bezugsform, B9-02): Eine neue Starthöhe oder Werkzeughöhe wird zur neuen
+      // Tiefe unter der Oberkante der Bezugsform und bleibt gekoppelt. Ein geleertes Feld löst die Kopplung, damit die Lücke sichtbar bleibt
+      // (Pflichtfeld) und nicht durch die Kopplung still wieder gefüllt wird.
+      const ref = teil.formen.find((x) => x.fid === f0.bezug_fid);
+      const leer = ("z_mm" in patch && patch.z_mm === undefined) || ("h_mm" in patch && patch.h_mm === undefined);
+      if (leer || !ref) zusatz = { bezug_fid: undefined as unknown as number, bezug_tiefe_mm: undefined };
+      else {
+        const [mx, my] = formMitte(f0);
+        const oben = bohrungsOberkante(teil, ref, mx, my);
+        const tiefe = typeof patch.z_mm === "number" ? oben - patch.z_mm : (patch.h_mm as number) - 1;
+        zusatz = { bezug_tiefe_mm: Math.max(0, bereinigenFein(tiefe)) };
+      }
+    }
+    formen(teil.formen.map((f, i) => (i === index ? ({ ...f, ...patch, ...zusatz } as Form) : f)), "tippen");
   }
 
   // Mit 3D-Drehung: Außenmaß aus den gedrehten Umrissen (Schätzung), sonst die gezeichneten Maße
@@ -1621,6 +1674,11 @@ export function Zeichnen({
           </ol>
         )}
         {teil && !teil.mesh_stl && teil.formen.length === 0 && <p className="leise">Noch keine Formen.</p>}
+        {teil && teil.formen.some(istBestandsmass) && (
+          <p className="leise" role="note" data-testid="bestand-hinweis">
+            Dieses Bauteil enthält ein Bestandsmaß unterhalb der aktuellen Mindestgröße ({teil.formen.map((f, i) => (istBestandsmass(f) ? i + 1 : 0)).filter(Boolean).map((n) => `Form ${n}`).join(", ")}). Es bleibt zur Abwärtskompatibilität gültig; neue Eingaben müssen mindestens 0,05 mm betragen.
+          </p>
+        )}
         {teil && (
           <ol className="formliste" data-testid="formliste">
             {teil.formen.map((f, i) => {
@@ -1629,7 +1687,8 @@ export function Zeichnen({
               return (
                 <li
                   key={i}
-                  className={i === auswahl || (gruppeAktiv && gruppe.includes(i)) ? "aktiv" : ""}
+                  className={`${i === auswahl || (gruppeAktiv && gruppe.includes(i)) ? "aktiv" : ""}${fehlerFormen.has(i + 1) ? " fehlerhaft" : ""}`}
+                  data-fehlerhaft={fehlerFormen.has(i + 1) ? "true" : undefined}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setAuswahl(i);
@@ -1682,6 +1741,23 @@ export function Zeichnen({
                       {f.gruppe_id ? " [G]" : ""}
                       {(teil.bedingungen ?? []).some((b) => b.ziel === f.fid) ? " 🔗" : ""}
                     </button>
+                  )}
+                  {fehlerFormen.has(i + 1) && (
+                    <>
+                      <span className="baum-fehler" role="img" aria-label="Fehlerhafte Operation" title={status3d.fehlerText} data-testid={`form-fehler-${i}`}>
+                        ⚠
+                      </span>
+                      {f.aktiv !== false && (
+                        <button
+                          type="button"
+                          data-testid={`form-ausschalten-${i}`}
+                          title="Diese Operation ausschalten, ohne sie zu löschen"
+                          onClick={() => setzeFeld(i, { aktiv: false })}
+                        >
+                          Ausschalten
+                        </button>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"
@@ -1844,6 +1920,7 @@ export function Zeichnen({
           <div className="workbench-mitte-wrap">
             <GrundkoerperLeiste
               teil={teil}
+              auswahl={auswahl}
               onAnwenden={(neu, idx) => {
                 onChange(teile.map((t) => (t.id === teil.id ? neu : t)));
                 setWerkzeug("wahl");
@@ -2118,9 +2195,9 @@ export function Zeichnen({
                 </div>
                 <p className="leise" data-testid="zeigerinfo">
                   {zeiger ? `Zeiger: ${zeiger[0]} / ${zeiger[1]} mm` : "Mausrad zoomt · Alt+Ziehen / mittlere Taste verschiebt · Maße in mm."}
-                  {entwurf?.typ === "rechteck" && ` · ${Math.abs(entwurf.b[0] - entwurf.a[0]).toFixed(1)} × ${Math.abs(entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm`}
-                  {entwurf?.typ === "langloch" && ` · Länge ${Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]).toFixed(1)} mm, Breite ${langlochBreite} mm`}
-                  {entwurf?.typ === "kreis" && ` · Ø ${(2 * Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1])).toFixed(1)} mm`}
+                  {entwurf?.typ === "rechteck" && ` · ${formatMm(Math.abs(entwurf.b[0] - entwurf.a[0]))} × ${formatMm(Math.abs(entwurf.b[1] - entwurf.a[1]))} mm`}
+                  {entwurf?.typ === "langloch" && ` · Länge ${formatMm(Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]))} mm, Breite ${langlochBreite} mm`}
+                  {entwurf?.typ === "kreis" && ` · Ø ${formatMm(2 * Math.hypot(entwurf.b[0] - entwurf.a[0], entwurf.b[1] - entwurf.a[1]))} mm`}
                 </p>
                 {lochWarn.meldungen.length > 0 && (
                   <div className="alarm" role="alert" data-testid="geometrie-warnung">
@@ -2357,6 +2434,29 @@ export function Zeichnen({
                   bohrVorschau={(werkzeug === "bohrung" ? bohrVorschau : null) as BohrVorschau3D | null}
                   flaecheSkizzeVorschau={werkzeug === "flaeche_skizze" ? flaecheSkizze : null}
                   flaecheBlick={flaecheBlick}
+                  flaecheDirekt={
+                    werkzeug === "flaeche_skizze" && planareFlaeche
+                      ? { flaeche: planareFlaeche, zeichnet: flaecheZeichnet, entwurf: flaecheEntwurf, fangAn, raster }
+                      : null
+                  }
+                  onPlanareFlaeche={(ergebnis) => {
+                    if ("gebogen" in ergebnis) {
+                      setPlanareFlaeche(null);
+                      setFlaecheGebogen(ergebnis.meldung);
+                      setFlaecheZeichnet(false);
+                      return;
+                    }
+                    setPlanareFlaeche(ergebnis);
+                    setFlaecheGebogen("");
+                    setFlaecheZeichnet(false);
+                    setFlaecheEntwurf(leererEntwurf());
+                    setFlaecheDirektFehler("");
+                  }}
+                  onFlaecheEntwurf={(neu) => {
+                    setFlaecheEntwurf(neu);
+                    setFlaecheDirektFehler("");
+                  }}
+                  flaecheKamera={flaecheKamera}
                   boolPreview={
                     boolVorschauOp
                       ? {
@@ -2616,12 +2716,12 @@ export function Zeichnen({
               const box = aussenBox(teil) ?? [0, 0, 40, 40];
               const hTeil = gesamthoehe(teil);
               let skFehler: string | null = null;
-              if (sk.kontur === "kreis" && (!Number.isFinite(sk.d_mm) || sk.d_mm < MIN_MM)) {
-                skFehler = "Durchmesser muss mindestens 0,4 mm betragen.";
-              } else if (sk.kontur === "rechteck" && (!Number.isFinite(sk.b_mm) || sk.b_mm < MIN_MM || !Number.isFinite(sk.h_mm) || sk.h_mm < MIN_MM)) {
-                skFehler = "Breite und Höhe der Kontur müssen mindestens 0,4 mm betragen.";
-              } else if (sk.operation === "aufbauen" && (!Number.isFinite(sk.tiefe_mm) || sk.tiefe_mm < MIN_MM)) {
-                skFehler = "Extrusionshöhe muss mindestens 0,4 mm betragen.";
+              if (sk.kontur === "kreis" && (!Number.isFinite(sk.d_mm) || sk.d_mm < MASS_MIN_MM)) {
+                skFehler = "Durchmesser muss mindestens 0,05 mm betragen.";
+              } else if (sk.kontur === "rechteck" && (!Number.isFinite(sk.b_mm) || sk.b_mm < MASS_MIN_MM || !Number.isFinite(sk.h_mm) || sk.h_mm < MASS_MIN_MM)) {
+                skFehler = "Breite und Höhe der Kontur müssen mindestens 0,05 mm betragen.";
+              } else if (sk.operation === "aufbauen" && (!Number.isFinite(sk.tiefe_mm) || sk.tiefe_mm < MASS_MIN_MM)) {
+                skFehler = "Extrusionshöhe muss mindestens 0,05 mm betragen.";
               } else if (sk.flaeche !== "oben") {
                 const [uMin, uMax] = sk.flaeche === "vorne" || sk.flaeche === "hinten" ? [box[0], box[2]] : [box[1], box[3]];
                 const wHalb = (sk.kontur === "kreis" ? sk.d_mm : sk.b_mm) / 2;
@@ -2631,8 +2731,68 @@ export function Zeichnen({
                 }
               }
               return (
+                <>
+                <FlaecheDirektPanel
+                  flaeche={planareFlaeche}
+                  gebogen={flaecheGebogen}
+                  zeichnet={flaecheZeichnet}
+                  entwurf={flaecheEntwurf}
+                  fehler={flaecheDirektFehler}
+                  features={teil.flaechen_features ?? []}
+                  fangAn={fangAn}
+                  raster={raster}
+                  onZeichnen={() => {
+                    setFlaecheZeichnet(true);
+                    setFlaecheDirektFehler("");
+                  }}
+                  onKamera={() => {
+                    if (!planareFlaeche) return;
+                    setFlaecheKamera({
+                      key: Date.now(),
+                      mitte: planareFlaeche.netzMitte,
+                      normal: planareFlaeche.netzNormal,
+                      oben: planareFlaeche.netzOben,
+                    });
+                  }}
+                  onEntwurf={(neu) => {
+                    setFlaecheEntwurf(neu);
+                    setFlaecheDirektFehler("");
+                  }}
+                  onBestaetigen={(neu) => {
+                    const meldung = entwurfFehler(neu);
+                    if (meldung || !planareFlaeche) {
+                      setFlaecheDirektFehler(meldung || "Zuerst eine ebene Fläche wählen.");
+                      return;
+                    }
+                    if (planareFlaeche.teilId !== teil.id) {
+                      setFlaecheDirektFehler("Die gewählte Fläche gehört zu einem anderen Bauteil als das aktive. Wähle das Bauteil der Fläche oder die Fläche erneut.");
+                      return;
+                    }
+                    const kontur = konturAusEntwurf(neu);
+                    if (!kontur) return;
+                    const vorhanden = teil.flaechen_features ?? [];
+                    const feature = featureAusEntwurf(planareFlaeche, neu, crypto.randomUUID(), featureName(neu.operation, kontur, vorhanden.length + 1));
+                    if (!feature) {
+                      setFlaecheDirektFehler("Die Kontur lässt sich nicht übernehmen.");
+                      return;
+                    }
+                    aendereTeil((t) => ({ ...t, flaechen_features: [...(t.flaechen_features ?? []), feature] }));
+                    setPlanareFlaeche(null);
+                    setFlaecheZeichnet(false);
+                    setFlaecheEntwurf(leererEntwurf());
+                    setFlaecheDirektFehler("");
+                  }}
+                  onAbbrechen={() => {
+                    setFlaecheZeichnet(false);
+                    setFlaecheEntwurf(leererEntwurf());
+                    setFlaecheDirektFehler("");
+                  }}
+                  onFeatureLoeschen={(index) => {
+                    aendereTeil((t) => ({ ...t, flaechen_features: (t.flaechen_features ?? []).filter((_, i) => i !== index) }));
+                  }}
+                />
                 <div className="werkzeug-panel" data-testid="flaeche-skizze-panel">
-                  <h3>Auf Fläche zeichnen</h3>
+                  <h3>Rechteck oder Kreis auf einer Seite</h3>
                   <div className="formular-kompakt">
                     <label>
                       Fläche
@@ -2678,14 +2838,14 @@ export function Zeichnen({
                     <Zahlfeld label={sk.flaeche === "oben" ? "Position X (mm)" : "Position auf Wand (mm)"} wert={sk.u_mm} testid="flaeche-skizze-u" onChange={(v) => setFlaecheSkizze({ ...sk, u_mm: v })} />
                     <Zahlfeld label={sk.flaeche === "oben" ? "Position Y (mm)" : "Höhe Z (mm)"} wert={sk.v_mm} testid="flaeche-skizze-v" onChange={(v) => setFlaecheSkizze({ ...sk, v_mm: v })} />
                     {sk.kontur === "kreis" ? (
-                      <Zahlfeld label="Durchmesser Ø (mm)" wert={sk.d_mm} testid="flaeche-skizze-d" onChange={(v) => setFlaecheSkizze({ ...sk, d_mm: v })} />
+                      <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={sk.d_mm} testid="flaeche-skizze-d" onChange={(v) => setFlaecheSkizze({ ...sk, d_mm: v })} />
                     ) : (
                       <>
-                        <Zahlfeld label="Kontur-Breite (mm)" wert={sk.b_mm} testid="flaeche-skizze-b" onChange={(v) => setFlaecheSkizze({ ...sk, b_mm: v })} />
-                        <Zahlfeld label={sk.flaeche === "oben" ? "Kontur-Tiefe (mm)" : "Kontur-Höhe (mm)"} wert={sk.h_mm} testid="flaeche-skizze-h" onChange={(v) => setFlaecheSkizze({ ...sk, h_mm: v })} />
+                        <Zahlfeld art="laenge" label="Kontur-Breite (mm)" wert={sk.b_mm} testid="flaeche-skizze-b" onChange={(v) => setFlaecheSkizze({ ...sk, b_mm: v })} />
+                        <Zahlfeld art="laenge" label={sk.flaeche === "oben" ? "Kontur-Tiefe (mm)" : "Kontur-Höhe (mm)"} wert={sk.h_mm} testid="flaeche-skizze-h" onChange={(v) => setFlaecheSkizze({ ...sk, h_mm: v })} />
                       </>
                     )}
-                    <Zahlfeld
+                    <Zahlfeld art={sk.operation === "aufbauen" ? "laenge" : "nichtnegativ"}
                       label={sk.operation === "aufbauen" ? "Extrusionshöhe (mm)" : "Schnitttiefe (mm, 0 = durch)"}
                       wert={sk.tiefe_mm}
                       testid="flaeche-skizze-tiefe"
@@ -2769,6 +2929,7 @@ export function Zeichnen({
                     </button>
                   </div>
                 </div>
+                </>
               );
             })()}
             {werkzeug === "skizze" && (
@@ -2961,9 +3122,9 @@ export function Zeichnen({
               const altB = mb ? bereinigen(mb[3] - mb[0]) : 0;
               const altT = mb ? bereinigen(mb[4] - mb[1]) : 0;
               const altH = mb ? bereinigen(mb[5] - mb[2]) : 0;
-              const neuB = ai === 0 ? bereinigen(Math.max(0.4, altB + stlBereichDelta)) : altB;
-              const neuT = ai === 1 ? bereinigen(Math.max(0.4, altT + stlBereichDelta)) : altT;
-              const neuH = ai === 2 ? bereinigen(Math.max(0.4, altH + stlBereichDelta)) : altH;
+              const neuB = ai === 0 ? bereinigen(Math.max(MASS_MIN_MM, altB + stlBereichDelta)) : altB;
+              const neuT = ai === 1 ? bereinigen(Math.max(MASS_MIN_MM, altT + stlBereichDelta)) : altT;
+              const neuH = ai === 2 ? bereinigen(Math.max(MASS_MIN_MM, altH + stlBereichDelta)) : altH;
               const beendenOhneAenderung = () => {
                 setStlBereichBox(null);
                 setStlAuswahlTris([]);
@@ -3308,7 +3469,7 @@ export function Zeichnen({
                               x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
                               y_mm: bereinigen((t.y_mm ?? 0) + verschobenBasis[1]),
                               z_mm: bereinigen((t.z_mm ?? 0) + verschobenBasis[2]),
-                              hoehe_mm: bereinigen(Math.max(0.4, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
+                              hoehe_mm: bereinigen(Math.max(MASS_MIN_MM, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
                               mesh_stl: neuStl,
                             }));
                             const neuMin = [...stlBereichBox.min] as [number, number, number];
@@ -3332,7 +3493,7 @@ export function Zeichnen({
                               x_mm: bereinigen((t.x_mm ?? 0) + verschobenBasis[0]),
                               y_mm: bereinigen((t.y_mm ?? 0) + verschobenBasis[1]),
                               z_mm: bereinigen((t.z_mm ?? 0) + verschobenBasis[2]),
-                              hoehe_mm: bereinigen(Math.max(0.4, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
+                              hoehe_mm: bereinigen(Math.max(MASS_MIN_MM, (neuStl.bbox_mm[5] - neuStl.bbox_mm[2]) * (neuStl.skala?.[2] ?? 1))),
                               mesh_stl: neuStl,
                             }));
                             const neuMax = [...stlBereichBox.max] as [number, number, number];
@@ -3361,10 +3522,10 @@ export function Zeichnen({
                   Name
                   <input data-testid="teil-name" value={teil.name} onChange={(e) => aendereTeil((t) => ({ ...t, name: e.target.value }), "tippen")} />
                 </label>
-                <Zahlfeld label="Dicke / Standardhöhe (mm)" wert={teil.hoehe_mm} testid="teil-hoehe" onChange={(v) => aendereTeil((t) => ({ ...t, hoehe_mm: v }), "tippen")} />
+                <Zahlfeld art="laenge" label="Dicke / Standardhöhe (mm)" wert={teil.hoehe_mm} testid="teil-hoehe" onChange={(v) => aendereTeil((t) => ({ ...t, hoehe_mm: v }), "tippen")} />
                 <p className="leise" data-testid="teil-mass">
                   {maß ? `Außenmaß ${maß.breite} × ${maß.tiefe} × ${massHoehe} mm${mass3d ? " (gedreht, geschätzt)" : ""}` : "Noch keine Form, die Material hinzufügt."}
-                  {status3d.volumenCm3 > 0 ? ` · ${status3d.volumenCm3} cm³` : ""}
+                  {volumenAnzeige(status3d) ? ` · ${volumenAnzeige(status3d)}` : ""}
                   {maß && (maß.breite > 256 || maß.tiefe > 256 || massHoehe > 256) && " · passt nicht aufs Druckbett (256 mm)"}
                 </p>
                 <div className="prop-gruppe">
@@ -3383,11 +3544,12 @@ export function Zeichnen({
                         return (
                           <Zahlfeld
                             key={achse}
+                            art="faktor"
                             label={`Faktor ${achse}`}
                             wert={sk[ai]}
                             testid={`stl-skala-${achse.toLowerCase()}`}
                             onChange={(v) => {
-                              const f = Math.max(0.05, Math.min(50, v || 1));
+                              const f = v;
                               aendereTeil((t) => {
                                 if (!t.mesh_stl) return t;
                                 const neuSk = [...(t.mesh_stl.skala ?? [1, 1, 1])] as [number, number, number];
@@ -3438,8 +3600,8 @@ export function Zeichnen({
                 {!teil.mesh_stl && (
                 <details className="erweitert-box" open={erweitertOffen} onToggle={(e) => setErweitertOffen(e.currentTarget.open)}>
                   <summary>Erweiterte Bauteil-Einstellungen</summary>
-                  <Zahlfeld label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
-                  <Zahlfeld label="Anzahl" wert={teil.anzahl} onChange={(v) => aendereTeil((t) => ({ ...t, anzahl: Math.max(1, Math.round(v)) }), "tippen")} />
+                  <Zahlfeld art="nichtnegativ" label="Boden unter Löchern (mm, 0 = durchgehend)" wert={teil.boden_mm} testid="teil-boden" onChange={(v) => aendereTeil((t) => ({ ...t, boden_mm: v }), "tippen")} />
+                  <Zahlfeld art="laenge" label="Anzahl" wert={teil.anzahl} onChange={(v) => aendereTeil((t) => ({ ...t, anzahl: Math.max(1, Math.round(v)) }), "tippen")} />
                   <label>
                     Obere Kante
                     <select
@@ -3453,9 +3615,9 @@ export function Zeichnen({
                     </select>
                   </label>
                   {teil.kante_oben_art !== "keine" && (
-                    <Zahlfeld label="Größe obere Kante (mm)" wert={teil.kante_oben_mm} testid="kante-mm" onChange={(v) => aendereTeil((t) => ({ ...t, kante_oben_mm: Math.max(0, v) }), "tippen")} />
+                    <Zahlfeld art="nichtnegativ" label="Größe obere Kante (mm)" wert={teil.kante_oben_mm} testid="kante-mm" onChange={(v) => aendereTeil((t) => ({ ...t, kante_oben_mm: Math.max(0, v) }), "tippen")} />
                   )}
-                  <Zahlfeld label="Fase unten (mm, gegen Elefantenfuß)" wert={teil.kante_unten_mm} testid="kante-unten" onChange={(v) => aendereTeil((t) => ({ ...t, kante_unten_mm: Math.max(0, v) }), "tippen")} />
+                  <Zahlfeld art="nichtnegativ" label="Fase unten (mm, gegen Elefantenfuß)" wert={teil.kante_unten_mm} testid="kante-unten" onChange={(v) => aendereTeil((t) => ({ ...t, kante_unten_mm: Math.max(0, v) }), "tippen")} />
                   <BedingungenPanel teil={teil} onChange={(neu) => aendereTeil(() => neu)} />
                   <DomPanel teil={teil} onAdd={(neu) => { formen([...teil.formen, ...neu]); setAuswahl(teil.formen.length + neu.length - 1); }} />
                   <SeitenlochPanel teil={teil} onChange={(liste) => aendereTeil((t) => ({ ...t, seitenloecher: liste }))} />
@@ -3642,31 +3804,32 @@ export function Zeichnen({
                   <p className="prop-titel">Abmessungen (mm)</p>
                   {gewaehlt.typ === "rechteck" && (
                     <>
-                      <Zahlfeld label="Breite (mm)" wert={gewaehlt.b} onChange={(v) => setzeFeld(auswahl, { b: v })} />
-                      <Zahlfeld label="Tiefe (mm)" wert={gewaehlt.t} onChange={(v) => setzeFeld(auswahl, { t: v })} />
+                      <Zahlfeld art="laenge" label="Breite (mm)" wert={gewaehlt.b} onChange={(v) => setzeFeld(auswahl, { b: v })} />
+                      <Zahlfeld art="laenge" label="Tiefe (mm)" wert={gewaehlt.t} onChange={(v) => setzeFeld(auswahl, { t: v })} />
                     </>
                   )}
                   {gewaehlt.typ === "kreis" && (
-                    <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigenFein(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigenFein(v / 2) })} />
                   )}
                   {gewaehlt.typ === "kugel" && (
-                    <Zahlfeld label="Durchmesser Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
+                    <Zahlfeld art="laenge" label="Durchmesser Ø (mm)" wert={bereinigenFein(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigenFein(v / 2) })} />
                   )}
                   {gewaehlt.typ === "kegel" && (
                     <>
-                      <Zahlfeld label="Unten-Ø (mm)" wert={bereinigen(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigen(Math.max(0.2, v / 2)) })} />
-                      <Zahlfeld label="Oben-Ø (mm, 0 = spitz)" wert={bereinigen((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigen(Math.max(0, v / 2)) })} />
+                      <Zahlfeld art="laenge" label="Unten-Ø (mm)" wert={bereinigenFein(gewaehlt.r * 2)} testid="form-durchmesser" onChange={(v) => setzeFeld(auswahl, { r: bereinigenFein(v / 2) })} />
+                      <Zahlfeld art="laengeOderNull" label="Oben-Ø (mm, 0 = spitz)" wert={bereinigenFein((gewaehlt.r2 ?? 0) * 2)} testid="form-durchmesser-oben" onChange={(v) => setzeFeld(auswahl, { r2: bereinigenFein(v / 2) })} />
                     </>
                   )}
                   {gewaehlt.typ === "ellipse" && (
                     <>
-                      <Zahlfeld label="Breite Øx (mm)" wert={bereinigen(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigen(Math.max(0.2, v / 2)) })} />
-                      <Zahlfeld label="Tiefe Øy (mm)" wert={bereinigen(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigen(Math.max(0.2, v / 2)) })} />
+                      <Zahlfeld art="laenge" label="Breite Øx (mm)" wert={bereinigenFein(gewaehlt.rx * 2)} testid="form-rx" onChange={(v) => setzeFeld(auswahl, { rx: bereinigenFein(v / 2) })} />
+                      <Zahlfeld art="laenge" label="Tiefe Øy (mm)" wert={bereinigenFein(gewaehlt.ry * 2)} testid="form-ry" onChange={(v) => setzeFeld(auswahl, { ry: bereinigenFein(v / 2) })} />
                     </>
                   )}
-                  <OptZahlfeld
+                  <OptZahlfeld art="laenge"
                     label={gewaehlt.loch ? "Lochtiefe (mm)" : "Höhe (mm)"}
                     wert={gewaehlt.h_mm}
+                    pflicht={gewaehlt.sackloch ? "Das Sackloch braucht eine Lochtiefe. Gib einen Wert ein oder wähle eine Durchgangsbohrung." : undefined}
                     testid="form-h"
                     onChange={(v) => setzeFeld(auswahl, { h_mm: v })}
                   />
@@ -3689,6 +3852,7 @@ export function Zeichnen({
                   <OptZahlfeld
                     label="Z (mm)"
                     wert={gewaehlt.z_mm}
+                    pflicht={gewaehlt.sackloch ? "Das Sackloch braucht eine Z-Position (Starthöhe des Lochbodens)." : undefined}
                     testid="form-z"
                     onChange={(v) => setzeFeld(auswahl, { z_mm: v })}
                   />
@@ -3709,15 +3873,26 @@ export function Zeichnen({
                       ΔZ (mm)
                       <input data-testid="rel-dz" inputMode="decimal" value={relVersatz.dz} onChange={(e) => setRelVersatz({ ...relVersatz, dz: e.target.value })} />
                     </label>
+                    {relFehler && (
+                      <p className="fehler" role="alert" data-testid="rel-fehler" style={{ gridColumn: "1 / -1" }}>
+                        {relFehler}
+                      </p>
+                    )}
                     <div className="knopfzeile" style={{ gridColumn: "1 / -1" }}>
                       <button
                         type="button"
                         className="primaer"
                         data-testid="rel-anwenden"
                         onClick={() => {
-                          const dx = Number(relVersatz.dx.replace(",", ".")) || 0;
-                          const dy = Number(relVersatz.dy.replace(",", ".")) || 0;
-                          const dz = Number(relVersatz.dz.replace(",", ".")) || 0;
+                          const lesen = (t: string) => (t.trim() === "" ? 0 : Number(t.trim().replace(",", ".")));
+                          const dx = lesen(relVersatz.dx);
+                          const dy = lesen(relVersatz.dy);
+                          const dz = lesen(relVersatz.dz);
+                          if (![dx, dy, dz].every(Number.isFinite)) {
+                            setRelFehler("Ungültiger Versatz: Bitte nur Zahlen eingeben (z. B. 2,5). Es wurde nichts verschoben.");
+                            return;
+                          }
+                          setRelFehler("");
                           if (dx === 0 && dy === 0 && dz === 0) return;
                           formen(teil.formen.map((f, i) => (i === auswahl ? formVerschieben3D(f, dx, dy, dz) : f)));
                         }}
@@ -3821,7 +3996,7 @@ export function Zeichnen({
                 {gewaehlt.typ === "polygon" && auswahl !== null && (
                   <>
                     <p className="leise">{gewaehlt.punkte.length} Punkte</p>
-                    <Zahlfeld label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="poly-radius" onChange={(v) => setzeFeld(auswahl, { radius: v > 0 ? v : undefined })} />
+                    <Zahlfeld art="nichtnegativ" label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="poly-radius" onChange={(v) => setzeFeld(auswahl, { radius: v > 0 ? v : undefined })} />
                     {polygonSelbstschnitt(gewaehlt.punkte) && <p style={{ color: "#b3434b" }} data-testid="polygon-selbstschnitt">Das Vieleck überschneidet sich selbst. Der Export lehnt es ab.</p>}
                     {punktAuswahl !== null && punktAuswahl < gewaehlt.punkte.length && (
                       <>
@@ -3844,15 +4019,16 @@ export function Zeichnen({
                     Loch (schneidet Material weg)
                   </label>
                   {gewaehlt.typ === "rechteck" && (
-                    <Zahlfeld label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="form-radius" onChange={(v) => setzeFeld(auswahl, { radius: Math.max(0, v) })} />
+                    <Zahlfeld art="nichtnegativ" label="Eckenradius (mm, 0 = eckig)" wert={gewaehlt.radius ?? 0} testid="form-radius" onChange={(v) => setzeFeld(auswahl, { radius: Math.max(0, v) })} />
                   )}
                   {gewaehlt.typ === "ellipse" && (
                     <OptZahlfeld label="Drehwinkel (°)" wert={gewaehlt.winkel} testid="form-winkel" onChange={(v) => setzeFeld(auswahl, { winkel: v })} />
                   )}
                   <div className="knopfzeile">
-                    <button type="button" data-testid="skalieren-150" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 1.5) : f)))}>×1,5 skalieren</button>
-                    <button type="button" data-testid="skalieren-050" onClick={() => formen(teil.formen.map((f, i) => (i === auswahl ? skalierenForm(f, 0.5) : f)))}>×0,5 skalieren</button>
+                    <button type="button" data-testid="skalieren-150" onClick={() => skaliere(1.5)}>×1,5 skalieren</button>
+                    <button type="button" data-testid="skalieren-050" onClick={() => skaliere(0.5)}>×0,5 skalieren</button>
                   </div>
+                  {skalierMeldung && <p className="feld-fehler" role="alert" data-testid="skalieren-meldung">{skalierMeldung}</p>}
                   {(gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis") && (
                     <div className="schnell-ausrichten" data-testid="schnell-ausrichten">
                       <span className="leise">Abhängigkeit an Bezugsform:</span>
@@ -3993,7 +4169,7 @@ export function Zeichnen({
                     </select>
                   </label>
                   {gewaehlt.kante_art && gewaehlt.kante_art !== "keine" && (
-                    <OptZahlfeld label="Größe der Kante (mm)" wert={gewaehlt.kante_mm} testid="form-kante-mm" onChange={(v) => setzeFeld(auswahl, { kante_mm: v })} />
+                    <OptZahlfeld art="nichtnegativ" label="Größe der Kante (mm)" wert={gewaehlt.kante_mm} testid="form-kante-mm" onChange={(v) => setzeFeld(auswahl, { kante_mm: v })} />
                   )}
                 </details>
               </div>
@@ -4179,12 +4355,19 @@ export function Zeichnen({
         <span>Geometrie: <strong>{status3d.status === "fertig" ? "Aktuell" : status3d.status === "rechnet" ? "Rechnet …" : status3d.status === "fehler" ? "Prüfen" : "Bereit"}</strong></span>
         <span>Einheit: <strong>mm</strong></span>
         <span>Maße: <strong>{maß ? `${maß.breite} × ${maß.tiefe} × ${gesamthoehe(teil!)} mm` : "—"}</strong></span>
-        <span>Volumen: <strong>{status3d.volumenCm3 > 0 ? `${status3d.volumenCm3} cm³` : "—"}</strong></span>
+        <span>Volumen: <strong>{volumenAnzeige(status3d) || "—"}</strong></span>
         <span>Zeiger: <strong>{zeiger ? `${zeiger[0]} / ${zeiger[1]} mm` : "—"}</strong></span>
         <span>Raster: <strong>{raster} mm</strong></span>
       </footer>
     </div>
   );
+}
+
+/** Volumen für die Anzeige: ab 1 cm³ in cm³, darunter in mm³ (kleine Körper dürfen nicht als „0 cm³“ erscheinen). */
+function volumenAnzeige(s: { volumenCm3: number; volumenMm3?: number }): string {
+  const mm3 = s.volumenMm3 ?? 0;
+  if (mm3 > 0 && mm3 < 1000) return `${formatMm(mm3, 1)} mm³`;
+  return s.volumenCm3 > 0 ? `${s.volumenCm3} cm³` : "";
 }
 
 function formElement(f: Form) {
@@ -4531,7 +4714,7 @@ function ImportPanel({ onEinfuegen }: { onEinfuegen: (neu: Partial<Eigenteil>) =
       const h = bereinigen(stl.bbox_mm[5] - stl.bbox_mm[2]);
       onEinfuegen({
         name: f.name.replace(/\.stl$/i, "").trim() || "STL-Modell",
-        hoehe_mm: Math.max(0.4, h),
+        hoehe_mm: Math.max(MASS_MIN_MM, h),
         formen: [],
         mesh_stl: stl,
         x_mm: 0,
@@ -4567,7 +4750,7 @@ function ImportPanel({ onEinfuegen }: { onEinfuegen: (neu: Partial<Eigenteil>) =
   const faktor = Number(massstab.trim().replace(",", "."));
   const hoeheMm = Number(hoehe.trim().replace(",", "."));
   const vorschau = datei ? zuFormen(datei.ergebnis, faktor) : null;
-  const gueltig = Boolean(vorschau && vorschau.formen.some((f) => !f.loch) && Number.isFinite(hoeheMm) && hoeheMm >= 0.4 && hoeheMm <= 256);
+  const gueltig = Boolean(vorschau && vorschau.formen.some((f) => !f.loch) && Number.isFinite(hoeheMm) && hoeheMm >= MASS_MIN_MM && hoeheMm <= 256);
 
   return (
     <div className="import-panel" data-testid="import-panel">

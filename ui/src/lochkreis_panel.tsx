@@ -1,16 +1,40 @@
 import { useEffect, useState } from "react";
+import { formatMm, MASS_MIN_MM, pruefeMass, type MassArt } from "./masspruefung";
 import type { Bedingung, RandSeiteX, RandSeiteY } from "./bedingungen";
-import { aussenBox, bereinigen, formMitte, gesamthoehe, type Eigenteil, type Form } from "./zeichnen";
+import { aussenBox, bereinigen, bereinigenFein, bohrungsBezug, bohrungsOberkante, formMitte, gesamthoehe, istGedreht3d, KOPPELBARE_TYPEN, type Eigenteil, type Form } from "./zeichnen";
+import { bohrungAnlegen } from "./bohrung";
 
-function bezugsMitte(teil: Eigenteil, auswahl: number | null): { x: number; y: number; name: string; form?: Form } {
-  const gewaehlt = auswahl !== null ? teil.formen[auswahl] : undefined;
-  const ziel =
-    gewaehlt && !gewaehlt.loch && (gewaehlt.typ === "rechteck" || gewaehlt.typ === "kreis")
-      ? gewaehlt
-      : teil.formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
-  if (!ziel) return { x: 45, y: 45, name: "Mitte (45 / 45 mm)" };
-  const [mx, my] = formMitte(ziel);
-  return { x: mx, y: my, name: ziel.typ === "kreis" ? `Kreis Ø ${bereinigen(ziel.r * 2)} mm` : ziel.typ === "rechteck" ? `Rechteck ${ziel.b}×${ziel.t} mm` : "Grundform", form: ziel };
+export { SACKLOCH_VORABPRUEFUNG } from "./bohrung";
+
+export interface Bezugsmitte {
+  x: number;
+  y: number;
+  name: string;
+  form?: Form;
+  /** Index der Bezugsform in `teil.formen` */
+  index?: number;
+  /** Keine Form gewählt: erste bohrbare Form, im Panel sichtbar benannt */
+  automatisch?: boolean;
+  fehler?: string;
+}
+
+function formName(f: Form): string {
+  if (f.typ === "kreis") return `Kreis Ø ${formatMm(f.r * 2)} mm`;
+  if (f.typ === "rechteck") return `Rechteck ${f.b}×${f.t} mm`;
+  if (f.typ === "ellipse") return `Ellipse ${formatMm(f.rx * 2)}×${formatMm(f.ry * 2)} mm`;
+  if (f.typ === "kegel") return `Kegel Ø ${formatMm(f.r * 2)} mm`;
+  if (f.typ === "kugel") return `Kugel Ø ${formatMm(f.r * 2)} mm`;
+  if (f.typ === "polygon") return `Vieleck (${f.punkte.length} Ecken)`;
+  return "Grundform";
+}
+
+/** Bezug für Bohrung und Lochkreis: die gewählte Form (jeder bohrbare Typ), nie still eine andere (B9-01). */
+function bezugsMitte(teil: Eigenteil, auswahl: number | null): Bezugsmitte {
+  const { bezug, fehler } = bohrungsBezug(teil, auswahl);
+  if (fehler) return { x: 45, y: 45, name: "keine gültige Form gewählt", fehler };
+  if (!bezug) return { x: 45, y: 45, name: "Mitte (45 / 45 mm)" };
+  const [mx, my] = formMitte(bezug.form);
+  return { x: mx, y: my, name: formName(bezug.form) + (bezug.automatisch ? " (erste Form, keine Form gewählt)" : ""), form: bezug.form, index: bezug.index, automatisch: bezug.automatisch };
 }
 
 export interface LochkreisVorschau {
@@ -54,7 +78,7 @@ export function LochkreisPanel({
 
   useEffect(() => {
     if (!onVorschau) return;
-    if (Number.isFinite(nNum) && nNum >= 2 && Number.isFinite(bdNum) && bdNum >= 0.4 && Number.isFinite(tdNum) && tdNum > 0) {
+    if (Number.isFinite(nNum) && nNum >= 2 && Number.isFinite(bdNum) && bdNum >= MASS_MIN_MM && Number.isFinite(tdNum) && tdNum > 0) {
       onVorschau({ mx: bezug.x, my: bezug.y, anzahl: nNum, bohrungD: bdNum, teilkreisD: tdNum, startWinkel: swNum });
     } else {
       onVorschau(null);
@@ -66,7 +90,7 @@ export function LochkreisPanel({
   if (Number.isFinite(nNum) && nNum >= 2 && Number.isFinite(bdNum) && Number.isFinite(tdNum) && tdNum > 0) {
     const abstand = tdNum * Math.sin(Math.PI / nNum);
     if (abstand < bdNum - 0.05) {
-      warnungen.push(`Bohrungen überschneiden sich (Abstand ${abstand.toFixed(1)} mm < Ø ${bdNum} mm).`);
+      warnungen.push(`Bohrungen überschneiden sich (Abstand ${formatMm(abstand)} mm < Ø ${formatMm(bdNum)} mm).`);
     }
     if (bezug.form?.typ === "kreis" && tdNum / 2 + bdNum / 2 > bezug.form.r) {
       warnungen.push("Mindestens eine Bohrung ragt über den Außenrand hinaus.");
@@ -77,15 +101,16 @@ export function LochkreisPanel({
   }
 
   function erzeugen() {
+    if (bezug.fehler) return setFehler(bezug.fehler);
     if (!Number.isFinite(nNum) || nNum < 2 || nNum > 100) return setFehler("Anzahl muss zwischen 2 und 100 liegen.");
-    if (!Number.isFinite(bdNum) || bdNum < 0.4) return setFehler("Bohrungsdurchmesser muss mindestens 0,4 mm sein.");
+    if (!Number.isFinite(bdNum) || bdNum < MASS_MIN_MM) return setFehler("Bohrungsdurchmesser muss mindestens 0,05 mm sein.");
     if (!Number.isFinite(tdNum) || tdNum <= 0) return setFehler("Teilkreisdurchmesser muss größer als 0 mm sein.");
 
     const basisFormen = bearbeiteId ? teil.formen.filter((f) => f.lochkreis_id !== bearbeiteId) : [...teil.formen];
     if (basisFormen.length + nNum > 200) return setFehler("Zu viele Formen im Teil (höchstens 200).");
 
     const lkId = bearbeiteId || `lk-${crypto.randomUUID().slice(0, 8)}`;
-    const rLoch = bereinigen(bdNum / 2);
+    const rLoch = bereinigenFein(bdNum / 2);
     const rKreis = tdNum / 2;
     const formen: Form[] = [...basisFormen];
     for (let k = 0; k < nNum; k++) {
@@ -111,6 +136,7 @@ export function LochkreisPanel({
     <div className="werkzeug-panel" data-testid="lochkreis-panel">
       <h3>Lochkreis erstellen</h3>
       <p className="leise">Mittelpunkt automatisch von: <strong>{bezug.name}</strong> ({bezug.x} / {bezug.y} mm)</p>
+      {bezug.fehler && <p className="alarm" role="alert" data-testid="lk-bezug-fehler">{bezug.fehler}</p>}
       <svg viewBox="0 0 120 68" style={{ width: "100%", maxHeight: 68, marginBottom: "0.35rem" }} aria-hidden="true">
         <circle cx="36" cy="34" r="24" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeDasharray="3 2" />
         <circle cx="36" cy="34" r="2" fill="currentColor" />
@@ -134,7 +160,7 @@ export function LochkreisPanel({
               const gruppe = teil.formen.filter((f) => f.lochkreis_id === id && f.typ === "kreis");
               if (gruppe.length >= 2 && gruppe[0].typ === "kreis") {
                 setAnzahl(String(gruppe.length));
-                setBohrungD(String(bereinigen(gruppe[0].r * 2)));
+                setBohrungD(String(bereinigenFein(gruppe[0].r * 2)).replace(".", ","));
                 const dMitte = Math.hypot(gruppe[0].x - bezug.x, gruppe[0].y - bezug.y) * 2;
                 if (dMitte > 0.5) setTeilkreisD(String(bereinigen(dMitte)));
                 const w0 = (Math.atan2(gruppe[0].y - bezug.y, gruppe[0].x - bezug.x) * 180) / Math.PI;
@@ -233,6 +259,15 @@ export function BohrungPanel({
   const [wandAbstandH, setWandAbstandH] = useState("10");
   const [wandSeiteV, setWandSeiteV] = useState<"unten" | "oben" | "mitte">("mitte");
   const [wandAbstandV, setWandAbstandV] = useState("5");
+  const [bohrFehler, setBohrFehler] = useState<Record<string, string>>({});
+  /** Markierung eines ungültigen Feldes (QA-001); Tippen löscht die Meldung des Feldes. */
+  const fk = (schluessel: string) => ({
+    className: bohrFehler[schluessel] ? "eingabe-ungueltig" : undefined,
+    "aria-invalid": bohrFehler[schluessel] ? (true as const) : undefined,
+    title: bohrFehler[schluessel],
+  });
+  const loescheFehler = (schluessel: string) =>
+    setBohrFehler((alt) => (alt[schluessel] ? Object.fromEntries(Object.entries(alt).filter(([k]) => k !== schluessel)) : alt));
 
   useEffect(() => {
     if (!vorgabeFlaeche) return;
@@ -247,6 +282,14 @@ export function BohrungPanel({
 
   const bezug = bezugsMitte(teil, auswahl);
   const istRund = bezug.form?.typ === "kreis";
+  // Ein Sackloch misst seine Tiefe von der Oberseite: an einer gedrehten Form ist sie nicht waagerecht (Hinweis auf „Auf Fläche“).
+  const bezugGedreht = bohrArt === "sackloch" && flaeche === "oben" && bezug.form !== undefined && istGedreht3d(bezug.form);
+  const bezugsHinweis =
+    bezug.fehler ??
+    (bezugGedreht
+      ? "Die gewählte Form ist gedreht: Eine Sacklochtiefe von der Oberseite ist dort nicht eindeutig. Für Bohrungen auf geneigten Flächen das Werkzeug „Auf Fläche“ verwenden."
+      : null);
+  const ohneKopplung = flaeche === "oben" && bezug.form !== undefined && !KOPPELBARE_TYPEN.includes(bezug.form.typ);
 
   const SCHRAUBE_WERTE = {
     m3: { d: 3.4, senk: 6.2 },
@@ -289,7 +332,7 @@ export function BohrungPanel({
   useEffect(() => {
     if (!onVorschau) return;
     const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : Number(durchmesser.replace(",", "."));
-    if (!Number.isFinite(effD) || effD < 0.4) {
+    if (!Number.isFinite(effD) || effD < MASS_MIN_MM) {
       onVorschau(null);
       return;
     }
@@ -303,7 +346,7 @@ export function BohrungPanel({
         onVorschau(null);
         return;
       }
-      const tTiefe = bohrArt === "sackloch" ? Math.max(2, Number(tiefe.replace(",", ".")) || 4) : Math.max(6, (box[2] - box[0]) * 0.4);
+      const tTiefe = bohrArt === "sackloch" ? Math.max(MASS_MIN_MM, Number(tiefe.replace(",", ".")) || 4) : Math.max(6, (box[2] - box[0]) * 0.4);
       const x = flaeche === "links" ? gx + box[0] : flaeche === "rechts" ? gx + box[2] : gx + pos;
       const y = flaeche === "vorne" ? gy + box[1] : flaeche === "hinten" ? gy + box[3] : gy + pos;
       onVorschau({ flaeche, x, y, z: gz + z, d: effD, tiefe: tTiefe });
@@ -327,16 +370,45 @@ export function BohrungPanel({
       vx = seiteX === "links" ? bx0 + ax : seiteX === "rechts" ? bx1 - ax : (bx0 + bx1) / 2;
       vy = seiteY === "unten" ? by0 + ay : seiteY === "oben" ? by1 - ay : (by0 + by1) / 2;
     }
-    const h = bohrArt === "sackloch" ? Math.max(0.4, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, teil.hoehe_mm + 2);
-    const zStart = bohrArt === "sackloch" ? Math.max(0, teil.hoehe_mm - h) : -1;
+    // Oberkante der gewählten Form (nicht die Standardhöhe des Bauteils): B8-01
+    const oben = bohrungsOberkante(teil, bezug.form, vx, vy);
+    const h = bohrArt === "sackloch" ? Math.max(MASS_MIN_MM, Number(tiefe.replace(",", ".")) || 4) : Math.max(2, oben + 2);
+    const zStart = bohrArt === "sackloch" ? Math.max(0, oben - h) : -1;
     onVorschau({ flaeche: "oben", x: gx + vx, y: gy + vy, z: gz + zStart + h / 2, d: effD, tiefe: h });
   }, [onVorschau, teil, auswahl, bohrArt, flaeche, tiefe, schraube, durchmesser, lage, seiteX, abstandX, seiteY, abstandY, randAbstandRund, winkelRund, wandPos, wandZ, wandLage, wandSeiteH, wandAbstandH, wandSeiteV, wandAbstandV, bezug.x, bezug.y, bezug.form, istRund]);
 
   useEffect(() => () => onVorschau?.(null), [onVorschau]);
 
   function setzen() {
-    const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : Number(durchmesser.replace(",", "."));
-    if (!Number.isFinite(effD) || effD < 0.4) return;
+    const f: Record<string, string> = {};
+    const gepr = (k: string, name: string, text: string, art: MassArt) => {
+      const p = pruefeMass(text, art, name);
+      if (!p.ok) {
+        f[k] = p.meldung;
+        return NaN;
+      }
+      return p.wert;
+    };
+    const effD = bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].d : gepr("d", "Der Durchmesser", durchmesser, "laenge");
+    if (bohrArt !== "schraube" && !f.d && effD < MASS_MIN_MM) f.d = "Der Durchmesser muss mindestens 0,05 mm betragen.";
+    const tiefeW = bohrArt === "sackloch" ? gepr("tiefe", "Die Tiefe", tiefe, "laenge") : 0;
+    const senkW = bohrArt === "senkung" ? gepr("senkD", "Der Senkungsdurchmesser", senkD, "laenge") : 0;
+    if (bohrArt === "senkung" && !f.senkD && !f.d && senkW <= effD) f.senkD = "Der Senkungsdurchmesser muss größer als der Bohrungsdurchmesser sein.";
+    let axW = 0;
+    let ayW = 0;
+    let abRund = 0;
+    let wRund = 0;
+    if (flaeche === "oben" && lage === "rand" && !istRund) {
+      if (seiteX !== "mitte") axW = gepr("ax", "Der Abstand X", abstandX, "nichtnegativ");
+      if (seiteY !== "mitte") ayW = gepr("ay", "Der Abstand Y", abstandY, "nichtnegativ");
+    }
+    if (flaeche === "oben" && istRund && lage === "polar") {
+      abRund = gepr("abRund", "Der Randabstand", randAbstandRund, "nichtnegativ");
+      wRund = gepr("wRund", "Der Winkel", winkelRund, "frei");
+    }
+    if (flaeche === "oben" && bezugsHinweis) f.bezug = bezugsHinweis;
+    setBohrFehler(f);
+    if (Object.keys(f).length > 0) return; // keine Geometrieänderung bei ungültiger Eingabe
     if (flaeche !== "oben") {
       const { pos, z, fehler } = seitenPosition(seitenBox);
       if (fehler) return;
@@ -346,64 +418,41 @@ export function BohrungPanel({
         pos_mm: pos,
         z_mm: z,
         d_mm: effD,
-        tiefe_mm: bohrArt === "sackloch" ? Number(tiefe.replace(",", ".")) || 4 : 0,
+        tiefe_mm: bohrArt === "sackloch" ? tiefeW : 0,
+        ...(bohrArt === "sackloch" ? { sackloch: true } : {}),
       };
       onAnwenden({ ...teil, seitenloecher: [...(teil.seitenloecher ?? []), sl] }, auswahl ?? 0);
       return;
     }
 
-    const r = bereinigen(effD / 2);
-    const formen: Form[] = teil.formen.map((f) => ({ ...f, fid: f.fid || crypto.randomUUID() }));
-    const bedingungen: Bedingung[] = [...(teil.bedingungen || [])];
-    const bezugForm = formen.find((f) => !f.loch && (f.typ === "rechteck" || f.typ === "kreis"));
-    const lochId = crypto.randomUUID();
-    let x = bezug.x;
-    let y = bezug.y;
-
-    if (istRund && lage === "polar" && bezug.form?.typ === "kreis") {
-      const ab = Number(randAbstandRund.replace(",", ".")) || 0;
-      const w = ((Number(winkelRund.replace(",", ".")) || 0) * Math.PI) / 180;
-      const rad = Math.max(0, bezug.form.r - ab);
-      x = bereinigen(bezug.x + rad * Math.cos(w));
-      y = bereinigen(bezug.y + rad * Math.sin(w));
+    const ergebnis = bohrungAnlegen(teil, bezug, {
+      art: bohrArt,
+      durchmesser: effD,
+      tiefe: tiefeW,
+      senkD: bohrArt === "schraube" ? SCHRAUBE_WERTE[schraube].senk : senkW,
+      lage,
+      istRund,
+      seiteX,
+      abstandX: axW,
+      seiteY,
+      abstandY: ayW,
+      randAbstand: abRund,
+      winkel: wRund,
+    });
+    if ("fehler" in ergebnis) {
+      setBohrFehler({ tiefe: ergebnis.fehler });
+      return;
     }
-
-    const extra: Partial<Extract<Form, { typ: "kreis" }>> = {};
-    if (bohrArt === "sackloch") {
-      const t = Math.max(0.4, Number(tiefe.replace(",", ".")) || 4);
-      extra.z_mm = Math.max(0, bereinigen(teil.hoehe_mm - t));
-      extra.h_mm = bereinigen(t + 1);
-    } else if (bohrArt === "senkung") {
-      extra.senk_art = "senkung";
-      extra.senk_d_mm = Math.max(effD + 0.6, Number(senkD.replace(",", ".")) || effD + 3);
-      extra.senk_seite = "oben";
-    } else if (bohrArt === "schraube") {
-      extra.senk_art = "senkung";
-      extra.senk_d_mm = SCHRAUBE_WERTE[schraube].senk;
-      extra.senk_seite = "oben";
-    }
-
-    formen.push({ typ: "kreis", fid: lochId, x, y, r, loch: true, ...extra });
-    if (bezugForm?.fid && lage === "mittig") {
-      bedingungen.push({ art: "mittig", quelle: bezugForm.fid, ziel: lochId });
-    } else if (bezugForm?.fid && lage === "rand" && !istRund) {
-      bedingungen.push({
-        art: "randabstand",
-        quelle: bezugForm.fid,
-        ziel: lochId,
-        seite_x: seiteX,
-        abstand_x: Number(abstandX.replace(",", ".")) || 0,
-        seite_y: seiteY,
-        abstand_y: Number(abstandY.replace(",", ".")) || 0,
-      });
-    }
-    onAnwenden({ ...teil, formen, bedingungen }, formen.length - 1);
+    onAnwenden(ergebnis.teil, ergebnis.index);
   }
 
   return (
     <div className="werkzeug-panel" data-testid="bohrung-panel">
       <h3>Bohrung setzen</h3>
-      <p className="leise">Bezug: <strong>{bezug.name}</strong></p>
+      <p className="leise" data-testid="bohrung-bezug">Bezug: <strong>{bezug.name}</strong></p>
+      {flaeche === "oben" && ohneKopplung && !bezug.fehler && (
+        <p className="leise" data-testid="bohrung-ohne-kopplung">Diese Form unterstützt keine Kopplung: Das Loch wird mittig gesetzt, folgt der Form aber nicht bei einer späteren Verschiebung.</p>
+      )}
       <div className="formular-kompakt">
         <label>
           Bohrungsart
@@ -436,19 +485,19 @@ export function BohrungPanel({
         ) : (
           <label>
             Durchmesser Ø (mm)
-            <input data-testid="bohrung-d" inputMode="decimal" value={durchmesser} onChange={(e) => setDurchmesser(e.target.value)} />
+            <input data-testid="bohrung-d" inputMode="decimal" value={durchmesser} {...fk("d")} onChange={(e) => { setDurchmesser(e.target.value); loescheFehler("d"); }} />
           </label>
         )}
         {bohrArt === "sackloch" && (
           <label>
             Tiefe (mm)
-            <input data-testid="bohrung-tiefe" inputMode="decimal" value={tiefe} onChange={(e) => setTiefe(e.target.value)} />
+            <input data-testid="bohrung-tiefe" inputMode="decimal" value={tiefe} {...fk("tiefe")} onChange={(e) => { setTiefe(e.target.value); loescheFehler("tiefe"); }} />
           </label>
         )}
         {bohrArt === "senkung" && flaeche === "oben" && (
           <label>
             Senkungs-Ø (mm)
-            <input data-testid="bohrung-senk-d" inputMode="decimal" value={senkD} onChange={(e) => setSenkD(e.target.value)} />
+            <input data-testid="bohrung-senk-d" inputMode="decimal" value={senkD} {...fk("senkD")} onChange={(e) => { setSenkD(e.target.value); loescheFehler("senkD"); }} />
           </label>
         )}
         {flaeche !== "oben" ? (
@@ -537,7 +586,7 @@ export function BohrungPanel({
                 {seiteX !== "mitte" && (
                   <label>
                     Abstand X (mm)
-                    <input inputMode="decimal" value={abstandX} onChange={(e) => setAbstandX(e.target.value)} />
+                    <input inputMode="decimal" value={abstandX} {...fk("ax")} onChange={(e) => { setAbstandX(e.target.value); loescheFehler("ax"); }} />
                   </label>
                 )}
                 <label>
@@ -551,7 +600,7 @@ export function BohrungPanel({
                 {seiteY !== "mitte" && (
                   <label>
                     Abstand Y (mm)
-                    <input inputMode="decimal" value={abstandY} onChange={(e) => setAbstandY(e.target.value)} />
+                    <input inputMode="decimal" value={abstandY} {...fk("ay")} onChange={(e) => { setAbstandY(e.target.value); loescheFehler("ay"); }} />
                   </label>
                 )}
               </>
@@ -560,11 +609,11 @@ export function BohrungPanel({
               <>
                 <label>
                   Abstand vom Außenrand (mm)
-                  <input inputMode="decimal" value={randAbstandRund} onChange={(e) => setRandAbstandRund(e.target.value)} />
+                  <input inputMode="decimal" value={randAbstandRund} {...fk("abRund")} onChange={(e) => { setRandAbstandRund(e.target.value); loescheFehler("abRund"); }} />
                 </label>
                 <label>
                   Winkel (°)
-                  <input inputMode="decimal" value={winkelRund} onChange={(e) => setWinkelRund(e.target.value)} />
+                  <input inputMode="decimal" value={winkelRund} {...fk("wRund")} onChange={(e) => { setWinkelRund(e.target.value); loescheFehler("wRund"); }} />
                 </label>
               </>
             )}
@@ -572,7 +621,7 @@ export function BohrungPanel({
         )}
       </div>
       <div className="knopfzeile">
-        <button type="button" className="primaer" data-testid="bohrung-setzen" disabled={Boolean(seitenErgebnis?.fehler)} onClick={setzen}>
+        <button type="button" className="primaer" data-testid="bohrung-setzen" disabled={Boolean(seitenErgebnis?.fehler) || (flaeche === "oben" && Boolean(bezugsHinweis))} onClick={setzen}>
           Bohrung setzen
         </button>
         {onAbbrechen && (
@@ -581,6 +630,16 @@ export function BohrungPanel({
           </button>
         )}
       </div>
+      {flaeche === "oben" && bezugsHinweis && (
+        <p className="alarm" role="alert" data-testid="bohrung-bezug-fehler">{bezugsHinweis}</p>
+      )}
+      {Object.keys(bohrFehler).length > 0 && (
+        <ul className="feld-fehler" role="alert" data-testid="bohrung-fehler">
+          {Object.values(bohrFehler).map((m) => (
+            <li key={m}>{m}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

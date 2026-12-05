@@ -30,7 +30,7 @@ class EigenteilPruefung(unittest.TestCase):
     def test_fehler(self):
         self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", formen=[])))
         self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", formen=[_rechteck(loch=True)])))
-        self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=0.1, formen=[_rechteck()])))
+        self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=0.01, formen=[_rechteck()])))
         self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=5, boden_mm=5, formen=[_rechteck()])))
         self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", formen=[_rechteck(b=300)])))
         schleife = {"typ": "polygon", "punkte": [[0, 0], [10, 10], [10, 0], [0, 10]]}
@@ -202,7 +202,7 @@ class Stufen(unittest.TestCase):
     def test_ungueltige_hoehen(self):
         self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=5, formen=[dict(_rechteck(), z_mm=-1)])))
         self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=5, formen=[dict(_rechteck(), z_mm=5)])))  # ab Teilhöhe: Höhe 0
-        self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=5, formen=[dict(_rechteck(), h_mm=0.1)])))
+        self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=5, formen=[dict(_rechteck(), h_mm=0.01)])))
         self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=5, formen=[dict(_rechteck(), z_mm=250, h_mm=20)])))
         self.assertTrue(eigenteil_pruefen(Eigenteil(id="E", hoehe_mm=5, formen=[dict(_rechteck(), z_mm="x")])))
 

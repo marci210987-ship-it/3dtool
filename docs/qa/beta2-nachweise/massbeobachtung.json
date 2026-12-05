@@ -1,0 +1,25 @@
+{
+  "kegel": [
+    {
+      "eingabe": "0",
+      "ungueltig": null,
+      "gespeichert": 0
+    },
+    {
+      "eingabe": "0,05",
+      "ungueltig": null,
+      "gespeichert": 0.05
+    },
+    {
+      "eingabe": "0,051",
+      "ungueltig": null,
+      "gespeichert": 0.052
+    },
+    {
+      "eingabe": "0,049",
+      "ungueltig": null,
+      "gespeichert": 0.05
+    }
+  ],
+  "domWand": 0.8
+}

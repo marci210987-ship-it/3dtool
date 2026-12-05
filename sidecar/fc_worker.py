@@ -106,7 +106,81 @@ def _solid_info(shape) -> dict:
     }
 
 
-def _mesh_info(Mesh, pfad: Path) -> dict:
+# Tesselierung: Standardabweichung (mm) der Netze für STL und 3MF. Kleine gekrümmte Flächen bekommen eine
+# größenabhängig feinere Toleranz, sonst bestünde ein Ø-0,05-mm-Zylinder nur aus wenigen, gröberen Facetten als er selbst.
+TESS_STANDARD_MM = 0.08
+# Abweichung höchstens ein Viertel der kleinsten Abmessung einer gekrümmten Fläche. Gemessen mit OpenCascade: Ab etwa einem
+# Fünftel des Radius ist die Auflösung gesättigt (Kugel 8000 Dreiecke); eine feinere Toleranz kostet nur Zeit (Ø 0,05 mm
+# mit Toleranz 0,002 mm: 358 000 Dreiecke, 38 s, ohne bessere Genauigkeit). Bei Ø 0,05 mm ergibt 0,0125 mm 17 500 Dreiecke
+# und 0,08 % Volumenfehler statt 800 Dreiecke und 1,7 % bei der Standardtoleranz.
+TESS_ANTEIL_KLEINSTE_FLAECHE = 0.25
+TESS_MINIMUM_MM = 0.005               # nie feiner: Geometriegrenze 0,05 mm, darunter nur Rechenzeit ohne Gewinn
+# Selbstschnitt-Prüfung von FreeCAD rechnet mit absoluten Toleranzen: sehr kleine Netze werden dafür vergrößert
+MESH_PRUEF_MINDESTGROESSE_MM = 20.0
+
+
+def _tess_toleranz(shape, standard: float = TESS_STANDARD_MM) -> float:
+    """Größenabhängige Tesselierungstoleranz: `standard`, solange alle gekrümmten Flächen groß genug sind."""
+    kleinste = None
+    try:
+        flaechen = shape.Faces
+    except Exception:
+        return standard
+    for flaeche in flaechen:
+        try:
+            if flaeche.Surface.TypeId == "Part::GeomPlane":
+                continue
+            bb = flaeche.BoundBox
+            masse = [m for m in (bb.XLength, bb.YLength, bb.ZLength) if m > 1e-9]
+            if not masse:
+                continue
+            klein = min(masse)
+            kleinste = klein if kleinste is None else min(kleinste, klein)
+        except Exception:
+            continue
+    if kleinste is None:
+        return standard
+    return max(TESS_MINIMUM_MM, min(standard, TESS_ANTEIL_KLEINSTE_FLAECHE * kleinste))
+
+
+MESH_PRUEF_MAX_FAKTOR = 1000.0
+
+
+def _kleinste_kante(shape):
+    """Kürzeste Kante des Körpers (mm) oder None."""
+    try:
+        laengen = [float(e.Length) for e in shape.Edges if float(e.Length) > 1e-9]
+    except Exception:
+        return None
+    return min(laengen) if laengen else None
+
+
+def _selbstschnitt(mesh, shape=None) -> bool:
+    """Selbstüberschneidung des Netzes.
+
+    FreeCADs Prüfung rechnet mit absoluten Toleranzen und meldet bei sehr kleinen Netzen sowie bei kleinen Details auf großen
+    Körpern (Sackloch Ø 0,057 mm in einer Platte von 60 mm) fälschlich Überschneidungen. Das Netz wird deshalb für die Prüfung
+    vergrößert: auf mindestens 20 mm Gesamtgröße und so, dass die kürzeste Kante des Körpers mindestens 1 mm lang ist. Vergrößern
+    ändert nichts an tatsächlichen Überschneidungen. Normale Teile (Kanten ≥ 1 mm, Größe ≥ 20 mm) werden unverändert geprüft."""
+    groesse = max(mesh.BoundBox.XLength, mesh.BoundBox.YLength, mesh.BoundBox.ZLength)
+    faktor = 1.0
+    if 0 < groesse < MESH_PRUEF_MINDESTGROESSE_MM:
+        faktor = MESH_PRUEF_MINDESTGROESSE_MM / groesse
+    kante = _kleinste_kante(shape) if shape is not None else None
+    if kante is not None and kante < 1.0:
+        faktor = max(faktor, min(MESH_PRUEF_MAX_FAKTOR, 1.0 / kante))
+    if faktor > 1.0 + 1e-9:
+        import FreeCAD as App
+
+        matrix = App.Matrix()
+        matrix.scale(faktor, faktor, faktor)
+        gross = mesh.copy()
+        gross.transform(matrix)
+        return bool(gross.hasSelfIntersections())
+    return bool(mesh.hasSelfIntersections())
+
+
+def _mesh_info(Mesh, pfad: Path, shape=None) -> dict:
     mesh = Mesh.Mesh(str(pfad))
     bb = mesh.BoundBox
     info = {
@@ -120,7 +194,7 @@ def _mesh_info(Mesh, pfad: Path) -> dict:
     if hasattr(mesh, "hasNonManifolds"):
         info["nicht_mannigfaltig"] = bool(mesh.hasNonManifolds())
     if hasattr(mesh, "hasSelfIntersections"):
-        info["selbstschnitt"] = bool(mesh.hasSelfIntersections())
+        info["selbstschnitt"] = _selbstschnitt(mesh, shape)
     ok = info.get("is_solid", False) and not info.get("nicht_mannigfaltig", False)
     if info.get("selbstschnitt"):
         ok = False
@@ -411,7 +485,7 @@ def _seitenloch_werkzeug(s: dict, bb):
         a0, a1 = bb.XMin, bb.XMax
     if op == "aufbauen":
         ueber = 0.2
-        eff_tiefe = max(0.4, tiefe)
+        eff_tiefe = tiefe
         if seite in ("vorne", "links"):
             von, bis = a0 - eff_tiefe, a0 + ueber
         else:
@@ -524,11 +598,403 @@ def _form_kanten(shape, formen: list, hoehe: float, boden: float):
     return shape
 
 
-def _form_schneiden(shape, werkzeug, ist_text: bool):
-    ergebnis = shape.cut(werkzeug)
-    if ist_text and shape.Volume - ergebnis.Volume <= 1e-5:
-        raise ValueError("Text-Gravur berührt die Bauteiloberfläche nicht (Position oder Z-Höhe prüfen).")
-    return ergebnis
+class FormFehler(ValueError):
+    """Fehler einer einzelnen Form; `nr` ist die 1-basierte Position in der Formenliste des Bauteils."""
+
+    def __init__(self, text: str, nr=None):
+        super().__init__(text)
+        self.nr = nr
+
+
+_TYP_BEZEICHNUNG = {
+    "rechteck": "Rechteck", "kreis": "Kreis", "kugel": "Kugel", "kegel": "Kegel",
+    "ellipse": "Ellipse", "polygon": "Vieleck", "text": "Text",
+}
+
+
+def _form_marke(form: dict) -> str:
+    """„Form 3 (Rechteck)“: gleiche Nummerierung wie die Prüfung in eigenteil.py und die Formliste der Oberfläche."""
+    nr = form.get("_nr")
+    art = _TYP_BEZEICHNUNG.get(form.get("typ"), str(form.get("typ") or "Form"))
+    name = str(form.get("name") or "").strip()
+    teile = ["Form %s" % nr if nr else "Form"]
+    teile.append("(%s)" % (("%s, %s" % (name, art)) if name else art))
+    return " ".join(teile)
+
+
+# Geometrische Toleranz für die Kontaktprüfung (mm). OpenCascade rechnet mit 1e-7 mm; 1e-5 mm (10 nm) liegt
+# deutlich darüber und deutlich unter jeder gültigen Konstruktion. Alles darunter ist Berührung, kein Abtrag.
+KONTAKT_TOL_MM = 1e-5
+
+
+def _abtrag_toleranz(volumen: float) -> float:
+    """Nur Rückfall, falls die Durchdringung nicht berechnet werden kann: Rauschgrenze des Volumenunterschieds."""
+    return max(1e-4, 1e-8 * abs(volumen))
+
+
+def _durchdringung(koerper, werkzeug):
+    """Volumen (mm³) der echten Durchdringung von Körper und Werkzeug.
+
+    Gemessen wird das Volumen des Schnittkörpers selbst und nicht die Differenz zweier großer Volumina:
+    Die Differenz geht bei kleinen Ausschnitten in großen Körpern im Rauschen unter (QA-FINAL-004), das Volumen
+    des Schnittkörpers behält seine volle relative Genauigkeit. Reine Berührung (Fläche, Kante, Punkt) ergibt
+    einen leeren oder flachen Schnittkörper ohne Dicke und zählt als 0. Liefert None, wenn die Berechnung fehlschlägt.
+    """
+    try:
+        gemeinsam = koerper.common(werkzeug)
+    except Exception:
+        return None
+    if gemeinsam.isNull() or len(gemeinsam.Solids) == 0:
+        return 0.0
+    volumen = float(sum(s.Volume for s in gemeinsam.Solids))
+    bb = gemeinsam.BoundBox
+    if volumen <= 1e-12 or min(bb.XLength, bb.YLength, bb.ZLength) <= KONTAKT_TOL_MM:
+        return 0.0
+    return volumen
+
+
+def _hat_abtrag(vorher, nachher, werkzeug) -> bool:
+    """Hat das Werkzeug Material aus `vorher` entfernt (`nachher` ist das Ergebnis des Abziehens)?"""
+    durchdringung = _durchdringung(vorher, werkzeug)
+    if durchdringung is not None:
+        return durchdringung > 0.0
+    return float(vorher.Volume) - float(nachher.Volume) > _abtrag_toleranz(float(vorher.Volume))
+
+
+def _hat_zuwachs(vorher, werkzeug) -> bool:
+    """Liegt ein Teil des Werkzeugs außerhalb von `vorher` (das Hinzufügen verändert den Körper)?"""
+    try:
+        aussen = werkzeug.cut(vorher)
+    except Exception:
+        return True
+    if aussen.isNull() or len(aussen.Solids) == 0:
+        return False
+    bb = aussen.BoundBox
+    return float(sum(s.Volume for s in aussen.Solids)) > 1e-12 and min(bb.XLength, bb.YLength, bb.ZLength) > KONTAKT_TOL_MM
+
+
+DURCHBRUCH_MELDUNG = "Das Sackloch würde das Bauteil durchbrechen. Verringere die Bohrtiefe oder wähle eine Durchgangsbohrung."
+
+
+def _sack_probe(form: dict, z0: float, h0: float):
+    """Achse eines Sacklochs als Linie vom Lochboden (z0) zur Öffnung (z0 + h0); wird wie das Werkzeug gedreht."""
+    import FreeCAD as App
+    import Part
+
+    from sidecar.eigenteil import form_bbox
+
+    x0, y0, x1, y1 = form_bbox(form)
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    return Part.makeLine(App.Vector(cx, cy, z0), App.Vector(cx, cy, z0 + h0))
+
+
+def _boden_dicke(koerper, achse) -> float:
+    """Dicke (mm) des Materials unterhalb des Lochbodens: vom Lochboden (Anfang der Achse) weg von der Öffnung.
+
+    Gemessen wird am tatsächlichen Körper (vor dem Schnitt), nicht an Gesamthöhe oder Hüllquader: Vorhandene Ausschnitte,
+    Aufbauten, unterschiedliche lokale Wandstärken und geneigte oder gedrehte Lage gehen so ein."""
+    import FreeCAD as App
+    import Part
+
+    boden = App.Vector(*achse[0])
+    oeffnung = App.Vector(*achse[1])
+    richtung = boden - oeffnung
+    if richtung.Length < 1e-9:
+        return 0.0
+    richtung.normalize()
+    bb = koerper.BoundBox
+    laenge = 2.0 * (bb.DiagonalLength + 1.0)
+    try:
+        gemeinsam = koerper.common(Part.makeLine(boden, boden + richtung * laenge))
+    except Exception:
+        return 1e9  # nicht berechenbar: nicht blockieren, die übrigen Prüfungen greifen
+    segmente = []
+    for kante in gemeinsam.Edges:
+        a = (kante.Vertexes[0].Point - boden).dot(richtung)
+        b = (kante.Vertexes[-1].Point - boden).dot(richtung)
+        segmente.append((min(a, b), max(a, b)))
+    ende = 0.0
+    for von, bis in sorted(segmente):
+        if von <= ende + KONTAKT_TOL_MM:
+            ende = max(ende, bis)
+    return ende
+
+
+UNVOLLSTAENDIG_MELDUNG = (
+    "Das Sackloch ist unvollständig: Lochtiefe und Z-Position müssen angegeben sein. "
+    "Ergänze beide Werte oder wähle eine Durchgangsbohrung."
+)
+def _sack_unvollstaendig(form: dict) -> bool:
+    """Ein markiertes Sackloch braucht Lochtiefe (> 0) und Z-Position als Zahlen."""
+    for schluessel in ("h_mm", "z_mm"):
+        wert = form.get(schluessel)
+        if wert in (None, ""):
+            return True
+        try:
+            zahl = float(wert)
+        except (TypeError, ValueError):
+            return True
+        if zahl != zahl or (schluessel == "h_mm" and zahl <= 0):
+            return True
+    return False
+
+
+# --- Sackloch-Prüfung am fertigen Körper (beta.7) ---------------------------------------------------------------
+# Verfahren (reihenfolgeunabhängig, nur der Endkörper F und das Lochwerkzeug T mit Achse zählen):
+#   A  Boden: Das Plättchen von SACK_SONDE_MM unter der Bodenfläche von T muss in F vollständig Material sein.
+#   B  Wandring am Boden: Der Ring von SACK_WAND_MM um T in den ersten SACK_SONDE_MM über dem Boden muss Material sein.
+#   C  Wand darüber: Der Ring von SACK_WAND_MM um T bis zum Werkzeugende wird mit F geschnitten; das Leere (U) darf keine
+#      „Decke“ haben, also keine Randfläche an F, deren Außennormale von U zur Öffnung zeigt (Material über Leerraum:
+#      Hinterschnitt, Tasche, Querbohrung). Senkungen, Planschnitte, schräge oder gekrümmte Eintrittsflächen haben keine
+#      Decke und gelten daher als Bearbeitung der Eintrittsseite.
+# Fehlvolumina unter SACK_REL der Prüffläche (Tangenten, Rechenrauschen) zählen als Berührung. Ist ein Schritt nicht
+# berechenbar, gilt das Sackloch als „nicht prüfbar“ und wird nicht freigegeben.
+# Anforderungsänderung 0.9.4-beta.8: Die Endkörperprüfung ist ABGESCHALTEN. Der Anwender entscheidet selbst, ob sich Bohrungen
+# und Ausschnitte überschneiden; nachträgliche Durchbrüche sind zulässige Bearbeitungen und verhindern den Export nicht. Der
+# Prüfcode bleibt für eine optionale spätere Verwendung erhalten und wird mit `SACK_ENDPRUEFUNG_AKTIV = True` oder der
+# Umgebungsvariable CADSTUDIO_SACK_ENDPRUEFUNG=1 wieder eingeschaltet. Unverändert aktiv bleiben die Vollständigkeitsprüfung
+# (Lochtiefe und Z-Position, `_sack_unvollstaendig`), alle Maßregeln und die allgemeine Exportvalidierung.
+SACK_ENDPRUEFUNG_AKTIV = os.environ.get("CADSTUDIO_SACK_ENDPRUEFUNG") == "1"
+SACK_WAND_MM = KONTAKT_TOL_MM
+SACK_SONDE_MM = 2.0 * KONTAKT_TOL_MM
+SACK_REL = 2e-3
+SACK_DECKE_COS = 1e-4
+# Importierte STL-Netze haben nur Netzgenauigkeit (float32-Koordinaten, Sewing, Sehnenfehler): Wandstärke und Sonde werden
+# dort auf SACK_NETZ_MM gesetzt, Randflächen unter 4·SACK_NETZ_MM² gelten als Netzrauschen.
+SACK_NETZ_MM = 2e-3
+SACK_NICHT_PRUEFBAR = (
+    "Das Sackloch konnte geometrisch nicht zuverlässig geprüft werden (%s). Der Export wird nicht freigegeben; "
+    "vereinfache die Geometrie oder wähle eine Durchgangsbohrung."
+)
+_SACK_REGISTER: list = []
+
+
+class _SackNichtPruefbar(Exception):
+    pass
+
+
+def _sack_kappe(werkzeug, aus):
+    """Bodenfläche des Lochwerkzeugs: ebene Fläche mit Außennormale gegen die Öffnungsrichtung, am weitesten vom Eintritt."""
+    beste, pos = None, None
+    for f in werkzeug.Faces:
+        try:
+            u0 = (f.ParameterRange[0] + f.ParameterRange[1]) / 2.0
+            v0 = (f.ParameterRange[2] + f.ParameterRange[3]) / 2.0
+            n = f.normalAt(u0, v0)
+        except Exception:
+            continue
+        if f.Surface.__class__.__name__ != "Plane" or n.dot(aus) > -0.9999:
+            continue
+        p = f.CenterOfMass.dot(aus)
+        if pos is None or p < pos:
+            beste, pos = f, p
+    return beste
+
+
+def _sack_flaechenpunkt(f):
+    """Innerer Punkt einer Fläche mit Parametern (q, u, v) oder None.
+
+    Kandidaten in aufsteigenden Kosten: Schwerpunkt, Mitte zwischen den Mittelpunkten zweier Randkanten (schmale Streifen),
+    grobe Tesselierung, kleines Parameterraster, zuletzt ein Randpunkt der längsten Kante. Jeder Kandidat wird auf die
+    Fläche gelegt und mit isPartOfDomain bestätigt. Keine feine Tesselierung: sie kostete bei dünnen, gekrümmten
+    Splitterflächen über 70 s."""
+    def versuch(punkt):
+        u, v = f.Surface.parameter(punkt)
+        if f.isPartOfDomain(u, v):
+            return f.Surface.value(u, v), u, v
+        return None
+
+    treffer = versuch(f.CenterOfMass)
+    if treffer:
+        return treffer
+    kanten = sorted(f.Edges, key=lambda e: -e.Length)[:6]
+    mitten = [e.valueAt((e.FirstParameter + e.LastParameter) / 2.0) for e in kanten]
+    for i in range(len(mitten)):
+        for j in range(i + 1, len(mitten)):
+            treffer = versuch((mitten[i] + mitten[j]) * 0.5)
+            if treffer:
+                return treffer
+    try:
+        punkte, dreiecke = f.tessellate(max(1e-3, 0.2 * f.BoundBox.DiagonalLength))
+    except Exception:
+        punkte, dreiecke = [], []
+    for t in sorted(dreiecke, key=lambda t: -(punkte[t[1]] - punkte[t[0]]).cross(punkte[t[2]] - punkte[t[0]]).Length)[:4]:
+        treffer = versuch((punkte[t[0]] + punkte[t[1]] + punkte[t[2]]) * (1.0 / 3.0))
+        if treffer:
+            return treffer
+    u0, u1, v0, v1 = f.ParameterRange
+    for i in range(1, 9):
+        for j in range(1, 9):
+            u, v = u0 + (u1 - u0) * i / 9.0, v0 + (v1 - v0) * j / 9.0
+            if f.isPartOfDomain(u, v):
+                return f.Surface.value(u, v), u, v
+    if mitten:
+        u, v = f.Surface.parameter(mitten[0])
+        return f.Surface.value(u, v), u, v
+    return None
+
+
+def _sack_fehlvolumen(pruefkoerper, koerper, fuzzy=None) -> float:
+    try:
+        fehl = pruefkoerper.cut(koerper) if fuzzy is None else pruefkoerper.cut(koerper, fuzzy)
+    except Exception as exc:
+        raise _SackNichtPruefbar("Boolesche Operation: %s" % exc)
+    return float(sum(s.Volume for s in fehl.Solids)) if not fehl.isNull() else 0.0
+
+
+def _sack_pruefen(koerper, werkzeug, achse, netz=False):
+    """Prüft ein Sackloch am fertigen Körper. Liefert None (intakt) oder den Grund „durchbruch“.
+    Wirft _SackNichtPruefbar, wenn die Geometrie nicht zuverlässig klassifiziert werden kann."""
+    import FreeCAD as App
+    import Part
+
+    aus = App.Vector(*achse[1]) - App.Vector(*achse[0])
+    if aus.Length < 1e-9:
+        raise _SackNichtPruefbar("Bohrachse ohne Richtung")
+    aus.normalize()
+    kappe = _sack_kappe(werkzeug, aus)
+    if kappe is None:
+        raise _SackNichtPruefbar("keine ebene Bodenfläche am Lochwerkzeug")
+    eps, delta = (SACK_NETZ_MM, SACK_NETZ_MM) if netz else (SACK_SONDE_MM, SACK_WAND_MM)
+    flaeche_min = 4.0 * SACK_NETZ_MM ** 2 if netz else 1e-14
+    try:
+        laenge = max((v.Point - kappe.CenterOfMass).dot(aus) for v in werkzeug.Vertexes)
+        # Die Sonden liegen 0,25·eps vom Lochboden entfernt: keine zur Bodenfläche koplanaren Flächen (bei Netzkörpern
+        # sonst 8 bis 60 s je Prüfung statt unter 1 s).
+        versatz = 0.25 * eps
+        boden = kappe.translated(aus * (-versatz)).extrude(aus * (-(eps - versatz)))
+        ring = kappe.makeOffset2D(delta).cut(kappe)
+        scheibe = ring.translated(aus * versatz).extrude(aus * (eps - versatz))
+        huelle = ring.extrude(aus * max(laenge, eps))
+    except Exception as exc:
+        raise _SackNichtPruefbar("Prüfkörper: %s" % exc)
+    # Netzkörper tragen Flächentoleranzen bis 0,1 mm (Sewing): ein Unschärfewert von 0,05·delta senkt die Schnittzeit des
+    # dünnen Rings von rund 10 s auf unter 0,5 s bei gleichem Ergebnis.
+    fuzzy = 0.05 * delta if netz else None
+    # A Boden
+    if _sack_fehlvolumen(boden, koerper, fuzzy) > SACK_REL * float(boden.Volume):
+        return "durchbruch"
+    # B Wandring am Boden
+    if _sack_fehlvolumen(scheibe, koerper, fuzzy) > SACK_REL * float(scheibe.Volume):
+        return "durchbruch"
+    # C Wand darüber: Leerraum im Ring darf keine Decke haben
+    try:
+        leer = huelle.cut(koerper) if fuzzy is None else huelle.cut(koerper, fuzzy)
+        rand = Part.Compound(list(koerper.Faces))
+    except Exception as exc:
+        raise _SackNichtPruefbar("Boolesche Operation: %s" % exc)
+    for stueck in (leer.Solids if not leer.isNull() else []):
+        for f in stueck.Faces:
+            if f.Area <= flaeche_min:
+                continue
+            try:
+                probe = _sack_flaechenpunkt(f)
+                if probe is None:
+                    raise _SackNichtPruefbar("Randfläche ohne inneren Punkt")
+                q, u, v = probe
+                if rand.distToShape(Part.Vertex(q))[0] > 0.3 * delta:
+                    continue  # Rand des Prüfrings, keine Fläche des Körpers
+                n = f.normalAt(u, v)
+                # Die Orientierung von Randflächen ist bei importierten Netzen nicht verlässlich: Die Seite des Materials wird
+                # mit einer Punktprobe bestimmt (n_U zeigt vom Leerraum ins Material).
+                schritt = 0.2 * delta
+                if koerper.isInside(q + n * schritt, 1e-9, False):
+                    n_u = n
+                elif koerper.isInside(q - n * schritt, 1e-9, False):
+                    n_u = n * (-1.0)
+                else:
+                    continue  # Material auf keiner Seite eindeutig: Rechenrauschen ohne Dicke
+            except _SackNichtPruefbar:
+                raise
+            except Exception as exc:
+                raise _SackNichtPruefbar("Flächenklassifikation: %s" % exc)
+            if n_u.dot(aus) > SACK_DECKE_COS:
+                return "durchbruch"
+    return None
+
+
+def _sack_registrieren(marke: str, nr, werkzeug, achse=None) -> None:
+    """Merkt ein Sackloch für die Endprüfung. Ohne Achse (nur Kompatibilität) gilt +Z als Öffnungsrichtung."""
+    if achse is None:
+        bb = werkzeug.BoundBox
+        achse = [[(bb.XMin + bb.XMax) / 2.0, (bb.YMin + bb.YMax) / 2.0, bb.ZMin], [(bb.XMin + bb.XMax) / 2.0, (bb.YMin + bb.YMax) / 2.0, bb.ZMax]]
+    _SACK_REGISTER.append({"marke": marke, "nr": nr, "werkzeug": werkzeug, "achse": achse})
+
+
+def _sack_endpruefung(koerper, netz=False) -> None:
+    """Endprüfung aller registrierten Sacklöcher; ohne Wirkung, solange SACK_ENDPRUEFUNG_AKTIV nicht gesetzt ist."""
+    if SACK_ENDPRUEFUNG_AKTIV:
+        _sack_alle_pruefen(koerper, netz)
+
+
+def _sack_alle_pruefen(koerper, netz=False) -> None:
+    """Prüft alle registrierten Sacklöcher am fertigen Körper (unabhängig von der Reihenfolge der Operationen)."""
+    for eintrag in list(_SACK_REGISTER):
+        try:
+            grund = _sack_pruefen(koerper, eintrag["werkzeug"], eintrag["achse"], netz)
+        except _SackNichtPruefbar as exc:
+            raise FormFehler("%s: %s" % (eintrag["marke"], SACK_NICHT_PRUEFBAR % exc), eintrag["nr"])
+        if grund:
+            raise FormFehler("%s: %s" % (eintrag["marke"], DURCHBRUCH_MELDUNG), eintrag["nr"])
+
+
+def _sack_oeffnungen(davor, werkzeug, achse) -> bool:
+    """Kompatibilität: Wäre das Sackloch im Körper `davor` nach dem Ausschneiden durchbrochen?"""
+    try:
+        return _sack_pruefen(davor.cut(werkzeug), werkzeug, achse) is not None
+    except _SackNichtPruefbar:
+        return True
+
+
+def _sack_schritt(vorher, nachher) -> None:
+    """Kompatibilität: Prüft die registrierten Sacklöcher am Körper `nachher` (unabhängig vom Schalter)."""
+    _sack_alle_pruefen(nachher)
+
+
+def _formen_abziehen(shape, liste: list):
+    """Zieht die Werkzeuge ab. Jede Form (mehrere Werkzeuge derselben Form zählen zusammen) muss
+    tatsächlich Material entfernen, sonst Fehler statt stillschweigendem Überspringen."""
+    gruppen: list = []
+    for wk, ist_text, form in liste:
+        if gruppen and gruppen[-1][1] is form:
+            gruppen[-1][0].append((wk, ist_text))
+        else:
+            gruppen.append([[(wk, ist_text)], form])
+    for tools, form in gruppen:
+        ergebnis = shape
+        abtrag = False
+        for wk, _ in tools:
+            davor = ergebnis
+            ergebnis = davor.cut(wk)
+            abtrag = _hat_abtrag(davor, ergebnis, wk) or abtrag
+        marke = _form_marke(form) if form else "Ausschnitt"
+        nr = form.get("_nr") if form else None
+        if ergebnis.isNull() or len(ergebnis.Solids) == 0 or float(ergebnis.Volume) <= 1e-9:
+            raise FormFehler("%s: Der Ausschnitt entfernt den gesamten Körper. Prüfe Position, Größe und Tiefe." % marke, nr)
+        if not abtrag:
+            if any(t for _, t in tools):
+                raise FormFehler("%s: Die Gravur berührt die Bauteiloberfläche nicht. Prüfe Position und Tiefe." % marke, nr)
+            raise FormFehler("%s: Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe." % marke, nr)
+        if form and form.get("sackloch") and form.get("_sack"):
+            _sack_registrieren(marke, nr, tools[0][0], form["_sack"])
+        shape = ergebnis
+    return shape
+
+
+def _werkzeuge_mit_sack(form: dict, z0: float, h0: float, schraege: float, hoehe: float, boden: float, hoehe_gesamt: float) -> list:
+    """Werkzeuge einer abziehenden Form (gedreht). Bei einem Sackloch wird zusätzlich die gedrehte Achse in `_sack` vermerkt."""
+    if form.get("sackloch") and _sack_unvollstaendig(form):
+        raise FormFehler("%s: %s" % (_form_marke(form), UNVOLLSTAENDIG_MELDUNG), form.get("_nr"))
+    liste = [_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt)
+    sack = bool(form.get("sackloch"))
+    if sack:
+        liste.append(_sack_probe(form, z0, h0))
+    werkzeuge = _form_gedreht(liste, form, hoehe, boden, True, _app())
+    if sack:
+        achse = werkzeuge[-1]
+        werkzeuge = werkzeuge[:-1]
+        form["_sack"] = [[p.x, p.y, p.z] for p in (achse.Vertexes[0].Point, achse.Vertexes[-1].Point)]
+    return werkzeuge
 
 
 def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: float, chronologisch: bool, plus_start=None):
@@ -548,8 +1014,8 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                 h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
                 if standard and schraege:
                     schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-                werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
-                minus.extend((wk, form.get("typ") == "text") for wk in werkzeuge)
+                werkzeuge = _werkzeuge_mit_sack(form, z0, h0, schraege, hoehe, boden, hoehe_gesamt)
+                minus.extend((wk, form.get("typ") == "text", form) for wk in werkzeuge)
             elif op == "schnittmenge":
                 z0 = float(form.get("z_mm") or 0.0)
                 if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -569,9 +1035,7 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             return None
         for s in schnitt:
             plus = plus.common(s)
-        for loch, ist_text in minus:
-            plus = _form_schneiden(plus, loch, ist_text)
-        return plus
+        return _formen_abziehen(plus, minus)
 
     nachlauf_minus = []
     nachlauf_schnitt = []
@@ -586,12 +1050,11 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
             h0 = hoehe_gesamt - z0 + 1.0 if standard else float(form["h_mm"])
             if standard and schraege:
                 schraege = schraege * h0 / max(h0 - 1.0, 1e-6)
-            werkzeuge = _form_gedreht([_form_koerper(form, z0, h0, schraege)] + _senk_werkzeuge(form, hoehe_gesamt), form, hoehe, boden, True, _app())
+            werkzeuge = _werkzeuge_mit_sack(form, z0, h0, schraege, hoehe, boden, hoehe_gesamt)
             if plus is None:
-                nachlauf_minus.extend((wk, form.get("typ") == "text") for wk in werkzeuge)
+                nachlauf_minus.extend((wk, form.get("typ") == "text", form) for wk in werkzeuge)
             else:
-                for wk in werkzeuge:
-                    plus = _form_schneiden(plus, wk, form.get("typ") == "text")
+                plus = _formen_abziehen(plus, [(wk, form.get("typ") == "text", form) for wk in werkzeuge])
         elif op == "schnittmenge":
             z0 = float(form.get("z_mm") or 0.0)
             if form.get("typ") == "kugel" and form.get("h_mm") in (None, ""):
@@ -616,10 +1079,30 @@ def _formen_zu_solid(formen: list, hoehe: float, boden: float, hoehe_gesamt: flo
                     plus = plus.common(s)
                 nachlauf_schnitt.clear()
             if nachlauf_minus:
-                for loch, ist_text in nachlauf_minus:
-                    plus = _form_schneiden(plus, loch, ist_text)
+                plus = _formen_abziehen(plus, nachlauf_minus)
                 nachlauf_minus.clear()
     return plus
+
+
+def _seiten_achse(s: dict, bb):
+    """Achse eines seitlichen Sacklochs (Tiefe > 0): [Lochboden, Öffnungsseite], oder None bei Durchgang/Aufbau."""
+    import FreeCAD as App
+
+    tiefe = float(s.get("tiefe_mm") or 0.0)
+    if tiefe <= 0 or (s.get("operation") or "abziehen") == "aufbauen":
+        return None
+    pos, z = float(s["pos_mm"]), float(s["z_mm"])
+    seite = s["seite"]
+    if seite == "vorne":
+        boden, richtung = App.Vector(pos, bb.YMin + tiefe, z), App.Vector(0, 1, 0)
+    elif seite == "hinten":
+        boden, richtung = App.Vector(pos, bb.YMax - tiefe, z), App.Vector(0, -1, 0)
+    elif seite == "links":
+        boden, richtung = App.Vector(bb.XMin + tiefe, pos, z), App.Vector(1, 0, 0)
+    else:
+        boden, richtung = App.Vector(bb.XMax - tiefe, pos, z), App.Vector(-1, 0, 0)
+    oeffnung = boden - richtung
+    return [[boden.x, boden.y, boden.z], [oeffnung.x, oeffnung.y, oeffnung.z]]
 
 
 def _seitenloecher_anwenden(plus, seitenloecher: list, chronologisch: bool):
@@ -632,16 +1115,22 @@ def _seitenloecher_anwenden(plus, seitenloecher: list, chronologisch: bool):
         if chronologisch:
             box = _genaue_bbox(plus)
         wk = _seitenloch_werkzeug(seitenloch, box)
-        vol_vorher = float(plus.Volume)
         if seitenloch.get("operation") == "aufbauen":
             plus = plus.fuse(wk)
         else:
-            plus = plus.cut(wk)
-            if chronologisch and abs(vol_vorher - float(plus.Volume)) <= 1e-5:
+            davor = plus
+            plus = davor.cut(wk)
+            if not _hat_abtrag(davor, plus, wk):
                 raise ValueError(
-                    "Flächen-Operation (%s): Ausschnitt trifft keine gültige Fläche am aktuellen Körper."
+                    "Seitenausschnitt (%s): Der Ausschnitt berührt den Körper nicht. Prüfe Position und Tiefe."
                     % (seitenloch.get("seite") or "Seite")
                 )
+            if seitenloch.get("sackloch"):
+                seite = seitenloch.get("seite") or "Seite"
+                achse = _seiten_achse(seitenloch, box)
+                if achse is None:
+                    raise ValueError("Seitenausschnitt (%s): %s" % (seite, UNVOLLSTAENDIG_MELDUNG))
+                _sack_registrieren("Seitenausschnitt (%s)" % seite, None, wk, achse)
         if plus.isNull() or len(plus.Solids) == 0 or plus.Volume <= 1e-6:
             raise ValueError("Die Flächen-Operation ergibt keinen gültigen Volumenkörper.")
         if not plus.isValid():
@@ -683,6 +1172,231 @@ def _form_gedreht(werkzeuge: list, form: dict, hoehe: float, boden: float, abzie
     return [_dreh3d_anwenden(w, d3, mitte, App) for w in werkzeuge]
 
 
+def _flaechen_werkzeug(feature: dict, shape):
+    """Prisma der Flächenkontur. Ausschneiden startet knapp außerhalb, damit die Fläche sicher getroffen wird."""
+    import FreeCAD as App
+    import Part
+
+    from sidecar.flaeche import punkt_von_uv, richtung_feature
+
+    ebene = feature["ebene"]
+    n = App.Vector(*[float(c) for c in ebene["normal"]])
+    if n.Length < 1e-9:
+        raise ValueError("Die gewählte Fläche hat keine Richtung.")
+    n.normalize()
+    richtung = App.Vector(*richtung_feature(feature))
+    op = feature.get("operation")
+    tiefe = float(feature.get("tiefe_mm") or 0.0)
+    if op == "ausschneiden" and tiefe <= 0:
+        ursprung = App.Vector(*[float(c) for c in ebene["ursprung"]])
+        bb = _genaue_bbox(shape)
+        ecken = [
+            App.Vector(x, y, z)
+            for x in (bb.XMin, bb.XMax)
+            for y in (bb.YMin, bb.YMax)
+            for z in (bb.ZMin, bb.ZMax)
+        ]
+        weit = max((ecke - ursprung).dot(richtung) for ecke in ecken)
+        tiefe = max(1.0, weit + 1.0)
+    from sidecar.eigenteil import MIN_MASS_MM
+
+    if tiefe < MIN_MASS_MM and not (op == "ausschneiden" and float(feature.get("tiefe_mm") or 0.0) <= 0):
+        raise ValueError("Tiefe bzw. Höhe muss mindestens %s mm sein." % ("%g" % MIN_MASS_MM).replace(".", ","))
+    kontur = feature["kontur"]
+    typ = kontur.get("typ")
+    if typ == "kreis":
+        mitte = App.Vector(*punkt_von_uv(ebene, float(kontur["x"]), float(kontur["y"])))
+        draht = Part.Wire([Part.makeCircle(float(kontur["r"]), mitte, n)])
+    elif typ == "rechteck":
+        x, y, b, t = (float(kontur[k]) for k in ("x", "y", "b", "t"))
+        pts = [App.Vector(*punkt_von_uv(ebene, uu, vv)) for uu, vv in ((x, y), (x + b, y), (x + b, y + t), (x, y + t), (x, y))]
+        draht = Part.makePolygon(pts)
+    elif typ == "polygon":
+        roh = [App.Vector(*punkt_von_uv(ebene, float(p[0]), float(p[1]))) for p in kontur["punkte"]]
+        draht = Part.makePolygon(roh + [roh[0]])
+    else:
+        raise ValueError("Unbekannte Kontur „%s“." % typ)
+    flaeche = Part.Face(draht)
+    if flaeche.isNull() or flaeche.Area < 1e-6:
+        raise ValueError("Die Kontur ergibt keine Fläche. Bitte eine geschlossene Kontur ohne Selbstschnitt zeichnen.")
+    # Ausschneiden startet knapp außerhalb der Fläche (entlang der äußeren Normalen),
+    # damit die Boolesche Operation die Fläche sicher trifft. „Umkehren“ extrudiert
+    # dann vollständig nach außen und trifft den Körper nicht mehr.
+    extra = 0.05 if op == "ausschneiden" else 0.0
+    if extra:
+        flaeche.translate(n * extra)
+    koerper = flaeche.extrude(richtung * (tiefe + extra))
+    if koerper.isNull() or koerper.Volume <= 1e-6:
+        raise ValueError("Aus der Kontur lässt sich kein Körper erzeugen.")
+    return koerper
+
+
+# Toleranzen beim Einrasten der Aufbau-Ebene auf die tatsächliche Körperfläche
+EBENE_ABSTAND_MM = 0.02      # größter Abstand der gespeicherten Ebene von der Körperfläche (Rundung der Projektdatei, 32-Bit-Netz)
+EBENE_WINKEL_COS = 0.99985   # größte Abweichung der gespeicherten Normalen: etwa 1°
+
+
+def _ebene_an_flaeche(feature: dict, shape) -> dict:
+    """Legt die Ebene eines Aufbaus exakt auf die ebene Körperfläche, an der sie gewählt wurde.
+
+    Die gespeicherte Ebene stammt aus dem Vorschaunetz (32-Bit) und ist in der Projektdatei gerundet. Ein Aufbau startet
+    ohne Überlappung genau in der Fläche; schon ein Versatz von wenigen Mikrometern trennt ihn vom Körper
+    („Der Körper zerfällt in mehrere Teile“). Die Maße der Kontur bleiben unverändert; nur Ursprung und Richtungsvektoren
+    werden auf die Fläche projiziert. Liegt keine passende Fläche in der Nähe, bleibt die Ebene unverändert."""
+    import FreeCAD as App
+    import Part
+
+    ebene = feature["ebene"]
+    n = App.Vector(*[float(c) for c in ebene["normal"]])
+    if n.Length < 1e-9:
+        return feature
+    n.normalize()
+    o = App.Vector(*[float(c) for c in ebene["ursprung"]])
+    beste = None
+    for flaeche in shape.Faces:
+        try:
+            if flaeche.Surface.TypeId != "Part::GeomPlane":
+                continue
+            u, v = flaeche.Surface.parameter(o)
+            fn = flaeche.normalAt(u, v)
+            if fn.dot(n) < EBENE_WINKEL_COS:
+                continue
+            abstand = (o - flaeche.Surface.value(u, v)).dot(fn)
+            if abs(abstand) > EBENE_ABSTAND_MM:
+                continue
+            nah = flaeche.distToShape(Part.Vertex(o))[0]
+        except Exception:
+            continue
+        if nah > EBENE_ABSTAND_MM + 1e-6:
+            continue
+        if beste is None or nah < beste[0]:
+            beste = (nah, fn, abstand)
+    if beste is None:
+        return feature
+    _nah, fn, abstand = beste
+    ursprung = o - fn * abstand
+    eu = App.Vector(*[float(c) for c in ebene["u"]])
+    eu = eu - fn * eu.dot(fn)
+    if eu.Length < 1e-9:
+        return feature
+    eu.normalize()
+    ev = fn.cross(eu)
+    neu = dict(feature)
+    neu["ebene"] = {
+        "ursprung": [ursprung.x, ursprung.y, ursprung.z],
+        "normal": [fn.x, fn.y, fn.z],
+        "u": [eu.x, eu.y, eu.z],
+        "v": [ev.x, ev.y, ev.z],
+    }
+    return neu
+
+
+def _flaechen_achse(feature: dict):
+    """Achse einer Flächenbohrung oder -tasche mit Tiefe: [Boden, Öffnungsseite] in der Mitte der Kontur, sonst None."""
+    from sidecar.flaeche import punkt_von_uv, richtung_feature
+
+    if feature.get("operation") == "hinzufuegen":
+        return None
+    tiefe = float(feature.get("tiefe_mm") or 0.0)
+    kontur = feature.get("kontur") or {}
+    if tiefe <= 0 or kontur.get("typ") not in ("kreis", "rechteck"):
+        return None
+    if kontur["typ"] == "kreis":
+        u, v = float(kontur["x"]), float(kontur["y"])
+    else:
+        u, v = float(kontur["x"]) + float(kontur["b"]) / 2.0, float(kontur["y"]) + float(kontur["t"]) / 2.0
+    mitte = punkt_von_uv(feature["ebene"], u, v)
+    r = richtung_feature(feature)
+    boden = [mitte[i] + r[i] * tiefe for i in range(3)]
+    return [boden, [boden[i] - r[i] for i in range(3)]]
+
+
+def _flaechen_feature_versuch(plus, feature: dict, bezeichnung: str):
+    """Wendet ein einzelnes Flächen-Feature an und prüft das Ergebnis. Gibt den neuen Körper zurück oder wirft ValueError."""
+    try:
+        werkzeug = _flaechen_werkzeug(feature, plus)
+    except ValueError as exc:
+        raise ValueError("%s: %s" % (bezeichnung, exc))
+    try:
+        if feature.get("operation") == "hinzufuegen":
+            neu = plus.fuse(werkzeug)
+        else:
+            neu = plus.cut(werkzeug)
+    except Exception as exc:
+        raise ValueError("%s: Die Operation ist fehlgeschlagen (%s)." % (bezeichnung, exc))
+    if neu.isNull() or len(neu.Solids) == 0 or neu.Volume <= 1e-6:
+        raise ValueError("%s: Die Operation ergibt keinen gültigen Körper." % bezeichnung)
+    if len(neu.Solids) != 1:
+        raise ValueError("%s: Der Körper zerfällt in mehrere Teile. Bitte eine kleinere Tiefe oder eine andere Kontur wählen." % bezeichnung)
+    if not neu.isValid():
+        raise ValueError("%s: Die Operation hat eine ungültige Geometrie erzeugt." % bezeichnung)
+    if feature.get("operation") != "hinzufuegen" and not _hat_abtrag(plus, neu, werkzeug):
+        raise ValueError("%s: Der Ausschnitt trifft den Körper nicht. Lage, Tiefe oder Richtung prüfen." % bezeichnung)
+    if feature.get("operation") != "hinzufuegen":
+        if feature.get("sackloch"):
+            achse = _flaechen_achse(feature)
+            if achse is None:
+                raise ValueError("%s: %s" % (bezeichnung, UNVOLLSTAENDIG_MELDUNG))
+            _sack_registrieren(bezeichnung, None, werkzeug, achse)
+    if feature.get("operation") == "hinzufuegen" and not _hat_zuwachs(plus, werkzeug):
+        raise ValueError("%s: Das Hinzufügen verändert den Körper nicht. Die Kontur liegt vielleicht im vorhandenen Material." % bezeichnung)
+    return neu
+
+
+def _flaechen_features_anwenden(plus, features: list):
+    """Wendet Flächen-Features der Reihe nach an. Der Körper bleibt ein einzelner gültiger Solid.
+
+    Ein Aufbau wird zuerst mit der gespeicherten Ebene versucht, damit bestehende Projekte ihre Geometrie bit-genau behalten.
+    Scheitert er nur, weil die gespeicherte Ebene (gerundete Projektdatei, 32-Bit-Netz) um Mikrometer neben der Körperfläche
+    liegt, wird die Ebene einmal auf die tatsächliche Körperfläche gelegt (`_ebene_an_flaeche`) und der Aufbau wiederholt."""
+    if not features:
+        return plus
+    for index, feature in enumerate(features, 1):
+        if not isinstance(feature, dict) or feature.get("aktiv") is False:
+            continue
+        bezeichnung = feature.get("name") or ("Fläche %d" % index)
+        try:
+            neu = _flaechen_feature_versuch(plus, feature, bezeichnung)
+        except ValueError:
+            if feature.get("operation") != "hinzufuegen":
+                raise
+            eingerastet = _ebene_an_flaeche(feature, plus)
+            if eingerastet is feature:
+                raise
+            neu = _flaechen_feature_versuch(plus, eingerastet, bezeichnung)
+        plus = neu.removeSplitter()
+    return plus
+    for index, feature in enumerate(features, 1):
+        if not isinstance(feature, dict) or feature.get("aktiv") is False:
+            continue
+        bezeichnung = feature.get("name") or ("Fläche %d" % index)
+        if feature.get("operation") == "hinzufuegen":
+            feature = _ebene_an_flaeche(feature, plus)
+        try:
+            werkzeug = _flaechen_werkzeug(feature, plus)
+        except ValueError as exc:
+            raise ValueError("%s: %s" % (bezeichnung, exc))
+        try:
+            if feature.get("operation") == "hinzufuegen":
+                neu = plus.fuse(werkzeug)
+            else:
+                neu = plus.cut(werkzeug)
+        except Exception as exc:
+            raise ValueError("%s: Die Operation ist fehlgeschlagen (%s)." % (bezeichnung, exc))
+        if neu.isNull() or len(neu.Solids) == 0 or neu.Volume <= 1e-6:
+            raise ValueError("%s: Die Operation ergibt keinen gültigen Körper." % bezeichnung)
+        if len(neu.Solids) != 1:
+            raise ValueError("%s: Der Körper zerfällt in mehrere Teile. Bitte eine kleinere Tiefe oder eine andere Kontur wählen." % bezeichnung)
+        if not neu.isValid():
+            raise ValueError("%s: Die Operation hat eine ungültige Geometrie erzeugt." % bezeichnung)
+        if feature.get("operation") != "hinzufuegen" and not _hat_abtrag(plus, neu, werkzeug):
+            raise ValueError("%s: Der Ausschnitt trifft den Körper nicht. Lage, Tiefe oder Richtung prüfen." % bezeichnung)
+        if feature.get("operation") == "hinzufuegen" and not _hat_zuwachs(plus, werkzeug):
+            raise ValueError("%s: Das Hinzufügen verändert den Körper nicht. Die Kontur liegt vielleicht im vorhandenen Material." % bezeichnung)
+        plus = neu.removeSplitter()
+    return plus
+
+
 def _eigen_shape(params: dict):
     """Extrudiert die gezeichneten Formen inkl. eigenständiger boolescher Körpergruppen."""
     hoehe = float(params["Hoehe"])
@@ -702,6 +1416,9 @@ def _eigen_shape(params: dict):
             )
     from sidecar.eigenteil import form_oberkante
 
+    _SACK_REGISTER.clear()
+    for nr, f in enumerate(params["Formen"], 1):
+        f["_nr"] = nr
     for f in params["Formen"]:
         if not f.get("loch"):
             hoehe_gesamt = max(hoehe_gesamt, form_oberkante(f, hoehe))
@@ -750,7 +1467,14 @@ def _eigen_shape(params: dict):
             grp_solid = _seitenloecher_anwenden(grp_solid, grp_seiten, True)
         bop = grp["op"]
         if bop == "abziehen":
-            plus = plus.cut(grp_solid)
+            davor = plus
+            plus = davor.cut(grp_solid)
+            if not _hat_abtrag(davor, plus, grp_solid):
+                erste = grp["formen"][0] if grp["formen"] else {}
+                raise FormFehler(
+                    "%s: Die abgezogene Gruppe berührt den Körper nicht. Prüfe Position und Tiefe." % _form_marke(erste),
+                    erste.get("_nr"),
+                )
         elif bop == "schnittmenge":
             plus = plus.common(grp_solid)
         else:
@@ -772,11 +1496,15 @@ def _eigen_shape(params: dict):
     ]
     plus = _seitenloecher_anwenden(plus, basis_seiten, chronologisch)
     plus = _kanten_ops_anwenden(plus, params.get("KantenOps") or [])
+    # Drehpunkt vor den Flächen-Features, damit eine spätere Teildrehung den bisherigen Körper nicht verschiebt.
+    dreh_mitte = _box_mitte(_genaue_bbox(plus))
+    plus = _flaechen_features_anwenden(plus, params.get("FlaechenFeatures") or [])
+    _sack_endpruefung(plus, isinstance(mesh_stl, dict))
     d_teil = params.get("Dreh3d")
     if dreh.hat_drehung(d_teil):
-        # Das ganze fertige Teil (Formen, Löcher, Seitenlöcher, Profil, STL, Kantenoperationen) dreht gemeinsam
-        plus = _dreh3d_anwenden(plus, d_teil, _box_mitte(_genaue_bbox(plus)), _app())
-    return plus
+        # Formen, Löcher, Seitenlöcher, Profil, STL, Kanten und Flächen-Features drehen gemeinsam.
+        plus = _dreh3d_anwenden(plus, d_teil, dreh_mitte, _app())
+    return plus, dreh_mitte
 
 
 def _kanten_extrahieren(shape) -> list[dict]:
@@ -1014,7 +1742,7 @@ def _shapes_fuer(teil: dict):
 
         return {"Rastclip": _drucklage(make_rastclip_shape(params), App)}, {"zentriert": False}
     if rolle == "eigen":
-        roh = _eigen_shape(params)
+        roh, dreh_mitte = _eigen_shape(params)
         zmin = _genaue_bbox(roh).ZMin
         # Die Drucklage setzt den tiefsten Punkt auf z = 0; die Verschiebung wird gemeldet, damit die 3D-Ansicht den Drehpunkt
         # (in den gezeichneten Koordinaten) an die richtige Höhe legt.
@@ -1027,7 +1755,16 @@ def _shapes_fuer(teil: dict):
         gz = float(lage.get("z_mm") or 0.0)
         gd = float(lage.get("drehung") or 0.0)
         bb0 = _genaue_bbox(shape)
-        lage_info = {"dz": versatz_z, "cx": (bb0.XMin + bb0.XMax) / 2.0, "cy": (bb0.YMin + bb0.YMax) / 2.0, "gd": gd, "gx": gx, "gy": gy, "gz": gz}
+        lage_info = {
+            "dz": versatz_z,
+            "cx": (bb0.XMin + bb0.XMax) / 2.0,
+            "cy": (bb0.YMin + bb0.YMax) / 2.0,
+            "gd": gd,
+            "gx": gx,
+            "gy": gy,
+            "gz": gz,
+            "dreh_mitte": [round(float(dreh_mitte[0]), 4), round(float(dreh_mitte[1]), 4), round(float(dreh_mitte[2]), 4)],
+        }
         if gd % 360:
             bb = _genaue_bbox(shape)
             cx = (bb.XMin + bb.XMax) / 2.0
@@ -1078,18 +1815,31 @@ def _shapes_fuer(teil: dict):
 def _passt_soll(ist, soll, tol=0.6) -> str:
     if not soll:
         return ""
+    # Die Toleranz darf nie größer sein als die halbe kleinste Soll-Abmessung (sonst prüft sie bei kleinen Teilen nichts)
+    positiv = [float(v) for v in soll if float(v) > 0]
+    if positiv:
+        tol = min(tol, 0.5 * min(positiv))
     diffs = [abs(float(ist[i]) - float(soll[i])) for i in range(3)]
     if any(d > tol for d in diffs):
-        return "BREP-Mass %.2f×%.2f×%.2f mm weicht vom Soll %.2f×%.2f×%.2f mm ab." % (
-            ist[0], ist[1], ist[2], soll[0], soll[1], soll[2]
+        from sidecar.eigenteil import mm_text
+
+        return "BREP-Maß %s×%s×%s mm weicht vom Soll %s×%s×%s mm ab." % (
+            mm_text(ist[0]), mm_text(ist[1]), mm_text(ist[2]), mm_text(soll[0]), mm_text(soll[1]), mm_text(soll[2])
         )
     return ""
 
 
+_BAURAUM_MM = [256.0, 256.0, 256.0]
+
+
 def _bauraum_fehler(bbox) -> str:
-    grenzen = (256.0, 256.0, 256.0)
+    grenzen = tuple(_BAURAUM_MM)
     if any(bbox[i] > grenzen[i] + 0.2 for i in range(3)):
-        return "Teil überschreitet den Bauraum 256 mm: %.1f×%.1f×%.1f mm." % tuple(bbox)
+        if len(set(grenzen)) == 1:
+            text = "%s mm" % ("%g" % grenzen[0]).replace(".", ",")
+        else:
+            text = "%s mm" % "×".join(("%g" % g).replace(".", ",") for g in grenzen)
+        return "Teil überschreitet den Bauraum %s: %.1f×%.1f×%.1f mm." % ((text,) + tuple(bbox))
     return ""
 
 
@@ -1190,7 +1940,7 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
         bbox_mm = [float(bb.XLength), float(bb.YLength), float(bb.ZLength)]
         bauraum = _bauraum_fehler(bbox_mm)
         if bauraum:
-            return {"ok": False, "fehler": [bauraum], "dateien": [{"id": datei_id, "name": teil.get("name") or datei_id, "ok": False, "fehler": bauraum}], "hinweise": []}
+            return {"id": datei_id, "rolle": teil.get("rolle") or "eigen", "name": teil.get("name") or datei_id, "ok": False, "fehler": [bauraum], "dateien": [{"id": datei_id, "name": teil.get("name") or datei_id, "ok": False, "fehler": bauraum}], "hinweise": []}
         m.write(str(stl))
         punkte_3mf, dreiecke_3mf = m.Topology
         schreibe_3mf(threemf, [(teil.get("name") or datei_id, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf)])
@@ -1252,7 +2002,7 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
         threemf = out_dir / ("%s.3mf" % datei_id)
         step = out_dir / ("%s.step" % datei_id)
         fcstd = out_dir / ("%s.FCStd" % datei_id)
-        if not info["valid"] or info["solids"] != 1 or info["volume_mm3"] <= 1.0:
+        if not info["valid"] or info["solids"] != 1 or info["volume_mm3"] <= 1e-6:
             fehler.append(
                 "%s besteht aus mehreren getrennten Körpern oder ist ungültig. Formen müssen sich berühren oder überlappen, auch in der Höhe." % datei_id
                 if teil["rolle"] == "eigen"
@@ -1269,14 +2019,19 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
             fehler.append(bauraum or soll_fehler)
             dateien.append({"id": datei_id, "name": name, "ok": False, "solid": info, "fehler": bauraum or soll_fehler})
             continue
-        export_stl(shape, stl)
-        punkte_3mf, dreiecke_3mf = shape.tessellate(0.08)
+        tess = _tess_toleranz(shape)
+        export_stl(shape, stl, deflection=tess)
+        punkte_3mf, dreiecke_3mf = shape.tessellate(tess)
         schreibe_3mf(threemf, [(name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf)])
         export_step(shape, step)
         if teil["rolle"] in ("eigen", "ersatzteil", "kabel", "gehaeuse"):
             from sidecar.druckpruefung_geom import druckhinweise
 
             hinweise.extend("%s: %s" % (teil.get("name") or datei_id, h) for h in druckhinweise(shape))
+            if teil["rolle"] == "eigen":
+                from sidecar.eigenteil import kleine_details_hinweise
+
+                hinweise.extend("%s: %s" % (teil.get("name") or datei_id, h) for h in kleine_details_hinweise((teil.get("params") or {}).get("Formen")))
         params = dict(teil["params"])
         formen_text = ""
         if teil["rolle"] == "eigen":
@@ -1284,7 +2039,13 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
             params.pop("MeshStl", None)
             params.pop("AuswertungModus", None)
             formen_text = "\nFormen (mm, Draufsicht): " + json.dumps(params.pop("Formen", []), ensure_ascii=False)
-            for schluessel, titel in (("Seitenloecher", "Seitenlöcher"), ("KantenOps", "Kantenbearbeitungen"), ("Profil", "Drehprofil (Radius, Höhe)"), ("Dreh3d", "3D-Drehung des Teils")):
+            for schluessel, titel in (
+                ("Seitenloecher", "Seitenlöcher"),
+                ("KantenOps", "Kantenbearbeitungen"),
+                ("Profil", "Drehprofil (Radius, Höhe)"),
+                ("Dreh3d", "3D-Drehung des Teils"),
+                ("FlaechenFeatures", "Flächen-Operationen"),
+            ):
                 eintrag = params.pop(schluessel, None)
                 if eintrag:
                     formen_text += "\n%s: %s" % (titel, json.dumps(eintrag, ensure_ascii=False))
@@ -1303,9 +2064,11 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
             % (datei_id, teil.get("name") or name)
         ) + formen_text
         _speichern(App, fcstd, datei_id, params, {name: shape}, HAUSRASTER_SRC, bemerkung)
-        mesh = _mesh_info(Mesh, stl)
+        mesh = _mesh_info(Mesh, stl, shape)
         reload = _neu_laden(App, fcstd)
-        mesh_bbox_ok = all(abs(mesh["bbox_mm"][i] - info["bbox_mm"][i]) <= 0.8 for i in range(3))
+        # Abweichung Netz gegen BRep: höchstens 0,8 mm und höchstens die halbe kleinste BRep-Abmessung (sonst prüft sie bei kleinen Teilen nichts)
+        mesh_tol = min(0.8, 0.5 * min([m for m in info["bbox_mm"] if m > 0] or [0.8]))
+        mesh_bbox_ok = all(abs(mesh["bbox_mm"][i] - info["bbox_mm"][i]) <= mesh_tol for i in range(3))
         ok = mesh.get("ok") and mesh_bbox_ok and reload.get("ok") and stl.stat().st_size > 200 and fcstd.stat().st_size > 200
         if not mesh_bbox_ok:
             fehler.append("%s: Mesh-Bounding-Box passt nicht zum Körper." % datei_id)
@@ -1358,6 +2121,9 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
 
 
 def baue_alles(payload: dict) -> dict:
+    global _BAURAUM_MM
+    bauraum_roh = payload.get("bauraum_mm")
+    _BAURAUM_MM = [float(v) for v in bauraum_roh] if isinstance(bauraum_roh, (list, tuple)) and len(bauraum_roh) == 3 else [256.0, 256.0, 256.0]
     out_dir = Path(payload["out_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     status = Path(payload["status_file"]) if payload.get("status_file") else None
@@ -1424,7 +2190,7 @@ def baue_alles(payload: dict) -> dict:
                             z -= bb.ZMin
                         shape = shape.copy()
                         shape.translate(App.Vector(x, y, z))
-                    punkte_3mf, dreiecke_3mf = shape.tessellate(0.08)
+                    punkte_3mf, dreiecke_3mf = shape.tessellate(_tess_toleranz(shape))
                     objekte_3mf.append((name or s_name, [(v.x, v.y, v.z) for v in punkte_3mf], dreiecke_3mf))
             if objekte_3mf:
                 ziel_3mf = out_dir / "projekt.3mf"
@@ -1486,31 +2252,31 @@ def vorschau_netze(anfrage: dict) -> dict:
             punkte, dreiecke = m.Topology
             bb = m.BoundBox
             try:
-                vol = round(float(m.Volume), 1)
+                vol = round(float(m.Volume), 3)
             except Exception:
                 vol = 0.0
             netze.append(
                 {
                     "teil": teil.get("id"),
                     "name": teil.get("name") or teil.get("id"),
-                    "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
+                    "punkte": [round(c, 6) for v in punkte for c in (v.x, v.y, v.z)],
                     "dreiecke": [i for d in dreiecke for i in d],
-                    "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
+                    "bbox_mm": [round(bb.XMin, 6), round(bb.YMin, 6), round(bb.ZMin, 6), round(bb.XMax, 6), round(bb.YMax, 6), round(bb.ZMax, 6)],
                     "volumen_mm3": vol,
                 }
             )
             continue
         shapes, meta = _shapes_fuer(teil)
         for name, shape in shapes.items():
-            punkte, dreiecke = shape.tessellate(toleranz)
+            punkte, dreiecke = shape.tessellate(_tess_toleranz(shape, toleranz))
             bb = _genaue_bbox(shape)
             netz_eintrag = {
                 "teil": teil.get("id"),
                 "name": "%s%s" % (teil.get("name") or teil.get("id"), "" if len(shapes) == 1 else " (%s)" % name),
-                "punkte": [round(c, 3) for v in punkte for c in (v.x, v.y, v.z)],
+                "punkte": [round(c, 6) for v in punkte for c in (v.x, v.y, v.z)],
                 "dreiecke": [i for d in dreiecke for i in d],
-                "bbox_mm": [round(bb.XMin, 2), round(bb.YMin, 2), round(bb.ZMin, 2), round(bb.XMax, 2), round(bb.YMax, 2), round(bb.ZMax, 2)],
-                "volumen_mm3": round(shape.Volume, 1),
+                "bbox_mm": [round(bb.XMin, 6), round(bb.YMin, 6), round(bb.ZMin, 6), round(bb.XMax, 6), round(bb.YMax, 6), round(bb.ZMax, 6)],
+                "volumen_mm3": round(shape.Volume, 6),
             }
             netz_eintrag["versatz_z_mm"] = float(meta.get("versatz_z_mm") or 0.0)
             if meta.get("lage"):
@@ -1520,6 +2286,10 @@ def vorschau_netze(anfrage: dict) -> dict:
             netze.append(netz_eintrag)
             if teil.get("rolle") in ("eigen", "ersatzteil", "kabel", "gehaeuse"):
                 hinweise.extend("%s: %s" % (teil.get("name") or teil.get("id"), h) for h in druckhinweise(shape))
+        if teil.get("rolle") == "eigen":
+            from sidecar.eigenteil import kleine_details_hinweise
+
+            hinweise.extend("%s: %s" % (teil.get("name") or teil.get("id"), h) for h in kleine_details_hinweise((teil.get("params") or {}).get("Formen")))
     return {"netze": netze, "hinweise": hinweise}
 
 

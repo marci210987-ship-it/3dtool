@@ -1,0 +1,121 @@
+{
+  "format": "cadstudio.projekt",
+  "version": 2,
+  "name": "Eigene Teile",
+  "schublade": {
+    "innenbreite_mm": 480,
+    "innentiefe_mm": 420,
+    "nutzhoehe_mm": 80,
+    "spiel_mm": 1,
+    "rand_links_mm": 0,
+    "rand_rechts_mm": 0,
+    "rand_vorne_mm": 0,
+    "rand_hinten_mm": 0,
+    "verbinder_spiel_mm": 0.2,
+    "wandstaerke_mm": 1.2,
+    "boden_platte_mm": 0.8,
+    "material": "PLA",
+    "bauraum_mm": [
+      256,
+      256,
+      256
+    ]
+  },
+  "boxen": [],
+  "eigene": [
+    {
+      "id": "E1",
+      "name": "handyhalter-093",
+      "hoehe_mm": 96.969,
+      "boden_mm": 0,
+      "anzahl": 1,
+      "formen": [],
+      "notiz": "",
+      "platziert": false,
+      "x_mm": 13,
+      "y_mm": -7,
+      "z_mm": 3,
+      "drehung": 0,
+      "sichtbar": true,
+      "gruppe_id": "",
+      "kante_oben_art": "keine",
+      "kante_oben_mm": 0,
+      "kante_unten_mm": 0,
+      "seitenloecher": [],
+      "profil": [],
+      "dreh_x_mm": 0,
+      "dreh_y_mm": 0,
+      "mesh_stl": {
+        "dateiname": "handyhalter-093.stl",
+        "stl_b64": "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",
+        "bbox_mm": [
+          0,
+          0,
+          0,
+          160,
+          123.84,
+          96.969
+        ],
+        "dreiecke": 40,
+        "skala": [
+          0.8,
+          1,
+          1
+        ]
+      },
+      "bedingungen": [],
+      "skizzen": [],
+      "kanten_ops": [],
+      "auswertung_modus": "chronologisch",
+      "dreh3d": null,
+      "flaechen_features": []
+    }
+  ],
+  "nur_eigene": true,
+  "ersatzteile": [],
+  "nur_ersatz": false,
+  "kabel": [],
+  "nur_kabel": false,
+  "gehaeuse": {
+    "innen_b_mm": 100,
+    "innen_t_mm": 72,
+    "innen_h_mm": 32,
+    "wand_mm": 1.6,
+    "boden_mm": 1.6,
+    "deckel_mm": 1.6,
+    "radius_mm": 2,
+    "spiel_mm": 0.2,
+    "deckel": "schraube",
+    "schraube": "m3",
+    "senkung": "nein",
+    "platine": "raspberry_pi_4",
+    "platine_b_mm": 85,
+    "platine_t_mm": 56,
+    "loch_x_mm": 50,
+    "loch_y_mm": 30,
+    "standoff_h_mm": 8,
+    "standoff_d_mm": 6,
+    "standoff_loch": "m2_5",
+    "lueftung": "nein",
+    "laschen": "nein",
+    "oeffnungen": [
+      {
+        "seite": "vorne",
+        "form": "rechteck",
+        "pos_mm": 51.6,
+        "unten_mm": 12,
+        "breite_mm": 14,
+        "hoehe_mm": 6
+      },
+      {
+        "seite": "links",
+        "form": "rund",
+        "pos_mm": 38,
+        "unten_mm": 16,
+        "durchmesser_mm": 8
+      }
+    ]
+  },
+  "nur_gehaeuse": false,
+  "notiz": ""
+}

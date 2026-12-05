@@ -1,0 +1,33 @@
+{
+  "exports": [
+    {
+      "name": "S-sackloch-durchbruch-1",
+      "box_mm": [
+        0.0,
+        0.0,
+        0.0,
+        61.0,
+        43.0,
+        4.0
+      ],
+      "step_mm3": 10457.434661386398,
+      "stl_mm3": 10457.48046875,
+      "3mf_mm3": 10457.4814453125,
+      "lochachse_material_z_0_01_und_3_99": [
+        false,
+        false
+      ],
+      "removed_mm3": 34.56533861360185
+    }
+  ],
+  "scaled_native": [
+    {
+      "case": "große Platte mit kleinem Sackloch",
+      "accepted": true
+    },
+    {
+      "case": "überlappende geschlossene Schalen",
+      "accepted": false
+    }
+  ]
+}

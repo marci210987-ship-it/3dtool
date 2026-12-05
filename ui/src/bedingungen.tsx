@@ -1,3 +1,4 @@
+import { formatMm, MASS_MIN_MM } from "./masspruefung";
 import { useState } from "react";
 import type { Eigenteil, Form } from "./zeichnen";
 
@@ -17,16 +18,43 @@ export interface Bedingung {
   index?: number;
   anzahl?: number;
 }
+/** Formen, deren Position der Mittelpunkt (x, y) festlegt; beim Rechteck ist (x, y) die Ecke links unten. */
+const zentriert = (f: Form): boolean => f.typ === "kreis" || f.typ === "ellipse" || f.typ === "kegel" || f.typ === "kugel";
+const FEHLER_TYP = "Bedingungen unterstützen Rechtecke, Kreise, Ellipsen, Kegel und Kugeln.";
 const mitte = (f: Form): [number, number] => {
-  if (f.typ === "kreis") return [f.x, f.y];
+  if (zentriert(f)) return [(f as { x: number }).x, (f as { y: number }).y];
   if (f.typ === "rechteck") return [f.x + f.b / 2, f.y + f.t / 2];
-  throw new Error("Bedingungen unterstützen Rechtecke und Kreise.");
+  throw new Error(FEHLER_TYP);
 };
 const box = (f: Form): [number, number, number, number] => {
-  if (f.typ === "kreis") return [f.x - f.r, f.y - f.r, f.x + f.r, f.y + f.r];
+  if (f.typ === "kreis" || f.typ === "kugel") return [f.x - f.r, f.y - f.r, f.x + f.r, f.y + f.r];
+  if (f.typ === "kegel") {
+    const rm = Math.max(f.r, f.r2 ?? 0);
+    return [f.x - rm, f.y - rm, f.x + rm, f.y + rm];
+  }
+  if (f.typ === "ellipse") {
+    const w = ((f.winkel ?? 0) * Math.PI) / 180;
+    const hx = Math.hypot(f.rx * Math.cos(w), f.ry * Math.sin(w));
+    const hy = Math.hypot(f.rx * Math.sin(w), f.ry * Math.cos(w));
+    return [f.x - hx, f.y - hy, f.x + hx, f.y + hy];
+  }
   if (f.typ === "rechteck") return [f.x, f.y, f.x + f.b, f.y + f.t];
-  throw new Error("Bedingungen unterstützen Rechtecke und Kreise.");
+  throw new Error(FEHLER_TYP);
 };
+
+/**
+ * Maß aus einer Kopplung (Breite/Tiefe koppeln). Liegt das Ergebnis unter der geometrischen Mindestgröße, wird die Bedingung
+ * abgelehnt, statt das Maß still auf die Mindestgröße anzuheben (B4-04). Der Aufrufer behält die letzte gültige Geometrie.
+ */
+function kopplungsmass(wert: number, name: string): number {
+  const fein = Math.round(wert * 1e9) / 1e9;
+  if (!Number.isFinite(fein) || fein < MASS_MIN_MM) {
+    throw new Error(
+      `Die Kopplung ergibt für die ${name} ${Number.isFinite(fein) ? formatMm(fein, 3, true) : "keinen gültigen Wert"} mm, mindestens ${String(MASS_MIN_MM).replace(".", ",")} mm sind nötig. Bitte den Versatz ändern.`,
+    );
+  }
+  return fein;
+}
 
 /** Gerichteter, zyklenfreier Graph: zuerst Bezug, dann davon abhängige Formen berechnen. */
 export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
@@ -76,28 +104,28 @@ export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
         } else throw new Error("Gleiche Größe benötigt zwei Kreise oder zwei Rechtecke.");
       } else if (r.art === "breite_gleich") {
         if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Breite koppeln benötigt zwei Rechtecke.");
-        ziel.b = Math.max(0.4, Math.round((quelle.b + (r.dx ?? 0)) * 1000) / 1000);
+        ziel.b = kopplungsmass(quelle.b + (r.dx ?? 0), "Breite");
         if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
       } else if (r.art === "tiefe_gleich") {
         if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Tiefe koppeln benötigt zwei Rechtecke.");
-        ziel.t = Math.max(0.4, Math.round((quelle.t + (r.dy ?? 0)) * 1000) / 1000);
+        ziel.t = kopplungsmass(quelle.t + (r.dy ?? 0), "Tiefe");
         if (ziel.radius) ziel.radius = Math.min(ziel.radius, ziel.b / 2, ziel.t / 2);
       } else if (r.art === "verteilt_x" || r.art === "verteilt_y") {
         const [qx0, qy0, qx1, qy1] = box(quelle);
         const anzahl = Math.max(1, Math.round(r.anzahl ?? 1));
         const idx = Math.max(1, Math.min(anzahl, Math.round(r.index ?? 1)));
-        if (r.art === "verteilt_x" && (ziel.typ === "rechteck" || ziel.typ === "kreis")) {
+        if (r.art === "verteilt_x" && (ziel.typ === "rechteck" || zentriert(ziel))) {
           const rand = r.abstand_x ?? 0;
           const zb = ziel.typ === "rechteck" ? ziel.b : 0;
           const innen = qx1 - qx0 - 2 * rand;
           const fach = (innen - anzahl * zb) / (anzahl + 1);
-          ziel.x = Math.round((qx0 + rand + idx * fach + (idx - 1) * zb + (ziel.typ === "kreis" ? zb / 2 : 0)) * 1000) / 1000;
-        } else if (r.art === "verteilt_y" && (ziel.typ === "rechteck" || ziel.typ === "kreis")) {
+          (ziel as { x: number }).x = Math.round((qx0 + rand + idx * fach + (idx - 1) * zb + (zentriert(ziel) ? zb / 2 : 0)) * 1000) / 1000;
+        } else if (r.art === "verteilt_y" && (ziel.typ === "rechteck" || zentriert(ziel))) {
           const rand = r.abstand_y ?? 0;
           const zt = ziel.typ === "rechteck" ? ziel.t : 0;
           const innen = qy1 - qy0 - 2 * rand;
           const fach = (innen - anzahl * zt) / (anzahl + 1);
-          ziel.y = Math.round((qy0 + rand + idx * fach + (idx - 1) * zt + (ziel.typ === "kreis" ? zt / 2 : 0)) * 1000) / 1000;
+          (ziel as { y: number }).y = Math.round((qy0 + rand + idx * fach + (idx - 1) * zt + (zentriert(ziel) ? zt / 2 : 0)) * 1000) / 1000;
         }
       } else if (r.art === "parallel") {
         if (quelle.typ !== "rechteck" || ziel.typ !== "rechteck") throw new Error("Parallel benötigt zwei Rechtecke.");
@@ -109,21 +137,21 @@ export function bedingungenAnwenden(teil: Eigenteil): Eigenteil {
         const ax = r.abstand_x ?? 0;
         const ay = r.abstand_y ?? 0;
         if (!Number.isFinite(ax) || !Number.isFinite(ay)) throw new Error("Abstände müssen endliche Zahlen sein.");
-        if (sx === "links" && (ziel.typ === "kreis" || ziel.typ === "rechteck")) ziel.x = qx0 + ax;
-        else if (sx === "rechts" && ziel.typ === "kreis") ziel.x = qx1 - ax;
+        if (sx === "links" && (zentriert(ziel) || ziel.typ === "rechteck")) (ziel as { x: number }).x = qx0 + ax;
+        else if (sx === "rechts" && zentriert(ziel)) (ziel as { x: number }).x = qx1 - ax;
         else if (sx === "rechts" && ziel.typ === "rechteck") ziel.x = qx1 - ax - ziel.b;
-        else if (sx === "mitte" && ziel.typ === "kreis") ziel.x = (qx0 + qx1) / 2;
+        else if (sx === "mitte" && zentriert(ziel)) (ziel as { x: number }).x = (qx0 + qx1) / 2;
         else if (sx === "mitte" && ziel.typ === "rechteck") ziel.x = (qx0 + qx1) / 2 - ziel.b / 2;
-        if (sy === "unten" && (ziel.typ === "kreis" || ziel.typ === "rechteck")) ziel.y = qy0 + ay;
-        else if (sy === "oben" && ziel.typ === "kreis") ziel.y = qy1 - ay;
+        if (sy === "unten" && (zentriert(ziel) || ziel.typ === "rechteck")) (ziel as { y: number }).y = qy0 + ay;
+        else if (sy === "oben" && zentriert(ziel)) (ziel as { y: number }).y = qy1 - ay;
         else if (sy === "oben" && ziel.typ === "rechteck") ziel.y = qy1 - ay - ziel.t;
-        else if (sy === "mitte" && ziel.typ === "kreis") ziel.y = (qy0 + qy1) / 2;
+        else if (sy === "mitte" && zentriert(ziel)) (ziel as { y: number }).y = (qy0 + qy1) / 2;
         else if (sy === "mitte" && ziel.typ === "rechteck") ziel.y = (qy0 + qy1) / 2 - ziel.t / 2;
       } else {
         const [x, y] = mitte(quelle);
         const dx = r.art === "abstand" ? r.dx : 0; const dy = r.art === "abstand" ? r.dy : 0;
         if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error("Abstände müssen endliche Zahlen sein.");
-        if (ziel.typ === "kreis") { ziel.x = x + dx!; ziel.y = y + dy!; }
+        if (zentriert(ziel)) { (ziel as { x: number }).x = x + dx!; (ziel as { y: number }).y = y + dy!; }
         else if (ziel.typ === "rechteck") { ziel.x = x + dx! - ziel.b / 2; ziel.y = y + dy! - ziel.t / 2; }
       }
     }
@@ -160,7 +188,7 @@ export function BedingungenPanel({ teil, onChange }: { teil: Eigenteil; onChange
   const [randVerteilt, setRandVerteilt] = useState("2");
   const [bearbeiteIdx, setBearbeiteIdx] = useState<number | null>(null);
   const [fehler, setFehler] = useState("");
-  const optionen = teil.formen.map((f, i) => [f, i] as const).filter(([f]) => f.typ === "rechteck" || f.typ === "kreis");
+  const optionen = teil.formen.map((f, i) => [f, i] as const).filter(([f]) => f.typ === "rechteck" || f.typ === "kreis" || f.typ === "ellipse" || f.typ === "kegel" || f.typ === "kugel");
   const zahl = (s: string) => (s.trim() ? Number(s.replace(",", ".")) : NaN);
 
   const ladeRegel = (r: Bedingung, idx: number) => {

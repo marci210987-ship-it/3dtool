@@ -4,7 +4,7 @@
  * meist etwas kleiner aus, deshalb gibt es einen einstellbaren Zuschlag. Nichts davon ist gedruckt geprüft.
  */
 
-import { bereinigen, type Form } from "./zeichnen";
+import { bereinigen, bereinigenFein, type Form } from "./zeichnen";
 
 export type Schraube = "M2" | "M2.5" | "M3" | "M4" | "M5";
 export type Zweck = "durchgang" | "kern" | "einsatz";
@@ -93,8 +93,8 @@ export function schraubdom(d: DomEingabe, e: Einstellungen = STANDARD): Form[] {
   const tiefe = Math.min(d.tiefe ?? d.hoehe, d.hoehe);
   const start = bereinigen(d.fuss + d.hoehe - tiefe);
   return [
-    { typ: "kreis", x: d.x, y: d.y, r: bereinigen(aussen / 2), loch: false, z_mm: d.fuss, h_mm: d.hoehe },
-    { typ: "kreis", x: d.x, y: d.y, r: bereinigen(loch / 2), loch: true, z_mm: start },
+    { typ: "kreis", x: d.x, y: d.y, r: bereinigenFein(aussen / 2), loch: false, z_mm: d.fuss, h_mm: d.hoehe },
+    { typ: "kreis", x: d.x, y: d.y, r: bereinigenFein(loch / 2), loch: true, z_mm: start },
   ];
 }
 
