@@ -15,7 +15,7 @@ $env:PYTHONUTF8 = '1'
 $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
 $program = Split-Path -Leaf $Executable
 if (-not (Test-Path -LiteralPath $policy)) { New-Item -Path $policy -Force | Out-Null }
-if (Get-ItemPropertyValue -LiteralPath $policy -Name $program -ErrorAction SilentlyContinue) {
+if ((Get-Item -LiteralPath $policy).GetValueNames() -contains $program) {
   throw "Unerwartete vorhandene WebView2-Richtlinie für $program"
 }
 
