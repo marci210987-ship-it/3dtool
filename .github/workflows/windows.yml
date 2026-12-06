@@ -309,26 +309,24 @@ jobs:
       - name: Installierte EXE über die Oberfläche prüfen
         shell: pwsh
         run: |
-          python -m pip install uiautomation==2.0.29
-          if ($LASTEXITCODE -ne 0) { throw "Windows UI Automation konnte nicht eingerichtet werden" }
           $fc = Get-ChildItem (Join-Path $env:RUNNER_TEMP "install-freecad") -Recurse -Filter freecadcmd.exe | Select-Object -First 1
           if (-not $fc) { throw "freecadcmd.exe fehlt" }
           "FREECADCMD=$($fc.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           $env:FREECADCMD = $fc.FullName
           $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-exe-ui"
           $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-exe-webview"
+          $env:CADSTUDIO_WEBVIEW_TEST_PORT = "50243"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$env:CADSTUDIO_WEBVIEW_TEST_PORT"
           $env:PYTHONUTF8 = "1"
           $exe = Get-ChildItem @("$env:LOCALAPPDATA\CAD Studio", "$env:ProgramFiles\CAD Studio") -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "Installierte EXE-App fehlt" }
           $app = Start-Process $exe.FullName -PassThru
           try {
-            python docs/qa/beta11-windows-uia.py $app.Id
+            node scripts/check-installed-ui.mjs
             if ($LASTEXITCODE -ne 0) { throw "Oberflächenprüfung des EXE-Installers fehlgeschlagen" }
-            python scripts/check-installed-export.py
+            python scripts/check-installed-export.py --recorded
             if ($LASTEXITCODE -ne 0) { throw "Geometrieprüfung des EXE-Installers fehlgeschlagen" }
-            python docs/qa/beta11-windows-uia.py $app.Id --beta13
-            if ($LASTEXITCODE -ne 0) { throw "beta.13-Oberflächenprüfung des EXE-Installers fehlgeschlagen" }
-            python scripts/check-installed-export.py --pocket
+            python scripts/check-installed-export.py --recorded --pocket
             if ($LASTEXITCODE -ne 0) { throw "Taschengeometrie des EXE-Installers fehlerhaft" }
           } finally {
             if (-not $app.HasExited -and (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000))) {
@@ -353,6 +351,8 @@ jobs:
           if (-not $exe) { throw "MSI hat cad-studio.exe nicht installiert" }
           $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-msi-ui"
           $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-msi-webview"
+          $env:CADSTUDIO_WEBVIEW_TEST_PORT = "50244"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$env:CADSTUDIO_WEBVIEW_TEST_PORT"
           $env:PYTHONUTF8 = "1"
           $app = Start-Process $exe.FullName -PassThru
           try {
@@ -363,13 +363,11 @@ jobs:
               Start-Sleep -Seconds 1
             }
             if (-not $gesund) { throw "Installierte MSI-App antwortet nicht" }
-            python docs/qa/beta11-windows-uia.py $app.Id
+            node scripts/check-installed-ui.mjs
             if ($LASTEXITCODE -ne 0) { throw "Oberflächenprüfung des MSI-Installers fehlgeschlagen" }
-            python scripts/check-installed-export.py
+            python scripts/check-installed-export.py --recorded
             if ($LASTEXITCODE -ne 0) { throw "Geometrieprüfung des MSI-Installers fehlgeschlagen" }
-            python docs/qa/beta11-windows-uia.py $app.Id --beta13
-            if ($LASTEXITCODE -ne 0) { throw "beta.13-Oberflächenprüfung des MSI-Installers fehlgeschlagen" }
-            python scripts/check-installed-export.py --pocket
+            python scripts/check-installed-export.py --recorded --pocket
             if ($LASTEXITCODE -ne 0) { throw "Taschengeometrie des MSI-Installers fehlerhaft" }
           } finally {
             if (-not $app.HasExited) {

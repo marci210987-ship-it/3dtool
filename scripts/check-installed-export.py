@@ -26,12 +26,16 @@ def verify():
     import Part
 
     home = Path(os.environ["CADSTUDIO_HOME"])
-    step = max(home.joinpath("export").rglob("*.step"), key=lambda file: file.stat().st_mtime_ns)
+    pocket = os.environ.get("CADSTUDIO_CHECK_INSTALLED_POCKET") == "1"
+    if os.environ.get("CADSTUDIO_CHECK_INSTALLED_RECORDED") == "1":
+        step = home / "qa-exports" / ("pocket" if pocket else "b8") / "E1.step"
+    else:
+        step = max(home.joinpath("export").rglob("*.step"), key=lambda file: file.stat().st_mtime_ns)
     os.environ["BETA8_QA_OUTPUT"] = str(home)
     probe = runpy.run_path("docs/qa/beta8-unabhaengig.py")
     files = {kind: str(step.with_suffix("." + kind)) for kind in ("step", "stl", "fcstd")}
     shape, report = probe["inspect"](files)
-    if os.environ.get("CADSTUDIO_CHECK_INSTALLED_POCKET") == "1":
+    if pocket:
         verify_pocket(shape, report, probe["material"])
         print("CADSTUDIO_INSTALLED_EXPORT_VERIFIED", flush=True)
         return
@@ -76,7 +80,8 @@ if __name__ == "__main__":
         stderr=subprocess.STDOUT,
         timeout=120,
         env={**os.environ, "CADSTUDIO_CHECK_INSTALLED_NATIVE": "1", "QT_QPA_PLATFORM": "offscreen",
-             "CADSTUDIO_CHECK_INSTALLED_POCKET": "1" if "--pocket" in sys.argv else "0"},
+             "CADSTUDIO_CHECK_INSTALLED_POCKET": "1" if "--pocket" in sys.argv else "0",
+             "CADSTUDIO_CHECK_INSTALLED_RECORDED": "1" if "--recorded" in sys.argv else "0"},
     )
     print(result.stdout, end="")
     raise SystemExit(0 if result.returncode == 0 and "CADSTUDIO_INSTALLED_EXPORT_VERIFIED" in result.stdout else 1)
