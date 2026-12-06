@@ -9,6 +9,18 @@ import subprocess
 import sys
 
 
+def verify_pocket(shape, report, material):
+    expected = (10, 0, 0, 70, 40, 24)
+    assert all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(report["bounds_mm"], expected)), report
+    assert len(shape.Shells) == 1, shape.Shells
+    assert math.isclose(shape.Volume, 60 * 40 * 24 - 8 * 6 * 4, abs_tol=1e-6), report
+    probes = material(shape, 38, 21, [19.999, 20.001, 23.999])
+    assert probes == [True, False, False], probes
+    assert material(shape, 28, 21, [23.999]) == [True]
+    print(json.dumps({**report, "pocket_xy_mm": [38, 21], "bottom_mm": 20,
+                      "axis_material": probes}), flush=True)
+
+
 def verify():
     import Part
 
@@ -18,6 +30,10 @@ def verify():
     probe = runpy.run_path("docs/qa/beta8-unabhaengig.py")
     files = {kind: str(step.with_suffix("." + kind)) for kind in ("step", "stl", "fcstd")}
     shape, report = probe["inspect"](files)
+    if os.environ.get("CADSTUDIO_CHECK_INSTALLED_POCKET") == "1":
+        verify_pocket(shape, report, probe["material"])
+        print("CADSTUDIO_INSTALLED_EXPORT_VERIFIED", flush=True)
+        return
     assert all(math.isclose(a, b, abs_tol=0.001) for a, b in
                zip(report["bounds_mm"], (0, 0, 0, 61, 43, 4))), report
     cylinder, = [face for face in shape.Faces if isinstance(face.Surface, Part.Cylinder)]
@@ -58,7 +74,8 @@ if __name__ == "__main__":
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         timeout=120,
-        env={**os.environ, "CADSTUDIO_CHECK_INSTALLED_NATIVE": "1", "QT_QPA_PLATFORM": "offscreen"},
+        env={**os.environ, "CADSTUDIO_CHECK_INSTALLED_NATIVE": "1", "QT_QPA_PLATFORM": "offscreen",
+             "CADSTUDIO_CHECK_INSTALLED_POCKET": "1" if "--pocket" in sys.argv else "0"},
     )
     print(result.stdout, end="")
     raise SystemExit(0 if result.returncode == 0 and "CADSTUDIO_INSTALLED_EXPORT_VERIFIED" in result.stdout else 1)

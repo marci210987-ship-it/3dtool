@@ -1,0 +1,52 @@
+[
+  {
+    "bbox": [
+      10.0,
+      0.0,
+      0.0,
+      70.0,
+      40.0,
+      20.0
+    ],
+    "planar_pocket_mm": [
+      8,
+      6,
+      4
+    ],
+    "xy": [
+      38.0,
+      21.0
+    ],
+    "pocket_bottom_bracket": [
+      15.998999999999999,
+      16.001
+    ],
+    "step_volume": 47808.0,
+    "closed_mesh_facets": 28
+  },
+  {
+    "bbox": [
+      0.0,
+      0.0,
+      0.0,
+      60.0,
+      40.0,
+      17.0
+    ],
+    "planar_pocket_mm": [
+      8,
+      6,
+      4
+    ],
+    "xy": [
+      38.0,
+      21.0
+    ],
+    "pocket_bottom_bracket": [
+      12.998999999999999,
+      13.001
+    ],
+    "step_volume": 22608.0,
+    "closed_mesh_facets": 44
+  }
+]

@@ -326,6 +326,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Oberflächenprüfung des EXE-Installers fehlgeschlagen" }
             python scripts/check-installed-export.py
             if ($LASTEXITCODE -ne 0) { throw "Geometrieprüfung des EXE-Installers fehlgeschlagen" }
+            python docs/qa/beta11-windows-uia.py $app.Id --beta13
+            if ($LASTEXITCODE -ne 0) { throw "beta.13-Oberflächenprüfung des EXE-Installers fehlgeschlagen" }
+            python scripts/check-installed-export.py --pocket
+            if ($LASTEXITCODE -ne 0) { throw "Taschengeometrie des EXE-Installers fehlerhaft" }
           } finally {
             if (-not $app.HasExited -and (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000))) {
               Stop-Process -Id $app.Id -Force
@@ -363,6 +367,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Oberflächenprüfung des MSI-Installers fehlgeschlagen" }
             python scripts/check-installed-export.py
             if ($LASTEXITCODE -ne 0) { throw "Geometrieprüfung des MSI-Installers fehlgeschlagen" }
+            python docs/qa/beta11-windows-uia.py $app.Id --beta13
+            if ($LASTEXITCODE -ne 0) { throw "beta.13-Oberflächenprüfung des MSI-Installers fehlgeschlagen" }
+            python scripts/check-installed-export.py --pocket
+            if ($LASTEXITCODE -ne 0) { throw "Taschengeometrie des MSI-Installers fehlerhaft" }
           } finally {
             if (-not $app.HasExited) {
               $null = $app.CloseMainWindow()

@@ -100,6 +100,53 @@ def text(name, value):
     auto.SendKeys("{Ctrl}a" + value + "{Tab}", waitTime=0.15)
 
 
+def beta13():
+    press("← Zurück zur Workbench")
+    fixture = Path("docs/qa/beta12-abschluss-nachweise/installer-beta13.cadstudio.json")
+    expected = json.loads(fixture.read_text(encoding="utf-8"))
+    open_project(fixture)
+    press("Prüfquader")
+    find(None, "60 × 40 × 20 mm", contains=True)
+    press("Messen")
+    text("X (mm)", "10")
+    text("Z (mm)", "2")
+    text("Höhe (mm)", "24")
+    press("Gesamtmaß")
+    find(None, "Abmessung (Lokal) 60 × 40 × 24 mm", contains=True)
+    print("BETA13_UI_MESSEN: 60 × 40 × 24 mm nach einem Klick", flush=True)
+    press("Fertig")
+    press("Speichern")
+    saved = wait_file(Path(os.environ["CADSTUDIO_HOME"]) / "projekte")
+    for _ in range(30):
+        gespeichert = json.loads(saved.read_text(encoding="utf-8"))
+        if gespeichert["name"] == expected["name"]:
+            break
+        time.sleep(0.5)
+        saved = wait_file(Path(os.environ["CADSTUDIO_HOME"]) / "projekte")
+    assert gespeichert["name"] == expected["name"], gespeichert["name"]
+    assert gespeichert["notiz"] == expected["notiz"]
+    assert gespeichert["boxen"][0]["notiz"] == expected["boxen"][0]["notiz"]
+    part = gespeichert["eigene"][0]
+    form, = part["formen"]
+    feature, = part["flaechen_features"]
+    assert (form["x"], form["z_mm"], form["h_mm"]) == (10, 2, 24), form
+    before = expected["eigene"][0]["flaechen_features"][0]
+    assert feature["formbezug"]["fid"] == form["fid"]
+    assert feature["ebene"]["ursprung"] == [40, 20, 26], feature
+    assert feature["kontur"] == before["kontur"] and feature["tiefe_mm"] == 4, feature
+    print("BETA13_UI_SPEICHERN: Notizen erhalten, Taschenebene mitgeführt", flush=True)
+    open_project(saved)
+    press("Prüfquader")
+    find(None, "Tasche auf Fläche 1", contains=True)
+    export_project()
+    print("BETA13_UI_EXPORT: Projekt wieder geöffnet und vier Formate exportiert", flush=True)
+
+
+if "--beta13" in sys.argv:
+    beta13()
+    sys.exit(0)
+
+
 try:
     press("Neues Bauteil")
     text("B", "61")
