@@ -1,0 +1,330 @@
+{
+  "B10-ellipse": {
+    "step_mm3": 30589.55223932952,
+    "stl_mm3": 30588.2890625,
+    "3mf_mm3": 30588.2890625,
+    "triangles": 686,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      80.0,
+      60.0,
+      12.0
+    ],
+    "fcstd_minus_step_mm3": -1.8189894035458565e-11,
+    "bohrungen": [
+      {
+        "x": 19.0,
+        "y": 18.0,
+        "d": 3.317,
+        "z1": 9.685,
+        "z2": 12.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            9.685000000000002
+          ]
+        ]
+      }
+    ]
+  },
+  "B10-keil": {
+    "step_mm3": 23983.395144554514,
+    "stl_mm3": 23983.416015625,
+    "3mf_mm3": 23983.421875,
+    "triangles": 310,
+    "bounds_mm": [
+      0.0,
+      -3.453237695794087e-12,
+      0.0,
+      60.0,
+      40.00000000000345,
+      16.0
+    ],
+    "fcstd_minus_step_mm3": -3.258940705563873e-05,
+    "bohrungen": [
+      {
+        "x": 30.0,
+        "y": 20.0,
+        "d": 3.1,
+        "z1": 7.8,
+        "z2": 10.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            7.799999999999997
+          ]
+        ]
+      }
+    ]
+  },
+  "B10-kopplung": {
+    "step_mm3": 32368.784283629622,
+    "stl_mm3": 32368.78125,
+    "3mf_mm3": 32368.771484375,
+    "triangles": 612,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      80.0,
+      60.0,
+      12.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "x": 28.0,
+        "y": 29.0,
+        "d": 2.137,
+        "z1": 10.2,
+        "z2": 12.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            10.200000000000003
+          ]
+        ]
+      },
+      {
+        "x": 33.0,
+        "y": 29.0,
+        "d": 3.417,
+        "z1": 9.3,
+        "z2": 12.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            9.299999999999997
+          ]
+        ]
+      }
+    ]
+  },
+  "B10-praxis-gruppe": {
+    "step_mm3": 43130.72788198834,
+    "stl_mm3": 43130.8203125,
+    "3mf_mm3": 43130.80859375,
+    "triangles": 336,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      100.0,
+      60.0,
+      16.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "x": 35.0,
+        "y": 20.0,
+        "d": 4.2,
+        "z1": 11.0,
+        "z2": 16.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            11.0
+          ]
+        ]
+      }
+    ]
+  },
+  "B9-angehoben": {
+    "step_mm3": 10464.347729109117,
+    "stl_mm3": 10464.3720703125,
+    "3mf_mm3": 10464.3740234375,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      61.0,
+      43.0,
+      4.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "x": 30.5,
+        "y": 21.5,
+        "d": 3.317,
+        "z1": 0.8,
+        "z2": 4.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            0.7999999999999972
+          ]
+        ]
+      }
+    ]
+  },
+  "B9-duplikat": {
+    "step_mm3": 10454.922951148345,
+    "stl_mm3": 10454.9462890625,
+    "3mf_mm3": 10454.94921875,
+    "triangles": 888,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      61.0,
+      43.0,
+      4.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "x": 10.0,
+        "y": 10.0,
+        "d": 2.0,
+        "z1": 2.5,
+        "z2": 4.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            2.5
+          ]
+        ]
+      },
+      {
+        "x": 45.0,
+        "y": 12.0,
+        "d": 2.0,
+        "z1": 2.5,
+        "z2": 4.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            2.5
+          ]
+        ]
+      },
+      {
+        "x": 30.5,
+        "y": 21.5,
+        "d": 3.317,
+        "z1": 0.8,
+        "z2": 4.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            0.7999999999999972
+          ]
+        ]
+      }
+    ]
+  },
+  "B9-durchgang": {
+    "step_mm3": 10457.434661386398,
+    "stl_mm3": 10457.48046875,
+    "3mf_mm3": 10457.4814453125,
+    "triangles": 308,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      61.0,
+      43.0,
+      4.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "x": 30.5,
+        "y": 21.5,
+        "d": 3.317,
+        "z1": 0.0,
+        "z2": 4.0,
+        "material_unten": false,
+        "material_oben": false,
+        "intervalle": []
+      }
+    ]
+  },
+  "B9-gestapelt": {
+    "step_mm3": 16449.588499176538,
+    "stl_mm3": 16449.63671875,
+    "3mf_mm3": 16449.630859375,
+    "triangles": 320,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      61.0,
+      43.0,
+      14.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "x": 25.0,
+        "y": 20.0,
+        "d": 3.0,
+        "z1": 8.0,
+        "z2": 14.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            8.0
+          ]
+        ]
+      }
+    ]
+  },
+  "B9-unverschoben": {
+    "step_mm3": 10464.347729109117,
+    "stl_mm3": 10464.3720703125,
+    "3mf_mm3": 10464.3740234375,
+    "triangles": 304,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      61.0,
+      43.0,
+      4.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "bohrungen": [
+      {
+        "x": 30.5,
+        "y": 21.5,
+        "d": 3.317,
+        "z1": 0.8,
+        "z2": 4.0,
+        "material_unten": true,
+        "material_oben": false,
+        "intervalle": [
+          [
+            0.0,
+            0.7999999999999972
+          ]
+        ]
+      }
+    ]
+  }
+}

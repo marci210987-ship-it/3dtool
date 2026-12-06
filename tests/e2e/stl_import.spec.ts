@@ -148,6 +148,15 @@ test.describe("CAD Studio – STL-Import (ASCII & Binär)", () => {
       await expect(buehne).toHaveAttribute("data-stl-vorschau-anzahl", "1");
       await expect(buehne).toHaveAttribute("data-sichtbare-mesh-teile", "1");
 
+      await page.getByTestId("messen-an").click();
+      const messInfo = page.getByTestId("messen-info");
+      await messInfo.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      const canvas = buehne.locator("canvas");
+      const groesse = (await canvas.boundingBox())!;
+      await canvas.click({ position: { x: groesse.width / 2 - 15, y: groesse.height / 2 } });
+      await expect(messInfo).toContainText(/Punkt 1|Kantenlänge|Durchmesser/);
+      await page.getByTestId("messen-fertig").click();
+
       // Verschieben, Drehen, Skalieren und Duplizieren auch im Three.js-Fallback prüfen
       await page.getByTestId("teil-x").fill("15");
       await page.getByTestId("teil-drehung").fill("45");

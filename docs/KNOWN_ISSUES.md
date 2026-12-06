@@ -32,11 +32,11 @@
    - Bei einem Keil gilt die vordere Oberkante (`z_mm + Höhe`) als Bohrungsstart.
    - Offener P2-Befund der QA beta.8: Das Außenmaß im Eigenschaftenfeld und in der Statusleiste zeigt für eine lokal angehobene Platte die Höhe bis zur Oberkante (61 × 43 × 6 mm), die Maßbeschriftung am Körper die Materialdicke (4 mm). Beide Angaben sind richtig (Gesamthöhe ab Teilnullpunkt gegen Dicke), können aber verwechselt werden. Nicht geändert (keine neuen Funktionen).
 
-11. **Offene Punkte nach den Reviews von 0.9.4-beta.10 (nicht behoben, P1/P2):**
-   - Flächenfeatures (Aufbau/Ausschnitt auf einer Fläche) speichern nur eine Ebene im Teilraum: Wird die Bezugsform danach verschoben, angehoben oder gedreht, folgt das Feature nicht (ein Ausschnitt kann dann einen eingeschlossenen Hohlraum ergeben, ein Aufbau frei schweben). Sie werden immer nach Formen, Seitenlöchern und Kantenbearbeitungen ausgewertet. Features lassen sich nicht bearbeiten, nur entfernen.
+11. **Offene Punkte aus der Stabilisierung von 0.9.4:**
+   - Neue Flächenfeatures auf eindeutig unterstützten Grundkörperflächen sind ab beta.13 gekoppelt. Bei festen Ebenen in Bestandsprojekten, nicht eindeutig auflösbaren Formverbünden und nicht unterstützten Ausgangsflächen bleibt die Lage im Teilraum fest. Workbench und Export weisen darauf hin. Lage und Eintrittsöffnung nach Änderungen der Grundformen kontrollieren. Die Reihenfolge nach Formen, Seitenlöchern und Kantenbearbeitungen bleibt bestehen.
    - Flächenerkennung fasst fast koplanare Dreiecke (bis 2°, 0,08 mm) zu einer Ebene zusammen; Stufen unter etwa 0,1 mm verschmelzen.
    - Skalieren klemmt Text auf eine Mindestgröße und skaliert Fasen, Schrägen und Senkungen nicht mit.
    - „Ausrichten“ mit „dauerhaft“ setzt bei Kreis, Kegel, Kugel und Ellipse die Mitte statt der Außenkante.
    - Ein Auswahlklick leert den Wiederholen-Stapel; Tipp-Zusammenfassung (800 ms) gilt feldübergreifend.
-   - Projekt- und Boxnotizen (`notiz`) gehen beim Öffnen und Speichern über die Oberfläche verloren.
+   - Der Verlust von Projekt- und Boxnotizen in beta.12 und älteren Ständen ist in beta.13 durch Erhalt der vorhandenen Textfelder behoben.
    - Die Maßanzeige zeigt Gesamthöhe statt Dicke; Fase mit Bohrung kann Netz-Selbstüberschneidungen erzeugen; Gesamt-3MF kann ohne Hinweis fehlen, wenn die Erzeugung scheitert.

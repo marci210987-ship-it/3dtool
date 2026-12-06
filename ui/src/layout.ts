@@ -7,6 +7,7 @@ export const LIPPE_MM = 4.4;
 export type BoxArt = "raster" | "besteck";
 
 export interface Box {
+  notiz?: string;
   id: string;
   name: string;
   x: number;

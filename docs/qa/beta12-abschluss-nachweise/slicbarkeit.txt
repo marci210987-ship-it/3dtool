@@ -1,0 +1,6 @@
+F2-flaechenbezug-nachher-1.stl: Success., G-Code 498012 Bytes
+F2-flaechenbezug-nachher-1.3mf: Success., G-Code 498342 Bytes
+F3-flaechenbezug-stufe-nachher-1.stl: Success., G-Code 392778 Bytes
+F3-flaechenbezug-stufe-nachher-1.3mf: Success., G-Code 392889 Bytes
+B9-angehoben-1.stl: Success., G-Code 191750 Bytes
+B9-angehoben-1.3mf: Success., G-Code 191587 Bytes

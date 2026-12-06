@@ -75,13 +75,14 @@ export function anProjekt(
   nurKabel = false,
   gehaeuse: GehaeuseDaten = { oeffnungen: [] },
   nurGehaeuse = false,
+  notiz = "",
 ) {
   return {
     format: PROJEKT_FORMAT,
     version: PROJEKT_FORMAT_VERSION,
     name,
     schublade,
-    notiz: "",
+    notiz,
     eigene,
     nur_eigene: nurEigene,
     ersatzteile,
@@ -93,6 +94,7 @@ export function anProjekt(
     boxen: boxen.map((box) => ({
       id: box.id,
       name: box.name,
+      notiz: box.notiz ?? "",
       x: box.x,
       y: box.y,
       ex: box.ex,
@@ -158,6 +160,7 @@ export function boxVonServer(roh: Record<string, unknown>): Box {
   return {
     id: String(roh.id),
     name: String(roh.name || roh.id),
+    notiz: typeof roh.notiz === "string" ? roh.notiz : "",
     x: Number(roh.x),
     y: Number(roh.y),
     ex: Number(roh.ex),

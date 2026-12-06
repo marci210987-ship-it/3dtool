@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 0.9.4-beta.13 – Korrekturen aus der unabhängigen Abschlussprüfung
+
+QA-Branch `qa/0.9.4-beta.12-final-validation`, Basis `076ff1b` (0.9.4-beta.12). EXE `0.9.4-beta.13`, MSI `0.9.4.13`. Projektformat v2.
+
+- **Messen:** Ein Klick während einer laufenden Vorschau wird am aktuellen Netz ausgewertet. Fehlgeschlagene Vorschauen geben keine CAD-Messungen am zurückgehaltenen alten Netz aus. Bei identischen Netzdaten bleiben gültige Einträge erhalten.
+- **Projektdateien:** Vorhandene Projekt- und Boxnotizen bleiben beim Öffnen, Bearbeiten und Speichern erhalten.
+- **Flächenbearbeitungen:** Neu erzeugte Bearbeitungen auf eindeutig unterstützten Grundkörperflächen folgen ihrer Bezugsform bei normalen Lage- und Maßänderungen. Bei festen oder nicht mehr eindeutig zuordenbaren Ebenen erscheinen Hinweise in der Workbench und beim Export.
+- **Installer:** Der Windows-Workflow bedient EXE und MSI per Windows UI Automation und prüft das exportierte Sackloch in den vier Ausgabeformaten durch FreeCAD-Reimport.
+
 ## 0.9.4-beta.12 – Messwerkzeug: Gesamtmaß geht nicht mehr verloren
 
 Branch `integration/0.9.4-beta` (Draft-PR #13), Basis `412ee15` (0.9.4-beta.11), Korrektur über PR #24. Windows: EXE-Version `0.9.4-beta.12`, MSI-Version `0.9.4.12`, unsigniert, FreeCAD 1.1.x separat. Keine neuen Funktionen, Projektformat unverändert.

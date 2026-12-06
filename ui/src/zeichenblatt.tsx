@@ -40,6 +40,7 @@ import {
   IconZylinder,
 } from "./icons";
 import { FlaecheDirektPanel } from "./flaeche_panel";
+import { flaechenBezuegeAktualisieren, flaechenFormbezug, hatFesteFlaechenbearbeitungen } from "./flaechenbezug";
 import { entwurfFehler, featureAusEntwurf, featureName, konturAusEntwurf, leererEntwurf, type FlaechenEntwurf, type PlanareFlaeche } from "./flaeche";
 import { dateiText, type ImportErgebnis, leseDxf, leseSvg, zuFormen } from "./import";
 import { leseStlBuffer } from "./stl_import";
@@ -408,7 +409,10 @@ export function Zeichnen({
     setHistorieFehler("");
     let ergebnis: Eigenteil[];
     try {
-      ergebnis = neu.map((t) => formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t))));
+      ergebnis = neu.map((t) => {
+        const aufgeloest = formAbhaengigkeitenAktualisieren(bedingungenAnwenden(bedingungenBereinigen(t)));
+        return flaechenBezuegeAktualisieren(teile.find((alt) => alt.id === t.id), aufgeloest);
+      });
     } catch (e) {
       // Eine Änderung (auch am Bezugsobjekt) würde eine Bedingung verletzen: nichts übernehmen, Konflikt melden (B4-04)
       setHistorieFehler(`Änderung nicht übernommen: ${(e as Error).message}`);
@@ -2776,7 +2780,19 @@ export function Zeichnen({
                       setFlaecheDirektFehler("Die Kontur lässt sich nicht übernehmen.");
                       return;
                     }
-                    aendereTeil((t) => ({ ...t, flaechen_features: [...(t.flaechen_features ?? []), feature] }));
+                    const bezug = flaechenFormbezug(teil, planareFlaeche);
+                    aendereTeil((t) => {
+                      if (!bezug) return { ...t, flaechen_features: [...(t.flaechen_features ?? []), feature] };
+                      const formen = [...t.formen];
+                      const form = formen[bezug.index];
+                      const fid = form.fid ?? crypto.randomUUID();
+                      if (!form.fid) formen[bezug.index] = { ...form, fid };
+                      return {
+                        ...t,
+                        formen,
+                        flaechen_features: [...(t.flaechen_features ?? []), { ...feature, formbezug: { ...bezug.seite, fid } }],
+                      };
+                    });
                     setPlanareFlaeche(null);
                     setFlaecheZeichnet(false);
                     setFlaecheEntwurf(leererEntwurf());
@@ -4176,6 +4192,11 @@ export function Zeichnen({
             )}
             {!teil.mesh_stl && (
               <>
+              {hatFesteFlaechenbearbeitungen(teil) && (
+                <p className="hinweis" data-testid="flaeche-fester-bezug">
+                  Flächenbearbeitungen bleiben fest im Bauteil. Nach Änderungen an Formen Lage und Öffnung prüfen.
+                </p>
+              )}
               {historieFehler && (
                 <p className="fehler" role="alert" data-testid="historie-fehler" style={{ marginBottom: 6 }}>
                   {historieFehler}

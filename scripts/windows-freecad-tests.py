@@ -42,10 +42,16 @@ def main():
 
     env = {**os.environ, NATIVE_FLAG: "1", "QT_QPA_PLATFORM": "offscreen"}
     command = "import runpy; runpy.run_path('scripts/windows-freecad-tests.py', run_name='__main__')\n"
-    run = subprocess.run(
-        [os.environ["FREECADCMD"]], input=command, encoding="utf-8", errors="replace",
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT, env=env, timeout=600,
-    )
+    try:
+        run = subprocess.run(
+            [os.environ["FREECADCMD"]], input=command, encoding="utf-8", errors="replace",
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ROOT, env=env, timeout=600,
+        )
+    except subprocess.TimeoutExpired as exc:
+        # TimeoutExpired carries bytes even with subprocess text mode enabled.
+        if exc.stdout:
+            print(exc.stdout.decode("utf-8", errors="replace"), end="", flush=True)
+        raise
     print(run.stdout, end="", flush=True)
     return 0 if result.wasSuccessful() and run.returncode == 0 and NATIVE_DONE in run.stdout else 1
 

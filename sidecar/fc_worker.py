@@ -2029,9 +2029,11 @@ def baue_teil(teil: dict, out_dir: Path, dateistaemme: set[str] | None = None) -
 
             hinweise.extend("%s: %s" % (teil.get("name") or datei_id, h) for h in druckhinweise(shape))
             if teil["rolle"] == "eigen":
-                from sidecar.eigenteil import kleine_details_hinweise
+                from sidecar.eigenteil import flaechenbezug_hinweise, kleine_details_hinweise
 
-                hinweise.extend("%s: %s" % (teil.get("name") or datei_id, h) for h in kleine_details_hinweise((teil.get("params") or {}).get("Formen")))
+                params = teil.get("params") or {}
+                details = kleine_details_hinweise(params.get("Formen")) + flaechenbezug_hinweise(params)
+                hinweise.extend("%s: %s" % (teil.get("name") or datei_id, h) for h in details)
         params = dict(teil["params"])
         formen_text = ""
         if teil["rolle"] == "eigen":
@@ -2287,9 +2289,11 @@ def vorschau_netze(anfrage: dict) -> dict:
             if teil.get("rolle") in ("eigen", "ersatzteil", "kabel", "gehaeuse"):
                 hinweise.extend("%s: %s" % (teil.get("name") or teil.get("id"), h) for h in druckhinweise(shape))
         if teil.get("rolle") == "eigen":
-            from sidecar.eigenteil import kleine_details_hinweise
+            from sidecar.eigenteil import flaechenbezug_hinweise, kleine_details_hinweise
 
-            hinweise.extend("%s: %s" % (teil.get("name") or teil.get("id"), h) for h in kleine_details_hinweise((teil.get("params") or {}).get("Formen")))
+            params = teil.get("params") or {}
+            details = kleine_details_hinweise(params.get("Formen")) + flaechenbezug_hinweise(params)
+            hinweise.extend("%s: %s" % (teil.get("name") or teil.get("id"), h) for h in details)
     return {"netze": netze, "hinweise": hinweise}
 
 

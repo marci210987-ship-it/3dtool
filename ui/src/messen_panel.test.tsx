@@ -67,7 +67,7 @@ describe("Messleiste", () => {
     expect(onLoeschen).toHaveBeenCalledOnce();
   });
 
-  it("sperrt Gesamtmaß, solange die Geometrie neu berechnet wird (Messung ginge sonst verloren)", async () => {
+  it("nimmt Gesamtmaß bei laufender Vorschau an und sperrt es bei einem Vorschaufehler", async () => {
     cleanup();
     const benutzer = userEvent.setup();
     const onKoerper = vi.fn();
@@ -76,14 +76,14 @@ describe("Messleiste", () => {
       <MessenAktionen zustand={aktiv} onNeu={vi.fn()} onLoeschen={vi.fn()} onBeenden={vi.fn()} onKoerper={onKoerper} koerperMoeglich geometrieRechnet />,
     );
     const knopf = screen.getByTestId("messen-koerper") as HTMLButtonElement;
+    expect(knopf.disabled).toBe(false);
+    await benutzer.click(knopf);
+    expect(onKoerper).toHaveBeenCalledWith(true);
+    rerender(
+      <MessenAktionen zustand={aktiv} onNeu={vi.fn()} onLoeschen={vi.fn()} onBeenden={vi.fn()} onKoerper={onKoerper} koerperMoeglich geometrieFehler />,
+    );
     expect(knopf.disabled).toBe(true);
     await benutzer.click(knopf);
-    expect(onKoerper).not.toHaveBeenCalled();
-    rerender(
-      <MessenAktionen zustand={aktiv} onNeu={vi.fn()} onLoeschen={vi.fn()} onBeenden={vi.fn()} onKoerper={onKoerper} koerperMoeglich geometrieRechnet={false} />,
-    );
-    expect((screen.getByTestId("messen-koerper") as HTMLButtonElement).disabled).toBe(false);
-    await benutzer.click(screen.getByTestId("messen-koerper"));
     expect(onKoerper).toHaveBeenCalledOnce();
   });
 });

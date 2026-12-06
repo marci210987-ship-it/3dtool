@@ -37,6 +37,7 @@ export function App() {
   const [letzteAnsicht, setLetzteAnsicht] = useState<Exclude<Ansicht, "einstellungen">>("start");
   const [schritt, setSchritt] = useState(1);
   const [name, setName] = useState("Schublade");
+  const [notiz, setNotiz] = useState("");
   const [schublade, setSchublade] = useState<Schublade>(leereSchublade());
   const [boxen, setBoxen] = useState<Box[]>([]);
   const [eigene, setEigene] = useState<Eigenteil[]>([]);
@@ -124,13 +125,13 @@ export function App() {
   }, [nurEigene, eigene, exportUmfang, exportKontext]);
 
   const exportProjekt = useMemo(
-    () => anProjekt(name, schublade, boxen, exportEigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse),
-    [name, schublade, boxen, exportEigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse],
+    () => anProjekt(name, schublade, boxen, exportEigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse, notiz),
+    [name, schublade, boxen, exportEigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse, notiz],
   );
 
   const projekt = useMemo(
-    () => anProjekt(name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse),
-    [name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse],
+    () => anProjekt(name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse, notiz),
+    [name, schublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse, notiz],
   );
 
   useEffect(() => {
@@ -178,7 +179,7 @@ export function App() {
           bauraum_mm: (r.result?.bauraum_mm as number[]) ?? schublade.bauraum_mm,
         });
         setSchublade(neueSchublade);
-        sicherung.basisSetzen(anProjekt(name, neueSchublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse));
+        sicherung.basisSetzen(anProjekt(name, neueSchublade, boxen, eigene, nurEigene, ersatzteile, nurErsatz, kabel, nurKabel, gehaeuse, nurGehaeuse, notiz));
       }
     }).catch(() => undefined);
     (async () => {
@@ -375,12 +376,14 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
     const geladenNurKabel = Boolean(roh.nur_kabel);
     const geladenesGehaeuse = (roh.gehaeuse as GehaeuseDaten) || { oeffnungen: [] };
     const geladenNurGehaeuse = Boolean(roh.nur_gehaeuse);
-    const normalisiert = anProjekt(geladenName, geladenSchublade, geladenBoxen, geladeneEigene, geladenNurEigene, geladeneErsatz, geladenNurErsatz, geladenesKabel, geladenNurKabel, geladenesGehaeuse, geladenNurGehaeuse);
+    const geladeneNotiz = typeof roh.notiz === "string" ? roh.notiz : "";
+    const normalisiert = anProjekt(geladenName, geladenSchublade, geladenBoxen, geladeneEigene, geladenNurEigene, geladeneErsatz, geladenNurErsatz, geladenesKabel, geladenNurKabel, geladenesGehaeuse, geladenNurGehaeuse, geladeneNotiz);
 
     projektWechseln(pfad);
     const id = projektIdentitaet.current;
     projektBegonnen.current = true;
     setName(geladenName);
+    setNotiz(geladeneNotiz);
     setSchublade(geladenSchublade);
     setBoxen(geladenBoxen);
     setEigene(geladeneEigene);
@@ -570,7 +573,7 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
           if (!sicherung.wechseln()) return;
           projektWechseln();
           setEigene(teile); setBoxen([]); setNurEigene(true); setNurErsatz(false); setNurKabel(false); setNurGehaeuse(false);
-          setName("Passungskalibrierung"); setSpeicherpfad(""); setErgebnis(null); setPlan(null); setSchritt(4); setAnsicht("arbeit");
+          setName("Passungskalibrierung"); setNotiz(""); setSpeicherpfad(""); setErgebnis(null); setPlan(null); setSchritt(4); setAnsicht("arbeit");
           void planAbrufen(anProjekt("Passungskalibrierung", schublade, [], teile, true)).then(({ antwort, aktuell }) => { if (aktuell && antwort.result) setPlan(antwort.result); });
         }} />
   );
@@ -667,7 +670,7 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
               material: String(einstellungen.material ?? "PLA"),
               nutzhoehe_mm: Number(einstellungen.nutzhoehe_mm ?? 80),
             });
-            setName("Schublade");
+            setName("Schublade"); setNotiz("");
             setSchublade(neuSchublade);
             setBoxen([]);
             setEigene([]);
@@ -711,7 +714,7 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
               if (!aktuell()) return;
               projektWechseln();
               const start = ersatzStart(katalog);
-              setName("Ersatzteil");
+              setName("Ersatzteil"); setNotiz("");
               setBoxen([]);
               setEigene([]);
               setNurEigene(false);
@@ -727,7 +730,7 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
             if (id === "zeichnen") {
               projektWechseln();
               const start = [neuesTeil([])];
-              setName("Eigene Teile");
+              setName("Eigene Teile"); setNotiz("");
               setBoxen([]);
               setEigene(start);
               setNurEigene(true);
@@ -751,7 +754,7 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
               if (!aktuell()) return;
               projektWechseln();
               const start = kabelStart(katalog);
-              setName("Kabelmanagement");
+              setName("Kabelmanagement"); setNotiz("");
               setBoxen([]);
               setEigene([]);
               setNurEigene(false);
@@ -766,7 +769,7 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
             }
             if (id === "gehaeuse") {
               projektWechseln();
-              setName("Elektronikgehäuse");
+              setName("Elektronikgehäuse"); setNotiz("");
               setBoxen([]);
               setEigene([]);
               setNurEigene(false);
@@ -1093,6 +1096,7 @@ Soll sie überschrieben werden?`)) antwort = await sende(true);
                 </>
               )}
               <Zeichnen
+                key={projektIdentitaet.current?.id}
                 teile={eigene}
                 projektName={name}
                 onChange={eigeneAktualisieren}

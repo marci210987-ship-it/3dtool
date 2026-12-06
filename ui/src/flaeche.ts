@@ -35,6 +35,7 @@ export interface FlaechenFeature {
   ebene: FlaechenEbene;
   kontur: FlaechenKontur;
   aktiv?: boolean;
+  formbezug?: import("./flaechenbezug").FlaechenFormbezug;
 }
 
 export interface FlaechenEntwurf {

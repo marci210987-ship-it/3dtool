@@ -173,8 +173,7 @@ test("Geneigtes Bauteil aufsetzen, messen und in X/Y/Z positionieren", async ({ 
 
   await page.getByTestId("ausrichtung").locator("summary").click();
   await page.getByTestId("messen-an").click();
-  // Ein einzelner Klick genügt: Gesamtmaß ist gesperrt, solange die Vorschau rechnet (Produktkorrektur beta.12),
-  // und Playwright wartet vor dem Klick, bis der Knopf freigegeben ist.
+  // Ein einzelner Klick genügt. Während der Berechnung wartet die Messung auf die aktuelle Vorschau.
   await page.getByTestId("messen-koerper").click({ modifiers: ["Shift"] });
   await expect(page.getByTestId("messen-wert-abmessung")).toContainText("Abmessung (Welt) 150 ×");
   await expect(page.getByTestId("messen-wert-volumen")).toContainText(/90.?000/);

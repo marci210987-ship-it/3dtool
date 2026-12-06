@@ -319,3 +319,9 @@ Gemeinsame Funktionen: Prüfung `pruefeMass`, Konstanten `MASS_MIN_MM`/`MIN_MASS
 **Bauraum.** Der Worker prüft den Bauraum des Druckprofils (`bauraum_mm` im Auftrag, Voreinstellung 256 mm) mit Toleranz 0,2 mm.
 
 **Datenverlustschutz.** „Speichern“ in eine vorhandene fremde Datei verlangt Bestätigung (`existiert`, `ersetzen`); Kombinieren verwirft keine Features, sondern lehnt ab.
+
+## 16. Zuordnung planarer Flächen zu einer Grundform (beta.13)
+
+Die Erkennung vergleicht Normale und Lage der tessellierten Fläche mit planaren Seiten unterstützter Grundkörper. Die Ebenentoleranz von 0,001 mm und das Skalarproduktkriterium von 1 − 10⁻⁶ dienen nur diesem Vergleich. Eindeutigkeit und vollständige Abdeckung der gewählten Fläche sind erforderlich. Diese Toleranzen ändern weder gespeicherte Maße noch geometrische Mindestgrößen.
+
+Die optionale Form-ID mit Achse und Vorzeichen identifiziert die Bezugsfläche. Die Kontur im Flächenkoordinatensystem und die Extrusionstiefe bleiben bei der starren Mitführung exakt erhalten. Historische und mehrdeutige Ebenen bleiben im Bauteilkoordinatensystem. Ein Hinweis vor dem Export fordert zur Kontrolle von Lage und Öffnung auf.

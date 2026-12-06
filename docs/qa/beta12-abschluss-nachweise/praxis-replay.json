@@ -1,0 +1,288 @@
+{
+  "A-handyhalter-1": {
+    "step_mm3": 179441.2587784839,
+    "stl_mm3": 179441.5625,
+    "3mf_mm3": 179441.515625,
+    "triangles": 1560,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      150.0,
+      111.64956052820513,
+      84.87387276680401
+    ],
+    "fcstd_minus_step_mm3": 3.725290298461914e-09,
+    "step_referenz_mm3": 179441.2587784839,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "B-usb-organizer-1": {
+    "step_mm3": 149388.07384799072,
+    "stl_mm3": 149400.296875,
+    "3mf_mm3": 149400.3125,
+    "triangles": 6036,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      120.0,
+      70.0,
+      20.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "step_referenz_mm3": 149388.07384799072,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "C-elektronikgehaeuse-1": {
+    "step_mm3": 32478.98820130623,
+    "stl_mm3": 32474.3046875,
+    "3mf_mm3": 32474.294921875,
+    "triangles": 2848,
+    "bounds_mm": [
+      -4.440892098501e-16,
+      -2.886579864025407e-15,
+      0.0,
+      80.8,
+      52.8,
+      29.2
+    ],
+    "fcstd_minus_step_mm3": -3.637978807091713e-12,
+    "step_referenz_mm3": 32478.98820130623,
+    "referenz_max_huelle_diff_mm": 2.220446049250313e-16
+  },
+  "C-elektronikgehaeuse-2": {
+    "step_mm3": 17863.136291927174,
+    "stl_mm3": 17863.228515625,
+    "3mf_mm3": 17863.23046875,
+    "triangles": 1212,
+    "bounds_mm": [
+      -2.6,
+      -2.6000000000000014,
+      -1.9594348786352e-16,
+      86.0,
+      58.0,
+      6.200000000000007
+    ],
+    "fcstd_minus_step_mm3": 1.4551915228366852e-11,
+    "step_referenz_mm3": 17863.136291927174,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "D-montagewinkel-1": {
+    "step_mm3": 25349.02379384957,
+    "stl_mm3": 25349.173828125,
+    "3mf_mm3": 25349.173828125,
+    "triangles": 628,
+    "bounds_mm": [
+      -15.48076211353,
+      -0.186533479473,
+      6.0,
+      72.961524227063,
+      66.373066958946,
+      44.0
+    ],
+    "fcstd_minus_step_mm3": 6.864866008982062e-09,
+    "step_referenz_mm3": 25349.02379384957,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "E-stl-ersatzteil-1": {
+    "stl_mm3": 146074.75,
+    "3mf_mm3": 146074.734375,
+    "bounds_mm": [
+      13.0,
+      -7.0,
+      3.0,
+      128.0,
+      123.84017181396484,
+      96.9692611694336
+    ],
+    "triangles": 40,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "F-geneigte-flaeche-1": {
+    "step_mm3": 65229.7194478721,
+    "stl_mm3": 65229.71875,
+    "3mf_mm3": 65229.71875,
+    "triangles": 60,
+    "bounds_mm": [
+      0.0,
+      -7.524443153170539,
+      -1.1961986956521287e-11,
+      64.0,
+      50.75030370932254,
+      36.40616425029492
+    ],
+    "fcstd_minus_step_mm3": -8.731149137020111e-10,
+    "step_referenz_mm3": 65229.7194478721,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "G-montageadapter-1": {
+    "step_mm3": 10043.650459150636,
+    "stl_mm3": 10043.8916015625,
+    "3mf_mm3": 10043.8896484375,
+    "triangles": 604,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      64.0,
+      32.0,
+      5.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "step_referenz_mm3": 10043.650459150636,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "H-sensoraufnahme-1": {
+    "step_mm3": 31883.958039499328,
+    "stl_mm3": 31883.962890625,
+    "3mf_mm3": 31883.962890625,
+    "triangles": 28,
+    "bounds_mm": [
+      0.0,
+      -5.130302149889094,
+      -9.633183140067558e-12,
+      58.0,
+      39.8989291189681,
+      26.750134614858155
+    ],
+    "fcstd_minus_step_mm3": 1.0186340659856796e-10,
+    "step_referenz_mm3": 31883.958039499328,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "H-sensoraufnahme-2": {
+    "step_mm3": 1980.0,
+    "stl_mm3": 1980.0,
+    "3mf_mm3": 1980.0,
+    "triangles": 12,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      26.75,
+      22.0,
+      18.0,
+      5.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "step_referenz_mm3": 1980.0,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "I-kalibrierplaettchen-1": {
+    "step_mm3": 1513.9999999999995,
+    "stl_mm3": 1514.0,
+    "3mf_mm3": 1514.0,
+    "triangles": 28,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      28.0,
+      18.0,
+      8.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "step_referenz_mm3": 1513.9999999999995,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "J-handyhalter-1": {
+    "step_mm3": 104238.28150753907,
+    "stl_mm3": 104238.2734375,
+    "3mf_mm3": 104238.2734375,
+    "triangles": 64,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      108.0,
+      83.23934226414411,
+      68.0724186495251
+    ],
+    "fcstd_minus_step_mm3": -1.7462298274040222e-09,
+    "step_referenz_mm3": 104238.28150753907,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "K-sensorgehaeuse-1": {
+    "step_mm3": 34841.562022726524,
+    "stl_mm3": 34836.265625,
+    "3mf_mm3": 34836.25390625,
+    "triangles": 2848,
+    "bounds_mm": [
+      -4.440892098501e-16,
+      0.0,
+      0.0,
+      91.0,
+      58.0,
+      31.8
+    ],
+    "fcstd_minus_step_mm3": -2.9103830456733704e-11,
+    "step_referenz_mm3": 34841.562022726524,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "K-sensorgehaeuse-2": {
+    "step_mm3": 18423.812255436267,
+    "stl_mm3": 18423.908203125,
+    "3mf_mm3": 18423.91015625,
+    "triangles": 1212,
+    "bounds_mm": [
+      -2.2,
+      -2.200000000000003,
+      -1.9594348786352e-16,
+      95.4,
+      62.400000000000006,
+      5.800000000000008
+    ],
+    "fcstd_minus_step_mm3": -7.275957614183426e-12,
+    "step_referenz_mm3": 18423.812255436267,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "L-montagewinkel-1": {
+    "step_mm3": 45952.54846187872,
+    "stl_mm3": 45952.96875,
+    "3mf_mm3": 45952.96875,
+    "triangles": 904,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      76.0,
+      46.0,
+      48.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "step_referenz_mm3": 45952.54846187872,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "M-organizer-1": {
+    "step_mm3": 113301.62274509536,
+    "stl_mm3": 113308.125,
+    "3mf_mm3": 113308.125,
+    "triangles": 340,
+    "bounds_mm": [
+      0.0,
+      0.0,
+      0.0,
+      102.0,
+      62.0,
+      22.0
+    ],
+    "fcstd_minus_step_mm3": 0.0,
+    "step_referenz_mm3": 113301.62274509536,
+    "referenz_max_huelle_diff_mm": 0.0
+  },
+  "N-prueflehre-1": {
+    "step_mm3": 88195.2772495682,
+    "stl_mm3": 88195.2578125,
+    "3mf_mm3": 88195.2578125,
+    "triangles": 72,
+    "bounds_mm": [
+      0.0,
+      -7.0169209133517665,
+      -1.2446932373677555e-11,
+      71.0,
+      55.78846346746677,
+      38.53547846231238
+    ],
+    "fcstd_minus_step_mm3": -6.1409082263708115e-09,
+    "step_referenz_mm3": 88195.2772495682,
+    "referenz_max_huelle_diff_mm": 0.0
+  }
+}

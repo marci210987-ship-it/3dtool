@@ -66,20 +66,26 @@ test.describe("Messen und nachlaufende Vorschau (mit FreeCAD)", () => {
     await einmalMessenUndHalten(page);
   });
 
-  test("bei verzögertem Vorschauaufbau ist Gesamtmaß gesperrt und danach ein Klick ausreichend", async ({ page }) => {
+  test("ein Gesamtmaß-Klick zwischen verzögerten Vorschauen misst den finalen Körper", async ({ page }) => {
     await vorbereiten(page);
     await page.getByTestId("messen-an").click();
+    let fortsetzen = () => {};
+    const warten = new Promise<void>((freigeben) => { fortsetzen = freigeben; });
     await page.route("**/api", async (route) => {
-      if ((route.request().postData() ?? "").includes('"cmd":"vorschau"')) await new Promise((r) => setTimeout(r, 3000));
+      if ((route.request().postData() ?? "").includes('"cmd":"vorschau"')) await warten;
       await route.continue();
     });
-    await page.getByTestId("teil-x").fill("40");
-    await expect(page.getByTestId("messen-koerper")).toBeDisabled();
-    // Ein Klick auf die gesperrte Schaltfläche bewirkt nichts und darf auch nichts löschen
-    await page.getByTestId("messen-koerper").click({ force: true, modifiers: ["Shift"] });
-    await expect(eintraege(page)).toHaveCount(0);
-    await expect(page.getByTestId("messen-koerper")).toBeEnabled({ timeout: 60000 });
-    await einmalMessenUndHalten(page);
+    try {
+      await formHoehe(page, "12");
+      await expect(page.getByTestId("ansicht3d-status")).toContainText("rechnet");
+      await page.getByTestId("messen-koerper").click({ modifiers: ["Shift"] });
+      await page.getByTestId("form-h").fill("14");
+      await expect(eintraege(page)).toHaveCount(0);
+    } finally {
+      fortsetzen();
+    }
+    await expect(eintraege(page)).toHaveCount(1, { timeout: 60000 });
+    await expect(eintraege(page)).toContainText("80 × 40 × 14 mm");
   });
 
   test("mehrere schnell aufeinanderfolgende Geometrieänderungen: ein Klick, Endzustand gemessen", async ({ page }) => {
@@ -90,6 +96,43 @@ test.describe("Messen und nachlaufende Vorschau (mit FreeCAD)", () => {
     await formHoehe(page, "12");
     await einmalMessenUndHalten(page);
     await expect(page.getByTestId("ansicht3d-info")).toContainText("80 × 40 × 12 mm");
+  });
+
+  test("ausstehendes Gesamtmaß gehört zum beim Klick gewählten Teil und Werkzeugwechsel beendet Messen", async ({ page }) => {
+    await vorbereiten(page);
+    await page.getByTestId("teil-neu").click();
+    await page.getByTestId("gk-b").fill("40");
+    await page.getByTestId("gk-t").fill("20");
+    await page.getByTestId("gk-h").fill("5");
+    await page.getByTestId("gk-hinzu").click();
+    const status = page.getByTestId("ansicht3d-status");
+    await expect(status).toHaveText("aktuell", { timeout: 60000 });
+    const bauteile = page.locator(".teileliste > ul > li > .baum-zeile button").filter({ hasText: /Eigenes Teil/ });
+    await bauteile.nth(1).click();
+    await page.getByTestId("messen-an").click();
+
+    let fortsetzen = () => {};
+    const warten = new Promise<void>((freigeben) => { fortsetzen = freigeben; });
+    await page.route("**/api", async (route) => {
+      if (route.request().postDataJSON().cmd === "vorschau") await warten;
+      await route.continue();
+    });
+    try {
+      await page.getByTestId("teil-x").fill("120");
+      await expect(status).toHaveText("rechnet …");
+      await page.getByTestId("messen-koerper").click({ modifiers: ["Shift"] });
+      await bauteile.nth(0).click();
+      await expect(eintraege(page)).toHaveCount(0);
+    } finally {
+      fortsetzen();
+    }
+    await expect(eintraege(page)).toHaveCount(1, { timeout: 60000 });
+    await expect(eintraege(page)).toContainText("40 × 20 × 5 mm");
+    await page.getByTestId("werkzeug-drehen").click();
+    await expect(page.getByTestId("messen-an")).toHaveAttribute("aria-pressed", "false");
+    await page.getByTestId("werkzeug-wahl").click();
+    await page.getByTestId("messen-an").click();
+    await expect(eintraege(page)).toHaveCount(0);
   });
 
   test("angelegte Messeinträge bleiben erhalten, wenn die Neuberechnung dieselbe Geometrie liefert", async ({ page }) => {
@@ -104,8 +147,8 @@ test.describe("Messen und nachlaufende Vorschau (mit FreeCAD)", () => {
       await route.continue();
     });
     await page.getByTestId("teil-name").fill("Umbenanntes Teil");
-    await expect(page.getByTestId("messen-koerper")).toBeDisabled();
-    await expect(page.getByTestId("messen-koerper")).toBeEnabled({ timeout: 60000 });
+    await expect(page.getByTestId("ansicht3d-status")).toContainText("rechnet");
+    await expect(page.getByTestId("ansicht3d-status")).toContainText("aktuell", { timeout: 60000 });
     await page.waitForTimeout(500);
     expect(await signatur(page)).toBe(vorher);
     await expect(eintraege(page)).toHaveCount(1);

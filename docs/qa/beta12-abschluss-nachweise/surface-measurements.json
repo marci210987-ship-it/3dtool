@@ -1,0 +1,338 @@
+{
+  "ausschneiden-x0-z0-r0": {
+    "ok": true,
+    "fehler": [],
+    "hinweise": [
+      "Masse in Gramm ist eine Sch\u00e4tzung \u00fcber das CAD-Volumen, kein gewogenes Teil."
+    ],
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "volume": 47886.90266447077,
+    "z_range": [
+      0.0,
+      20.0
+    ],
+    "cylinders": [
+      [
+        30.0,
+        20.0,
+        20.05
+      ]
+    ],
+    "axis_material": {
+      "(30, 20, 16.1)": false,
+      "(30, 20, 17.9)": false,
+      "(30, 20, 18.1)": false,
+      "(30, 20, 19.9)": false,
+      "(30, 20, 20.1)": false,
+      "(30, 20, 21.9)": false,
+      "(30, 20, 22.1)": false,
+      "(30, 20, 23.9)": false,
+      "(30, 20, 24.1)": false,
+      "(40, 20, 16.1)": true,
+      "(40, 20, 17.9)": true,
+      "(40, 20, 18.1)": true,
+      "(40, 20, 19.9)": true,
+      "(40, 20, 20.1)": false,
+      "(40, 20, 21.9)": false,
+      "(40, 20, 22.1)": false,
+      "(40, 20, 23.9)": false,
+      "(40, 20, 24.1)": false
+    }
+  },
+  "ausschneiden-x10-z0-r0": {
+    "ok": true,
+    "fehler": [],
+    "hinweise": [
+      "Masse in Gramm ist eine Sch\u00e4tzung \u00fcber das CAD-Volumen, kein gewogenes Teil."
+    ],
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "volume": 47886.90266447077,
+    "z_range": [
+      0.0,
+      20.0
+    ],
+    "cylinders": [
+      [
+        30.0,
+        20.0,
+        20.05
+      ]
+    ],
+    "axis_material": {
+      "(30, 20, 16.1)": false,
+      "(30, 20, 17.9)": false,
+      "(30, 20, 18.1)": false,
+      "(30, 20, 19.9)": false,
+      "(30, 20, 20.1)": false,
+      "(30, 20, 21.9)": false,
+      "(30, 20, 22.1)": false,
+      "(30, 20, 23.9)": false,
+      "(30, 20, 24.1)": false,
+      "(40, 20, 16.1)": true,
+      "(40, 20, 17.9)": true,
+      "(40, 20, 18.1)": true,
+      "(40, 20, 19.9)": true,
+      "(40, 20, 20.1)": false,
+      "(40, 20, 21.9)": false,
+      "(40, 20, 22.1)": false,
+      "(40, 20, 23.9)": false,
+      "(40, 20, 24.1)": false
+    }
+  },
+  "ausschneiden-x0-z2-r0": {
+    "ok": true,
+    "fehler": [],
+    "hinweise": [
+      "Masse in Gramm ist eine Sch\u00e4tzung \u00fcber das CAD-Volumen, kein gewogenes Teil."
+    ],
+    "valid": true,
+    "solids": 1,
+    "shells": 2,
+    "volume": 47885.48894777665,
+    "z_range": [
+      0.0,
+      20.0
+    ],
+    "cylinders": [
+      [
+        30.0,
+        20.0,
+        18.05
+      ]
+    ],
+    "axis_material": {
+      "(30, 20, 16.1)": false,
+      "(30, 20, 17.9)": false,
+      "(30, 20, 18.1)": true,
+      "(30, 20, 19.9)": true,
+      "(30, 20, 20.1)": false,
+      "(30, 20, 21.9)": false,
+      "(30, 20, 22.1)": false,
+      "(30, 20, 23.9)": false,
+      "(30, 20, 24.1)": false,
+      "(40, 20, 16.1)": true,
+      "(40, 20, 17.9)": true,
+      "(40, 20, 18.1)": true,
+      "(40, 20, 19.9)": true,
+      "(40, 20, 20.1)": false,
+      "(40, 20, 21.9)": false,
+      "(40, 20, 22.1)": false,
+      "(40, 20, 23.9)": false,
+      "(40, 20, 24.1)": false
+    }
+  },
+  "ausschneiden-x0-z0-r90": {
+    "ok": true,
+    "fehler": [],
+    "hinweise": [
+      "Masse in Gramm ist eine Sch\u00e4tzung \u00fcber das CAD-Volumen, kein gewogenes Teil."
+    ],
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "volume": 47886.90266447077,
+    "z_range": [
+      0.0,
+      20.0
+    ],
+    "cylinders": [
+      [
+        30.0,
+        20.0,
+        20.05
+      ]
+    ],
+    "axis_material": {
+      "(30, 20, 16.1)": false,
+      "(30, 20, 17.9)": false,
+      "(30, 20, 18.1)": false,
+      "(30, 20, 19.9)": false,
+      "(30, 20, 20.1)": false,
+      "(30, 20, 21.9)": false,
+      "(30, 20, 22.1)": false,
+      "(30, 20, 23.9)": false,
+      "(30, 20, 24.1)": false,
+      "(40, 20, 16.1)": true,
+      "(40, 20, 17.9)": true,
+      "(40, 20, 18.1)": true,
+      "(40, 20, 19.9)": true,
+      "(40, 20, 20.1)": false,
+      "(40, 20, 21.9)": false,
+      "(40, 20, 22.1)": false,
+      "(40, 20, 23.9)": false,
+      "(40, 20, 24.1)": false
+    }
+  },
+  "hinzufuegen-x0-z0-r0": {
+    "ok": true,
+    "fehler": [],
+    "hinweise": [
+      "Masse in Gramm ist eine Sch\u00e4tzung \u00fcber das CAD-Volumen, kein gewogenes Teil."
+    ],
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "volume": 48113.09733552924,
+    "z_range": [
+      0.0,
+      24.0
+    ],
+    "cylinders": [
+      [
+        30.0,
+        20.0,
+        20.0
+      ]
+    ],
+    "axis_material": {
+      "(30, 20, 16.1)": true,
+      "(30, 20, 17.9)": true,
+      "(30, 20, 18.1)": true,
+      "(30, 20, 19.9)": true,
+      "(30, 20, 20.1)": true,
+      "(30, 20, 21.9)": true,
+      "(30, 20, 22.1)": true,
+      "(30, 20, 23.9)": true,
+      "(30, 20, 24.1)": false,
+      "(40, 20, 16.1)": true,
+      "(40, 20, 17.9)": true,
+      "(40, 20, 18.1)": true,
+      "(40, 20, 19.9)": true,
+      "(40, 20, 20.1)": false,
+      "(40, 20, 21.9)": false,
+      "(40, 20, 22.1)": false,
+      "(40, 20, 23.9)": false,
+      "(40, 20, 24.1)": false
+    }
+  },
+  "hinzufuegen-x10-z0-r0": {
+    "ok": true,
+    "fehler": [],
+    "hinweise": [
+      "Masse in Gramm ist eine Sch\u00e4tzung \u00fcber das CAD-Volumen, kein gewogenes Teil."
+    ],
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "volume": 48113.09733552924,
+    "z_range": [
+      0.0,
+      24.0
+    ],
+    "cylinders": [
+      [
+        30.0,
+        20.0,
+        20.0
+      ]
+    ],
+    "axis_material": {
+      "(30, 20, 16.1)": true,
+      "(30, 20, 17.9)": true,
+      "(30, 20, 18.1)": true,
+      "(30, 20, 19.9)": true,
+      "(30, 20, 20.1)": true,
+      "(30, 20, 21.9)": true,
+      "(30, 20, 22.1)": true,
+      "(30, 20, 23.9)": true,
+      "(30, 20, 24.1)": false,
+      "(40, 20, 16.1)": true,
+      "(40, 20, 17.9)": true,
+      "(40, 20, 18.1)": true,
+      "(40, 20, 19.9)": true,
+      "(40, 20, 20.1)": false,
+      "(40, 20, 21.9)": false,
+      "(40, 20, 22.1)": false,
+      "(40, 20, 23.9)": false,
+      "(40, 20, 24.1)": false
+    }
+  },
+  "hinzufuegen-x0-z2-r0": {
+    "ok": true,
+    "fehler": [],
+    "hinweise": [
+      "Masse in Gramm ist eine Sch\u00e4tzung \u00fcber das CAD-Volumen, kein gewogenes Teil."
+    ],
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "volume": 48056.54866776461,
+    "z_range": [
+      0.0,
+      22.0
+    ],
+    "cylinders": [
+      [
+        30.0,
+        20.0,
+        18.0
+      ]
+    ],
+    "axis_material": {
+      "(30, 20, 16.1)": true,
+      "(30, 20, 17.9)": true,
+      "(30, 20, 18.1)": true,
+      "(30, 20, 19.9)": true,
+      "(30, 20, 20.1)": true,
+      "(30, 20, 21.9)": true,
+      "(30, 20, 22.1)": false,
+      "(30, 20, 23.9)": false,
+      "(30, 20, 24.1)": false,
+      "(40, 20, 16.1)": true,
+      "(40, 20, 17.9)": true,
+      "(40, 20, 18.1)": true,
+      "(40, 20, 19.9)": true,
+      "(40, 20, 20.1)": false,
+      "(40, 20, 21.9)": false,
+      "(40, 20, 22.1)": false,
+      "(40, 20, 23.9)": false,
+      "(40, 20, 24.1)": false
+    }
+  },
+  "hinzufuegen-x0-z0-r90": {
+    "ok": true,
+    "fehler": [],
+    "hinweise": [
+      "Masse in Gramm ist eine Sch\u00e4tzung \u00fcber das CAD-Volumen, kein gewogenes Teil."
+    ],
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "volume": 48113.09733552924,
+    "z_range": [
+      0.0,
+      24.0
+    ],
+    "cylinders": [
+      [
+        30.0,
+        20.0,
+        20.0
+      ]
+    ],
+    "axis_material": {
+      "(30, 20, 16.1)": true,
+      "(30, 20, 17.9)": true,
+      "(30, 20, 18.1)": true,
+      "(30, 20, 19.9)": true,
+      "(30, 20, 20.1)": true,
+      "(30, 20, 21.9)": true,
+      "(30, 20, 22.1)": true,
+      "(30, 20, 23.9)": true,
+      "(30, 20, 24.1)": false,
+      "(40, 20, 16.1)": true,
+      "(40, 20, 17.9)": true,
+      "(40, 20, 18.1)": true,
+      "(40, 20, 19.9)": true,
+      "(40, 20, 20.1)": false,
+      "(40, 20, 21.9)": false,
+      "(40, 20, 22.1)": false,
+      "(40, 20, 23.9)": false,
+      "(40, 20, 24.1)": false
+    }
+  }
+}

@@ -1372,8 +1372,8 @@ export function ergebnisEntfernen(z: MessZustand, id: string): MessZustand {
   };
 }
 
-/** Netz in der Form, wie die Vorschau es liefert (nur die für die Signatur nötigen Felder). */
-export interface SignaturNetz {
+/** Messrelevante Daten eines Netzes aus der Vorschau. */
+export interface Messnetz {
   teil?: string;
   name?: string;
   punkte: ArrayLike<number>;
@@ -1382,22 +1382,25 @@ export interface SignaturNetz {
   bbox_mm?: ArrayLike<number>;
 }
 
-/**
- * Kennzeichnet die Geometrie einer Netzliste. Trifft nach einer Neuberechnung dieselbe Geometrie ein
- * (gleiche Netze, gleiche Punkte), bleiben Messungen erhalten; nur eine echte Änderung setzt sie zurück.
- * Der Anzeigename gehört nicht dazu: Umbenennen ändert keine Geometrie, Messungen hängen an der Teil-ID.
- */
-export function netzSignatur(netze: readonly SignaturNetz[]): string {
-  return netze
-    .map((n) => {
-      let summe = 0;
-      for (let i = 0; i < n.punkte.length; i++) summe += n.punkte[i] * ((i % 7) + 1);
-      let tri = 0;
-      for (let i = 0; i < n.dreiecke.length; i++) tri += n.dreiecke[i] * ((i % 5) + 1);
-      const bbox = n.bbox_mm ? Array.from(n.bbox_mm).map((w) => w.toFixed(6)).join(",") : "";
-      return [n.teil ?? "", n.punkte.length, n.dreiecke.length, summe.toFixed(6), tri, (n.volumen_mm3 ?? 0).toFixed(6), bbox].join("|");
-    })
-    .join(";");
+function gleicheZahlen(a?: ArrayLike<number>, b?: ArrayLike<number>): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/** Der Anzeigename gehört nicht zur Geometrie, die Teil-ID legt die Zuordnung fest. */
+export function gleicheMessnetze(vorher: readonly Messnetz[], aktuell: readonly Messnetz[]): boolean {
+  return vorher.length === aktuell.length && vorher.every((netzeintrag, index) => {
+    const neu = aktuell[index];
+    return netzeintrag.teil === neu.teil &&
+      netzeintrag.volumen_mm3 === neu.volumen_mm3 &&
+      gleicheZahlen(netzeintrag.bbox_mm, neu.bbox_mm) &&
+      gleicheZahlen(netzeintrag.punkte, neu.punkte) &&
+      gleicheZahlen(netzeintrag.dreiecke, neu.dreiecke);
+  });
 }
 
 export function messungZuruecksetzen(z: MessZustand): MessZustand {

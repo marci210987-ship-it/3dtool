@@ -306,6 +306,17 @@ jobs:
             }
           }
 
+      - name: Installierte EXE über die Oberfläche prüfen
+        shell: pwsh
+        run: |
+          $fc = Get-ChildItem (Join-Path $env:RUNNER_TEMP "install-freecad") -Recurse -Filter freecadcmd.exe | Select-Object -First 1
+          if (-not $fc) { throw "freecadcmd.exe fehlt" }
+          "FREECADCMD=$($fc.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $env:FREECADCMD = $fc.FullName
+          $exe = Get-ChildItem @("$env:LOCALAPPDATA\CAD Studio", "$env:ProgramFiles\CAD Studio") -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Installierte EXE-App fehlt" }
+          ./scripts/check-installed-ui.ps1 -Executable $exe.FullName -Installer exe
+
       - name: EXE-Deinstallation und MSI-Installation prüfen
         shell: pwsh
         run: |
@@ -321,21 +332,7 @@ jobs:
           if ($install.ExitCode -notin @(0, 3010)) { throw "MSI-Installation: $($install.ExitCode)" }
           $exe = Get-ChildItem $orte -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "MSI hat cad-studio.exe nicht installiert" }
-          $app = Start-Process $exe.FullName -PassThru
-          try {
-            $gesund = $false
-            for ($i = 0; $i -lt 60; $i++) {
-              try { $gesund = (Invoke-RestMethod "http://127.0.0.1:47321/health" -TimeoutSec 2).ok } catch { }
-              if ($gesund) { break }
-              Start-Sleep -Seconds 1
-            }
-            if (-not $gesund) { throw "Installierte MSI-App antwortet nicht" }
-          } finally {
-            if (-not $app.HasExited) {
-              $null = $app.CloseMainWindow()
-              if (-not $app.WaitForExit(15000)) { Stop-Process -Id $app.Id -Force }
-            }
-          }
+          ./scripts/check-installed-ui.ps1 -Executable $exe.FullName -Installer msi
           $remove = Start-Process msiexec.exe -ArgumentList "/x `"$($msi.FullName)`" /qn /norestart" -Wait -PassThru
           if ($remove.ExitCode -notin @(0, 3010) -or (Test-Path $exe.FullName)) { throw "MSI-Deinstallation: $($remove.ExitCode)" }
 

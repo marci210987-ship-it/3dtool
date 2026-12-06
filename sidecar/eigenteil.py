@@ -145,6 +145,31 @@ def eigen_params(teil: "Eigenteil") -> dict:
     return params
 
 
+def flaechenbezug_hinweise(params: dict) -> list[str]:
+    """Meldet feste Flächenebenen beim Export und in der Vorschau."""
+    bezugsformen = {
+        f["fid"]
+        for f in params.get("Formen") or []
+        if isinstance(f, dict) and isinstance(f.get("fid"), str)
+        and f.get("aktiv") is not False and not f.get("loch")
+        and f.get("operation") not in ("abziehen", "schnittmenge")
+        and not f.get("schraege_mm")
+        and (f.get("typ") in ("kreis", "kegel", "ellipse") or f.get("typ") == "rechteck" and not f.get("keil_mm"))
+    }
+    feste_features = []
+    for index, feature in enumerate(params.get("FlaechenFeatures") or [], 1):
+        if not isinstance(feature, dict) or feature.get("aktiv") is False:
+            continue
+        bezug = feature.get("formbezug")
+        fid = bezug.get("fid") if isinstance(bezug, dict) else None
+        if not isinstance(fid, str) or fid not in bezugsformen:
+            feste_features.append(feature.get("name") or "Fläche %d" % index)
+    if not feste_features:
+        return []
+    return ["Flächenbearbeitungen bleiben fest im Bauteil (%s). Nach Änderungen an Formen Lage und Öffnung prüfen."
+            % ", ".join(feste_features)]
+
+
 def form_hoehen(form: dict, teil_hoehe: float) -> tuple[float, float]:
     """Starthöhe z und Höhe h einer hinzufügenden Form.
 
