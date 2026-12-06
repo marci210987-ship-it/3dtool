@@ -313,26 +313,9 @@ jobs:
           if (-not $fc) { throw "freecadcmd.exe fehlt" }
           "FREECADCMD=$($fc.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           $env:FREECADCMD = $fc.FullName
-          $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-exe-ui"
-          $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-exe-webview"
-          $env:CADSTUDIO_WEBVIEW_TEST_PORT = "50243"
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$env:CADSTUDIO_WEBVIEW_TEST_PORT"
-          $env:PYTHONUTF8 = "1"
           $exe = Get-ChildItem @("$env:LOCALAPPDATA\CAD Studio", "$env:ProgramFiles\CAD Studio") -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "Installierte EXE-App fehlt" }
-          $app = Start-Process $exe.FullName -PassThru
-          try {
-            node scripts/check-installed-ui.mjs
-            if ($LASTEXITCODE -ne 0) { throw "Oberflächenprüfung des EXE-Installers fehlgeschlagen" }
-            python scripts/check-installed-export.py --recorded
-            if ($LASTEXITCODE -ne 0) { throw "Geometrieprüfung des EXE-Installers fehlgeschlagen" }
-            python scripts/check-installed-export.py --recorded --pocket
-            if ($LASTEXITCODE -ne 0) { throw "Taschengeometrie des EXE-Installers fehlerhaft" }
-          } finally {
-            if (-not $app.HasExited -and (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000))) {
-              Stop-Process -Id $app.Id -Force
-            }
-          }
+          ./scripts/check-installed-ui.ps1 -Executable $exe.FullName -Installer exe
 
       - name: EXE-Deinstallation und MSI-Installation prüfen
         shell: pwsh
@@ -349,32 +332,7 @@ jobs:
           if ($install.ExitCode -notin @(0, 3010)) { throw "MSI-Installation: $($install.ExitCode)" }
           $exe = Get-ChildItem $orte -Filter cad-studio.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "MSI hat cad-studio.exe nicht installiert" }
-          $env:CADSTUDIO_HOME = Join-Path $env:RUNNER_TEMP "cad-studio-msi-ui"
-          $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP "cad-studio-msi-webview"
-          $env:CADSTUDIO_WEBVIEW_TEST_PORT = "50244"
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$env:CADSTUDIO_WEBVIEW_TEST_PORT"
-          $env:PYTHONUTF8 = "1"
-          $app = Start-Process $exe.FullName -PassThru
-          try {
-            $gesund = $false
-            for ($i = 0; $i -lt 60; $i++) {
-              try { $gesund = (Invoke-RestMethod "http://127.0.0.1:47321/health" -TimeoutSec 2).ok } catch { }
-              if ($gesund) { break }
-              Start-Sleep -Seconds 1
-            }
-            if (-not $gesund) { throw "Installierte MSI-App antwortet nicht" }
-            node scripts/check-installed-ui.mjs
-            if ($LASTEXITCODE -ne 0) { throw "Oberflächenprüfung des MSI-Installers fehlgeschlagen" }
-            python scripts/check-installed-export.py --recorded
-            if ($LASTEXITCODE -ne 0) { throw "Geometrieprüfung des MSI-Installers fehlgeschlagen" }
-            python scripts/check-installed-export.py --recorded --pocket
-            if ($LASTEXITCODE -ne 0) { throw "Taschengeometrie des MSI-Installers fehlerhaft" }
-          } finally {
-            if (-not $app.HasExited) {
-              $null = $app.CloseMainWindow()
-              if (-not $app.WaitForExit(15000)) { Stop-Process -Id $app.Id -Force }
-            }
-          }
+          ./scripts/check-installed-ui.ps1 -Executable $exe.FullName -Installer msi
           $remove = Start-Process msiexec.exe -ArgumentList "/x `"$($msi.FullName)`" /qn /norestart" -Wait -PassThru
           if ($remove.ExitCode -notin @(0, 3010) -or (Test-Path $exe.FullName)) { throw "MSI-Deinstallation: $($remove.ExitCode)" }
 
