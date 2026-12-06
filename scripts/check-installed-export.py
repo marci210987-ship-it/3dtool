@@ -10,7 +10,8 @@ import sys
 
 
 def verify_pocket(shape, report, material):
-    expected = (10, 0, 0, 70, 40, 24)
+    # bbox liefert die minimale Ecke und die drei Kantenlängen.
+    expected = (10, 0, 0, 60, 40, 24)
     assert all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(report["bounds_mm"], expected)), report
     assert len(shape.Shells) == 1, shape.Shells
     assert math.isclose(shape.Volume, 60 * 40 * 24 - 8 * 6 * 4, abs_tol=1e-6), report
